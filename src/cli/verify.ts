@@ -5,9 +5,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   Address,
+  Keypair,
   Networks,
   StrKey,
   TransactionBuilder,
+  buildAuthorizationEntryPreimage,
+  hash,
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
@@ -189,13 +192,101 @@ async function verifyPrimaryDemoEvidence(evidencePath: string) {
     const invocation = op.func.invokeContract;
     assert.equal(invocation.functionName.toString(), "write_off");
     assert.equal(scValToNative(invocation.args[2]!), 400_0000000n);
+    if (loss.repayTxHash && loss.repayEnvelopeXdr && loss.repayResultXdr) {
+      verifyEnvelopeHash(loss.repayEnvelopeXdr, loss.repayTxHash, Networks.TESTNET);
+      assert.equal(
+        xdr.TransactionResult.fromXdr(loss.repayResultXdr, "base64").result.type,
+        "txSuccess",
+      );
+    }
     assert.equal(inspectBundleOffline(loss.signedExitBundle).valid, true);
     assert.equal(loss.signedExitBundle.terms.minGain, "9900000000");
     assert.equal(loss.refusedErrorCode, 10);
+    if (loss.executionMode) {
+      assert.equal(loss.executionMode, "safe_preflight_refusal");
+    }
     assert.equal(loss.afterWriteOff.lenderDeposit, "6000000000");
     assert.equal(loss.afterWriteOff.poolCash, "6000000000");
     assert.deepEqual(loss.afterRefusal, loss.afterWriteOff);
-    console.log(`[verify] Write-off: ${loss.txHash}; payout refusal left 600 PUSD intact`);
+
+    const plain = loss.plainUnwrappedComparison;
+    if (plain) {
+      assert.equal(plain.executionMode, "included_onchain_success");
+      // Must start from the exact same post-write-off state preserved by Postern's refusal
+      assert.deepEqual(plain.beforeState, loss.afterRefusal);
+
+      const plainTx = verifyEnvelopeHash(plain.envelopeXdr, plain.txHash, Networks.TESTNET);
+      assert.ok("source" in plainTx && "operations" in plainTx);
+      assert.equal(plainTx.source, evidence.accountsPublicOnly.relayerB);
+      assert.notEqual(plainTx.source, plain.signer, "Plain withdrawal fee payer must be unrelated to lender");
+      assert.equal(plain.signer, evidence.accountsPublicOnly.lender);
+      assert.equal(
+        xdr.TransactionResult.fromXdr(plain.resultXdr, "base64").result.type,
+        "txSuccess",
+      );
+
+      // Verify direct unwrapped call to pool.withdraw_available (bypassing Postern)
+      const plainOp = plainTx.operations[0];
+      assert.ok(
+        plainOp?.type === "invokeHostFunction" &&
+          plainOp.func.type === "hostFunctionTypeInvokeContract",
+      );
+      const plainInvoke = plainOp.func.invokeContract;
+      assert.equal(
+        Address.fromScAddress(plainInvoke.contractAddress).toString(),
+        evidence.contracts.lendingFixture.contractId,
+      );
+      assert.equal(plainInvoke.functionName.toString(), "withdraw_available");
+      assert.equal(Address.fromScVal(plainInvoke.args[0]!).toString(), plain.signer);
+      assert.equal(scValToNative(plainInvoke.args[1]!), 1_000_0000000n);
+
+      // Verify the lender's real Ed25519 signature on the plain SorobanAuthorizationEntry offline
+      const onchainPlainAuthXdr = extractFirstAuthXdr(plain.envelopeXdr, Networks.TESTNET);
+      assert.equal(onchainPlainAuthXdr, plain.authEntryXdr);
+      const plainAuthEntry = xdr.SorobanAuthorizationEntry.fromXDR(onchainPlainAuthXdr, "base64");
+      assert.equal(plainAuthEntry.credentials.type, "sorobanCredentialsAddress");
+      if (plainAuthEntry.credentials.type === "sorobanCredentialsAddress") {
+        const creds = plainAuthEntry.credentials.address;
+        assert.equal(Address.fromScAddress(creds.address).toString(), plain.signer);
+        assert.equal(creds.signatureExpirationLedger, plain.signatureExpirationLedger);
+        const [sig] = scValToNative(creds.signature) as Array<{
+          public_key: Uint8Array;
+          signature: Uint8Array;
+        }>;
+        assert.ok(sig, "Missing Ed25519 signature in plain withdrawal auth entry");
+        assert.equal(StrKey.encodeEd25519PublicKey(sig.public_key), plain.signer);
+        const preimage = buildAuthorizationEntryPreimage(
+          plainAuthEntry,
+          plain.signatureExpirationLedger,
+          Networks.TESTNET,
+        );
+        assert.ok(
+          Keypair.fromPublicKey(plain.signer).verify(hash(preimage.toXdr()), sig.signature),
+          "Plain withdrawal Ed25519 signature verification failed",
+        );
+      }
+
+      // Confirm on-chain payout was 600 PUSD (< 990 PUSD floor) and drained the deposit to 0
+      const plainRet = BigInt(parseReturnValue(plain.resultMetaXdr) as bigint);
+      assert.equal(plainRet, 600_0000000n);
+      assert.equal(plain.acceptedPayout, "6000000000");
+      assert.equal(plain.haircutRealized, "4000000000");
+      assert.ok(plainRet < BigInt(loss.signedExitBundle.terms.minGain));
+      assert.equal(
+        BigInt(plain.afterState.lenderTokenBalance) - BigInt(plain.beforeState.lenderTokenBalance),
+        plainRet,
+      );
+      assert.equal(plain.afterState.lenderDeposit, "0");
+      assert.equal(plain.afterState.poolCash, "0");
+
+      console.log(
+        `[verify] Write-off side-by-side: write_off=${loss.txHash}; ` +
+          `Postern safe-preflight refused 600 vs 990 (position preserved), ` +
+          `plain unwrapped tx=${plain.txHash} (ledger ${plain.ledger}, relayerB=${plain.feePayer}) paid out 600 PUSD`,
+      );
+    } else {
+      console.log(`[verify] Write-off: ${loss.txHash}; payout refusal left 600 PUSD intact`);
+    }
   }
 
   // Confirm Postern contract address is valid C-address
@@ -309,6 +400,20 @@ async function main() {
       verifyRetryEvidence(raw, file);
     } else if (file === "sep56-testnet.json") {
       verifySep56Evidence(raw);
+    } else if (file === "browser-watcher-handoff.json") {
+      const proof = JSON.parse(raw);
+      const bundle: SignedExitBundle = proof.bundle;
+      const result = proof.result;
+      assert.equal(inspectBundleOffline(bundle).valid, true);
+      const tx = verifyEnvelopeHash(result.envelopeXdr, result.hash, Networks.TESTNET);
+      assert.ok("source" in tx);
+      assert.equal(tx.source, proof.relayer);
+      assert.notEqual(tx.source, bundle.signer);
+      assert.equal(extractFirstAuthXdr(result.envelopeXdr, Networks.TESTNET), bundle.authEntryXdr);
+      assert.equal(xdr.TransactionResult.fromXDR(result.resultXdr, "base64").result.type, "txSuccess");
+      assert.equal(parseReturnValue(result.resultMetaXdr), 1_000_0000000n);
+      assert.equal(bundle.terms.minGain, "9900000000");
+      console.log(`[verify] Browser bundle landed through the CLI watcher: ${result.hash}`);
     } else {
       JSON.parse(raw);
     }

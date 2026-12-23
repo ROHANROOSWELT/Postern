@@ -1,0 +1,118 @@
+{
+  "source": "https://lendwise.fi/api/graphql",
+  "accessedOn": "2026-12-24 IST",
+  "query": "{ borrowApyHourly(filters:{chainId:-1,asset:\"USDC\",from:\"2026-11-02T06:00:00Z\",to:\"2026-11-02T16:00:00Z\"},first:100,orderBy:time,orderDirection:asc){items{productId asset hour market{utilizationRate supplyAssetsUsd borrowAssetsUsd}} pagination{countTotal}}}",
+  "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+  "records": [
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "asset": "USDC",
+      "hour": "2026-11-02T06:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.8903006000000001,
+        "supplyAssetsUsd": 52272.96019211642,
+        "borrowAssetsUsd": 46538.64488389818
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "asset": "USDC",
+      "hour": "2026-11-02T07:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9268673,
+        "supplyAssetsUsd": 50363.39934701263,
+        "borrowAssetsUsd": 46540.696951610465
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "asset": "USDC",
+      "hour": "2026-11-02T08:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9957844166666666,
+        "supplyAssetsUsd": 46758.68515139839,
+        "borrowAssetsUsd": 46562.19764367811
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "asset": "USDC",
+      "hour": "2026-11-02T09:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9944172333333333,
+        "supplyAssetsUsd": 46847.98428919115,
+        "borrowAssetsUsd": 46585.94468953254
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "asset": "USDC",
+      "hour": "2026-11-02T10:00:00.000Z",
+      "market": {
+        "utilizationRate": 1,
+        "supplyAssetsUsd": 46606.52810290726,
+        "borrowAssetsUsd": 46610.732325217454
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "asset": "USDC",
+      "hour": "2026-11-02T11:00:00.000Z",
+      "market": {
+        "utilizationRate": 1,
+        "supplyAssetsUsd": 46617.92258905197,
+        "borrowAssetsUsd": 46627.466274499195
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "asset": "USDC",
+      "hour": "2026-11-02T12:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9814584833333333,
+        "supplyAssetsUsd": 44327.366079225096,
+        "borrowAssetsUsd": 43502.53841558927
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "asset": "USDC",
+      "hour": "2026-11-02T13:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9677765666666667,
+        "supplyAssetsUsd": 43344.884162765484,
+        "borrowAssetsUsd": 41939.34201082937
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "asset": "USDC",
+      "hour": "2026-11-02T14:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9097536666666667,
+        "supplyAssetsUsd": 46137.85624830287,
+        "borrowAssetsUsd": 41948.30744087877
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "asset": "USDC",
+      "hour": "2026-11-02T15:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.8994355333333334,
+        "supplyAssetsUsd": 46638.437356401024,
+        "borrowAssetsUsd": 41948.2659015078
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "asset": "USDC",
+      "hour": "2026-11-02T16:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.8994360166666667,
+        "supplyAssetsUsd": 46630.181312562956,
+        "borrowAssetsUsd": 41940.86269661802
+      }
+    }
+  ]
+}

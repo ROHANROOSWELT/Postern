@@ -43,3 +43,22 @@ for name, pool in pools.items():
     print(name, len(ratios), peak, f"{ratios[peak]:.2%}",
           sum(ratio > 0.95 for ratio in ratios.values()))
 ```
+
+## Hourly follow-up on Fixed v2.1 USDC
+
+On 24 December IST, I queried Lendwise’s hourly Stellar borrow series over the same date range and sorted by utilization. It surfaced a short period of high reported utilization for Blend Fixed v2.1 USDC on 2 November. I queried that date separately and matched the exact pool and asset IDs. The pool is `CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO`. The independent daily sample above uses DefiLlama’s listed series and different aggregation. [Lendwise API](https://lendwise.fi/docs/api/graphql) · [Historical data methodology](https://lendwise.fi/docs/guide/methodology) · [Saved query and matching records](evidence/blend-fixed-usdc-2026-11-02.json)
+
+| Hour starting UTC | Reported utilization |
+| --- | ---: |
+| Nov 2, 07:00 | 92.69% |
+| Nov 2, 08:00 | 99.58% |
+| Nov 2, 09:00 | 99.44% |
+| Nov 2, 10:00 | 100.00% |
+| Nov 2, 11:00 | 100.00% |
+| Nov 2, 12:00 | 98.15% |
+| Nov 2, 13:00 | 96.78% |
+| Nov 2, 14:00 | 90.98% |
+
+This is an observed episode in an indexed series. Six consecutive hourly buckets exceeded 95%, and two reported 100%, with roughly $46,600 supplied in those two buckets. Hourly buckets do not resolve the exact start or end ledger or establish how many withdrawals failed. The episode establishes a reason to investigate unattended exits, and leaves lender adoption and watcher funding unverified.
+
+**First user to test.** A lender with a direct Blend position who wants a minimum payout and can leave an exit with a wallet or independent watcher. A wallet or portfolio app with an existing lender audience is the first integration to validate. The current CLI gives that operator a working path for importing a signed file and paying only when it submits. Operator willingness, retention, and fee recovery remain open.

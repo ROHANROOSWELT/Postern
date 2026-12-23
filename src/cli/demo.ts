@@ -6,8 +6,12 @@ import {
   Address,
   Keypair,
   Networks,
+  Operation,
   TransactionBuilder,
+  authorizeEntry,
   nativeToScVal,
+  rpc,
+  scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
 import {
@@ -24,6 +28,7 @@ import {
   parseContractErrorCode,
   prepareExitTransaction,
   randomBytes32Hex,
+  randomPositiveNonce,
   readContract,
   resolveTargetWasmHash,
   signExit,
@@ -586,18 +591,68 @@ async function main() {
       `landed after borrow at cash=900: tx=${earlyLandRes.txHash} (ledger ${earlyLandRes.ledger}, gain=${earlyLandRes.gain})`,
   );
 
+  // 12b. SIDE-BY-SIDE WRITE-OFF COMPARISON (Postern floor-protected vs plain unwrapped signed withdrawal)
+  console.log(
+    "[postern-demo] Step 9: Side-by-side comparison after 400 PUSD write-off (Postern 990 floor vs plain unwrapped withdrawal)...",
+  );
   const lossTicket = randomBytes32Hex();
-  const lossBundle = await signExit(buildExit({
-    ...builtPrimary,
-    terms: {
-      token: tokenDeploy.contractId,
-      minGain: 990_0000000n,
-      code: resolvedPoolExec.wasmHashHex,
-      validUntil: (await server.getLatestLedger()).sequence + 500,
-      ticket: lossTicket,
-    },
-    label: "Exit after 400 PUSD write-off",
-  }), lender);
+  const lossValidUntil = (await server.getLatestLedger()).sequence + 500;
+  const LOSS_FLOOR = 990_0000000n;
+  const LOSS_REQUESTED = EXIT_AMT; // 1,000 PUSD
+
+  // Sign BOTH authorizations BEFORE the 400 PUSD write-off occurs:
+  // (A) Postern-wrapped exit with 990 PUSD payout floor
+  const lossBundle = await signExit(
+    buildExit({
+      ...builtPrimary,
+      terms: {
+        token: tokenDeploy.contractId,
+        minGain: LOSS_FLOOR,
+        code: resolvedPoolExec.wasmHashHex,
+        validUntil: lossValidUntil,
+        ticket: lossTicket,
+      },
+      label: "Exit after 400 PUSD write-off (990 PUSD floor)",
+    }),
+    lender,
+  );
+
+  // (B) Plain, unwrapped Blend-like fixture withdrawal (`pool.withdraw_available(lender, 1,000 PUSD)`)
+  //     with NO Postern wrapper / NO payout floor, signed by the same lender for any fee payer.
+  const plainNonce = randomPositiveNonce();
+  const plainTargetArgs = [
+    Address.fromString(lender.publicKey()).toScVal(),
+    nativeToScVal(LOSS_REQUESTED, { type: "i128" }),
+  ];
+  const plainInvokeArgs = new xdr.InvokeContractArgs({
+    contractAddress: Address.fromString(poolDeploy.contractId).toScAddress(),
+    functionName: "withdraw_available",
+    args: plainTargetArgs,
+  });
+  const plainUnsignedAuth = new xdr.SorobanAuthorizationEntry({
+    credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
+      new xdr.SorobanAddressCredentials({
+        address: Address.fromString(lender.publicKey()).toScAddress(),
+        nonce: xdr.Int64.fromString(plainNonce.toString()),
+        signatureExpirationLedger: 0,
+        signature: xdr.ScVal.scvVec([]),
+      }),
+    ),
+    rootInvocation: new xdr.SorobanAuthorizedInvocation({
+      function:
+        xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(plainInvokeArgs),
+      subInvocations: [],
+    }),
+  });
+  const plainSignedAuth = await authorizeEntry(
+    plainUnsignedAuth,
+    lender,
+    lossValidUntil,
+    Networks.TESTNET,
+  );
+  const plainAuthEntryXdr = plainSignedAuth.toXDR("base64");
+
+  // Apply 400 PUSD write-off & repay remaining 200 PUSD debt so pool cash = lender deposit = 600 PUSD
   const loss = await invokeContract(server, deployer, poolDeploy.contractId, "write_off", [
     Address.fromString(borrower.publicKey()).toScVal(),
     Address.fromString(lender.publicKey()).toScVal(),
@@ -608,23 +663,99 @@ async function main() {
     Address.fromString(borrower.publicKey()).toScVal(),
     nativeToScVal(200_0000000n, { type: "i128" }),
   ]);
-  if (lastRepayment.status !== "SUCCESS") throw new Error("Fixture's remaining repayment did not land");
-  const snapshotLoss = () => readPoolSnapshot(
-    server, tokenDeploy.contractId, poolDeploy.contractId, posternDeploy.contractId,
-    lender.publicKey(), borrower.publicKey(), lossTicket, relayerB.publicKey(),
-  );
+  if (lastRepayment.status !== "SUCCESS") {
+    throw new Error("Fixture's remaining repayment did not land");
+  }
+
+  const snapshotLoss = () =>
+    readPoolSnapshot(
+      server,
+      tokenDeploy.contractId,
+      poolDeploy.contractId,
+      posternDeploy.contractId,
+      lender.publicKey(),
+      borrower.publicKey(),
+      lossTicket,
+      relayerB.publicKey(),
+    );
   const afterWriteOff = await snapshotLoss();
+
+  // Side A: Floor-protected Postern exit is refused in SAFE PREFLIGHT (#10 GainBelowFloor) -> position preserved
   const refused = await prepareExitTransaction(server, relayerB.publicKey(), lossBundle);
   const afterRefusal = await snapshotLoss();
   if (
-    refused.ok || refused.contractErrorCode !== 10 ||
-    afterWriteOff.lenderDeposit !== "6000000000" || afterWriteOff.poolCash !== "6000000000" ||
+    refused.ok ||
+    refused.contractErrorCode !== 10 ||
+    afterWriteOff.lenderDeposit !== "6000000000" ||
+    afterWriteOff.poolCash !== "6000000000" ||
     afterRefusal.lenderDeposit !== afterWriteOff.lenderDeposit ||
-    afterRefusal.lenderTokenBalance !== afterWriteOff.lenderTokenBalance || afterRefusal.ticketUsed
+    afterRefusal.lenderTokenBalance !== afterWriteOff.lenderTokenBalance ||
+    afterRefusal.poolCash !== afterWriteOff.poolCash ||
+    afterRefusal.ticketUsed
   ) {
     throw new Error("Expected a floor refusal with the remaining 600 PUSD position intact");
   }
-  console.log(`[postern-demo] 400 PUSD written off: tx=${loss.txHash}. The exit refused 600 PUSD against a 990 PUSD floor.`);
+  console.log(
+    `[postern-demo] Side A (Postern floor): 400 PUSD written off (tx=${loss.txHash}). ` +
+      `Safe preflight REFUSED 600 PUSD against 990 PUSD floor (#10 GainBelowFloor); 600 PUSD position preserved intact.`,
+  );
+
+  // Side B: From the EXACT SAME starting state (`afterRefusal === afterWriteOff`), unrelated fee payer
+  //         Relayer B submits the plain signed unwrapped withdrawal -> ACCEPTED ON-CHAIN at 600 PUSD (400 PUSD haircut)!
+  const relayerBAccount = await server.getAccount(relayerB.publicKey());
+  const plainTx = new TransactionBuilder(relayerBAccount, {
+    fee: "100000",
+    networkPassphrase: Networks.TESTNET,
+  })
+    .addOperation(
+      Operation.invokeHostFunction({
+        func: xdr.HostFunction.hostFunctionTypeInvokeContract(plainInvokeArgs),
+        auth: [xdr.SorobanAuthorizationEntry.fromXDR(plainAuthEntryXdr, "base64")],
+      }),
+    )
+    .setTimeout(60)
+    .build();
+
+  const plainSim = await server.simulateTransaction(plainTx);
+  if (!rpc.Api.isSimulationSuccess(plainSim)) {
+    throw new Error(
+      `Expected plain unwrapped withdrawal simulation to accept 600 PUSD, got error: ${plainSim.error}`,
+    );
+  }
+  const plainAssembled = rpc.assembleTransaction(plainTx, plainSim).build();
+  plainAssembled.sign(relayerB);
+
+  const plainSent = await server.sendTransaction(plainAssembled);
+  if (plainSent.status === "ERROR") {
+    throw new Error(
+      `Plain unwrapped withdrawal sendTransaction failed: ${plainSent.errorResult?.result.type ?? plainSent.status}`,
+    );
+  }
+  const plainFinal = await waitForTransaction(server, plainSent.hash);
+  if (plainFinal.status !== "SUCCESS" || !plainFinal.returnValue) {
+    throw new Error(`Expected plain unwrapped withdrawal to succeed on-chain, got ${plainFinal.status}`);
+  }
+  const plainAcceptedPayout = BigInt(scValToNative(plainFinal.returnValue));
+  const plainOnchainAuthXdr = extractFirstAuthEntryXdrFromEnvelope(plainFinal.envelopeXdr);
+  const afterPlainWithdrawal = await snapshotLoss();
+
+  if (
+    plainAcceptedPayout !== 600_0000000n ||
+    plainOnchainAuthXdr !== plainAuthEntryXdr ||
+    BigInt(afterPlainWithdrawal.lenderTokenBalance) - BigInt(afterRefusal.lenderTokenBalance) !==
+      600_0000000n ||
+    afterPlainWithdrawal.lenderDeposit !== "0" ||
+    afterPlainWithdrawal.poolCash !== "0"
+  ) {
+    throw new Error(
+      `Unexpected plain withdrawal outcome: payout=${plainAcceptedPayout}, after=${JSON.stringify(afterPlainWithdrawal)}`,
+    );
+  }
+  console.log(
+    `[postern-demo] Side B (Plain unwrapped withdrawal from identical state): ` +
+      `unrelated Relayer B (${relayerB.publicKey()}) LANDED tx=${plainFinal.txHash} (ledger ${plainFinal.ledger}), ` +
+      `paying 600 PUSD after the 400 PUSD write-off and closing the remaining position.`,
+  );
 
   // 13. Assemble public evidence (strictly zero secrets)
   const evidence = {
@@ -689,6 +820,7 @@ async function main() {
         borrowedAmount: BORROW_CRUNCH_AMT.toString(),
       },
       tx1IncludedFailure: {
+        executionMode: "included_onchain_failure",
         txHash: tx1Final.txHash,
         ledger: tx1Final.ledger,
         status: tx1Final.status,
@@ -731,10 +863,38 @@ async function main() {
         ledger: loss.ledger,
         envelopeXdr: loss.envelopeXdr,
         resultXdr: loss.resultXdr,
+        repayTxHash: lastRepayment.txHash,
+        repayLedger: lastRepayment.ledger,
+        repayEnvelopeXdr: lastRepayment.envelopeXdr,
+        repayResultXdr: lastRepayment.resultXdr,
+        executionMode: "safe_preflight_refusal",
         refusedErrorCode: refused.contractErrorCode,
+        refusedErrorName: refused.errorName ?? "GainBelowFloor",
+        refusedReason: refused.reason,
         signedExitBundle: lossBundle,
         afterWriteOff,
         afterRefusal,
+        plainUnwrappedComparison: {
+          executionMode: "included_onchain_success",
+          target: poolDeploy.contractId,
+          func: "withdraw_available",
+          requestedAmount: LOSS_REQUESTED.toString(),
+          acceptedPayout: plainAcceptedPayout.toString(),
+          haircutRealized: (LOSS_REQUESTED - plainAcceptedPayout).toString(),
+          signer: lender.publicKey(),
+          feePayer: relayerB.publicKey(),
+          nonce: plainNonce.toString(),
+          signatureExpirationLedger: lossValidUntil,
+          txHash: plainFinal.txHash,
+          ledger: plainFinal.ledger,
+          status: plainFinal.status,
+          authEntryXdr: plainOnchainAuthXdr,
+          envelopeXdr: plainFinal.envelopeXdr,
+          resultXdr: plainFinal.resultXdr,
+          resultMetaXdr: plainFinal.resultMetaXdr,
+          beforeState: afterRefusal,
+          afterState: afterPlainWithdrawal,
+        },
       },
       replayProtection: {
         sameAuthPreflightRejected: !replaySameAuth.ok,

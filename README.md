@@ -17,7 +17,7 @@ npm ci
 npm run demo
 ```
 
-The demo builds missing Wasm artifacts, deploys to public Stellar Testnet from disposable accounts, and prints transaction hashes. It first preflights an exit while the pool is liquid, then drops liquidity before sending the prepared transaction. After the included failure, another account submits the same authorization and pays the lender. It also checks the payout floor, replay, cancellation, Early mode, and a 400 PUSD write-off. Testnet RPC and Friendbot are required. A run refreshes the files under `evidence/`.
+The demo builds missing Wasm artifacts, deploys to public Stellar Testnet from disposable accounts, and prints transaction hashes. It first preflights an exit while the pool is liquid, then drops liquidity before sending the prepared transaction. After the included failure, another account submits the same authorization and pays the lender. It also checks replay, cancellation, and Early mode, and compares Postern with a plain pre-signed withdrawal after the same 400 PUSD write-off. Testnet RPC and Friendbot are required. A run refreshes the files under `evidence/`.
 
 | Command | What it does |
 | --- | --- |
@@ -30,24 +30,27 @@ The demo builds missing Wasm artifacts, deploys to public Stellar Testnet from d
 
 In the browser, **Create demo position** sets up an empty pool. For Wait, **Sign exit** and then **Repay pool**. For Early, repay first, select **Exit early**, sign, and click **Borrow from pool** to cross the default threshold. To use a new deployment after a reset, supply `?postern=<id>&poolWasm=<hash>` to the browser demo. The deployment command prints both values.
 
+For a short judging walkthrough, see [Judge demo](docs/judge-demo.md).
+
 ## Verified testnet deployment
 
-Postern is deployed at `CC5JK3C5RDR55NC5LIFKGOMNCOWC5BEX22Z4IEF6MC7OMEXUMCOZB3F2`. Its Wasm hash is `bafe36ffccf61e5f4c2227916231125f757b0f79eb22fbdf0dc49bd1d87300f6`. The controlled demo uses its own lending pool and test token (PUSD).
+Postern is deployed at `CBXSEN44U6VC7UXJWK46WWQQ7B5Z6DNUGS4AEGBDSYFK5H3MT5LWETQH`. Its Wasm hash is `bafe36ffccf61e5f4c2227916231125f757b0f79eb22fbdf0dc49bd1d87300f6`. The controlled demo uses its own lending pool and test token (PUSD).
 
 | Check | Observed result |
 | --- | --- |
-| Payout below the signed floor | Included and failed at ledger 6406487. Deposit, asset balance, and cash figures stayed the same. [Transaction](https://stellar.expert/explorer/testnet/tx/ed512da0962f6aff839e2665030f8177f5b8a24e286fcf93cbcea5f151071c4e) |
-| Same authorization, different submitter | Paid 1,000 PUSD at ledger 6406491 after repayment. [Transaction](https://stellar.expert/explorer/testnet/tx/b817999dea1ae37a1a47fd46ec8a694b36d2be0a3d3044cc4ce3ab8b988e426d) |
-| Cancellation and replay | A cancelled exit failed preflight. A used authorization and a fresh nonce for the same ticket also failed preflight. [Cancellation transaction](https://stellar.expert/explorer/testnet/tx/c4f41b1a9217ba22fbaf29e0fed9c5f34d753519fcec136828ff101158326cc4) |
-| Early mode | Rejected at 1,500 PUSD cash against a 1,000 PUSD trigger. Paid 500 PUSD when cash fell to 900. [Transaction](https://stellar.expert/explorer/testnet/tx/e4e7fa6abf9ff9403b74e96e5fbdb6143396de96fcbc334609db5d38a60ab1cc) |
-| 400 PUSD write-off | The pool could pay 600 PUSD against a 990 PUSD floor. Preflight refused the exit and the 600 PUSD position remained intact. [Write-off transaction](https://stellar.expert/explorer/testnet/tx/ec77c95fd7e9fa1fbe6e03f7254a2c4571861d9f4dfdc666a58c7dd3e2adeb9b) |
+| Payout below the signed floor | Included and failed at ledger 6406644. Deposit, asset balance, and cash figures stayed the same. [Transaction](https://stellar.expert/explorer/testnet/tx/602ea90683441f129cfc9d85cffb5b7c87cf43c6c7eef1fcdebcf327967a0b26) |
+| Same authorization, different submitter | Paid 1,000 PUSD at ledger 6406649 after repayment. [Transaction](https://stellar.expert/explorer/testnet/tx/284213191e240242def8c5eb273b7c938c8c788b39783f0a6c4a781b9af7cb03) |
+| Cancellation and replay | A cancelled exit failed preflight. A used authorization and a fresh nonce for the same ticket also failed preflight. [Cancellation transaction](https://stellar.expert/explorer/testnet/tx/ad1021e7b1497574d617d7503d5323ec0ee5730b16b60a2ebc0196c45d4cff6b) |
+| Early mode | Rejected at 1,500 PUSD cash against a 1,000 PUSD trigger. Paid 500 PUSD when cash fell to 900. [Transaction](https://stellar.expert/explorer/testnet/tx/96d194b389f75aeb6e631026e07d31303d7665829076f51aba05944ca3430113) |
+| Same pool state, two signed exits | After a 400 PUSD write-off, Postern preflight refused 600 PUSD against a signed floor of 990 PUSD and preserved the position. From that same state, the plain pre-signed withdrawal paid 600 PUSD and closed the position. [Write-off](https://stellar.expert/explorer/testnet/tx/e977ea2960d2cbb9e3fa4836caf3957ead1326e696db71cb17e9f9694bfc4776) · [Plain withdrawal](https://stellar.expert/explorer/testnet/tx/0142201d832e9c83f04d3221b1ab5113c780311e3a0da11fb5837e757e84011b) |
+| Browser-to-CLI handoff | A browser-exported authorization landed for 1,000 testnet XLM after an independent CLI watcher observed two empty-pool preflight refusals. [Payout](https://stellar.expert/explorer/testnet/tx/d7a2a44501d87d24d13835f383d60ecf9848436d29f2db76732320ed25811c1c) |
 | Existing Blend V2 pool | The adapter landed a 4 XLM withdrawal from the unmodified pool using a different fee payer. [Transaction](https://stellar.expert/explorer/testnet/tx/e58503306e408c2fc296969c1e9ed403864fb75241ca016ade54669c7d38b4aa) |
 | OpenZeppelin SEP-56 vault | An unrelated fee payer landed both the asset withdrawal and the share redemption. [Withdrawal](https://stellar.expert/explorer/testnet/tx/ddb2327cde09cfef0014de28f121c0f4e0536ed45b63651f76650dcb5bc236bd), [redemption](https://stellar.expert/explorer/testnet/tx/35e411f9c3eca39800eedcfd9b88cb8c1e3bbb94f76ff5f5995e6958309dd719) |
 | CAP-85 executable reference | Changing the code behind the pool's tag caused preflight to reject the signed exit. Restoring the original hash let it land. [Evidence](docs/live-evidence.md) |
 
 The exact envelope, result, and receipt XDR are in [the controlled demo evidence](evidence/testnet-demo.json). The [independent testnet evidence](docs/live-evidence.md) includes the empty-pool retry, a separate Blend withdrawal, the CAP-85 test, and the OpenZeppelin vault transactions.
 
-The latest controlled run charged the fee payers 0.0015981 testnet XLM for the included failure and 0.0629291 for the payout. The listed Blend payout charged 0.0061863 testnet XLM. Entry lifetime extensions can raise fees substantially. These measurements are from testnet.
+The latest controlled run charged the fee payers 0.0015983 testnet XLM for the included failure and 0.0288304 for the payout. The listed Blend payout charged 0.0061863 testnet XLM. Entry lifetime extensions can raise fees substantially. These measurements are from testnet.
 
 ## SDK and contract
 
@@ -62,4 +65,4 @@ Run `npm run test:contracts`, `npm run build:ts`, `npm run test:ts`, and `npm ru
 
 The browser uses disposable testnet keys. The SEP-56 adapter was exercised against the OpenZeppelin v0.8.0 vault example. Other SEP-56 implementations can require different authorization trees. Wallet signing, a security audit, and watcher economics remain unvalidated. The cash trigger measures the pool’s raw token balance. Pool solvency depends on the underlying positions. Exits sharing a trigger may accelerate a run, and a pool drained in one transaction can leave no opportunity for an early exit.
 
-The [Blend utilization sample](docs/blend-demand.md) found zero daily observations above 95% across the five listed reserves studied. Intraday shortages, failed-withdrawal frequency, and lender demand remain open.
+On 2 November 2026, Lendwise reported six hourly utilization readings above 95% for Blend Fixed v2.1 USDC, including two at 100%. A separate daily sample returned no observations above 95% across five DefiLlama series. Failed-withdrawal frequency, lender demand, and willingness to fund watching remain open. [Data and reproducible query](docs/blend-demand.md)
