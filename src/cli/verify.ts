@@ -179,6 +179,25 @@ async function verifyPrimaryDemoEvidence(evidencePath: string) {
     "txSuccess",
   );
 
+  const loss = evidence.validations.writeOffFloor;
+  if (loss) {
+    const writeOff = verifyEnvelopeHash(loss.envelopeXdr, loss.txHash, Networks.TESTNET);
+    assert.equal(xdr.TransactionResult.fromXdr(loss.resultXdr, "base64").result.type, "txSuccess");
+    assert.ok("operations" in writeOff);
+    const op = writeOff.operations[0];
+    assert.ok(op?.type === "invokeHostFunction" && op.func.type === "hostFunctionTypeInvokeContract");
+    const invocation = op.func.invokeContract;
+    assert.equal(invocation.functionName.toString(), "write_off");
+    assert.equal(scValToNative(invocation.args[2]!), 400_0000000n);
+    assert.equal(inspectBundleOffline(loss.signedExitBundle).valid, true);
+    assert.equal(loss.signedExitBundle.terms.minGain, "9900000000");
+    assert.equal(loss.refusedErrorCode, 10);
+    assert.equal(loss.afterWriteOff.lenderDeposit, "6000000000");
+    assert.equal(loss.afterWriteOff.poolCash, "6000000000");
+    assert.deepEqual(loss.afterRefusal, loss.afterWriteOff);
+    console.log(`[verify] Write-off: ${loss.txHash}; payout refusal left 600 PUSD intact`);
+  }
+
   // Confirm Postern contract address is valid C-address
   Address.fromString(evidence.contracts.postern.contractId);
 
@@ -249,6 +268,30 @@ function verifyRetryEvidence(raw: string, file: string) {
   console.log(`[verify] ${file}: retry XDR verified, gain=${gain}, ledger=${landed.ledger}`);
 }
 
+function verifySep56Evidence(raw: string) {
+  const evidence = JSON.parse(raw);
+  for (const method of ["withdraw", "redeem"] as const) {
+    const proof = evidence[method];
+    const bundle: SignedExitBundle = proof.bundle;
+    assert.equal(inspectBundleOffline(bundle).valid, true);
+    assert.equal(bundle.posternId, evidence.posternId);
+    assert.equal(bundle.target, evidence.vaultId);
+    assert.equal(bundle.func, method);
+    const tx = verifyEnvelopeHash(proof.envelopeXdr, proof.txHash, Networks.TESTNET);
+    assert.ok("source" in tx);
+    assert.equal(tx.source, evidence.relayer);
+    assert.notEqual(tx.source, bundle.signer);
+    assert.equal(extractFirstAuthXdr(proof.envelopeXdr, Networks.TESTNET), bundle.authEntryXdr);
+    assert.equal(xdr.TransactionResult.fromXdr(proof.resultXdr, "base64").result.type, "txSuccess");
+    const gain = parseReturnValue(proof.resultMetaXdr);
+    assert.equal(gain, method === "withdraw" ? 10_000_000n : 20_000_000n);
+    const before = method === "withdraw" ? evidence.before : evidence.afterWithdraw;
+    const after = method === "withdraw" ? evidence.afterWithdraw : evidence.afterRedeem;
+    assert.equal(BigInt(after.assets) - BigInt(before.assets), gain);
+    console.log(`[verify] OpenZeppelin SEP-56 ${method}: ${proof.txHash}, gain=${gain}`);
+  }
+}
+
 async function main() {
   const customPath = process.argv[2];
   const primaryPath = customPath
@@ -264,6 +307,8 @@ async function main() {
     assert.ok(!SECRET_KEY_PATTERN.test(raw), `Secret key detected in docs/evidence/${file}`);
     if (file === "public-rpc-retry.json" || file === "cap85-testnet.json") {
       verifyRetryEvidence(raw, file);
+    } else if (file === "sep56-testnet.json") {
+      verifySep56Evidence(raw);
     } else {
       JSON.parse(raw);
     }

@@ -1,6 +1,6 @@
 # Blend utilization sample
 
-Queried 24 December 2026. The window covers the 90 complete UTC days from 25 September through 23 December. DefiLlama listed five Stellar reserves under `blend-pools-v2` when queried. Each had one usable observation per day. Utilization here is DefiLlama's reported total borrow divided by reported total supply for a reserve at the same timestamp.
+Queried 24 December 2026 (IST). The window covers the 90 complete UTC days from 25 September through 23 December. DefiLlama listed five Stellar reserves under `blend-pools-v2` when queried. Each had one usable observation per day. Utilization here is DefiLlama's reported total borrow divided by reported total supply for a reserve at the same timestamp.
 
 | Pool | Reserve | Daily observations | Peak utilization | UTC date of peak | Observations above 95% |
 | --- | --- | ---: | ---: | --- | ---: |

@@ -8,10 +8,10 @@ import type { BuildExitInput, BuiltExit } from "../sdk/types.js";
  * NOTE: Built strictly to the SEP-56 trait specification:
  *   - `withdraw(assets: i128, receiver: Address, owner: Address, operator: Address) -> i128`
  *   - `redeem(shares: i128, receiver: Address, owner: Address, operator: Address) -> i128`
- * Public live SEP-56 vault deployment on Testnet is unverified by this repository;
- * verify the target vault's exact sub-invocation auth tree before production use.
+ * Both methods were verified on Testnet against the OpenZeppelin v0.8.0 example.
+ * Vault implementations can require different sub-invocations.
  */
-export const SEP56_LIVE_DEPENDENCY_STATUS = "spec-implemented-unverified-on-live-testnet-vault";
+export const SEP56_LIVE_DEPENDENCY_STATUS = "verified-on-testnet-openzeppelin-v0.8.0-example";
 
 export interface Sep56ExitBaseParams {
   posternId: string;

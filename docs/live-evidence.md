@@ -1,6 +1,6 @@
 # Public Stellar Testnet evidence
 
-These transactions ran against public Stellar RPC on 24 December 2026. The artifacts preserve public addresses and transaction XDR. Exit authorization entries are public artifacts with expired or consumed nonces.
+These transactions ran against public Stellar RPC on 24 December 2026 (IST). The artifacts preserve public addresses and transaction XDR. Exit authorization entries are public artifacts with expired or consumed nonces.
 
 ## A failed transaction leaves the signed exit available
 
@@ -25,3 +25,7 @@ Run `node scripts/verify-blend.mjs` after installing the repository's dependenci
 ## CAP-85 executable reference
 
 A second fixture pool used a CAP-85 tag to resolve its executable. After signing, the tag owner pointed it at a different uploaded Wasm. Public RPC preflight rejected the signed exit with Postern contract error 7 (`CodeHashMismatch`). After the original hash was restored, the same authorization paid 1,000 testnet XLM. [Tag update](https://stellar.expert/explorer/testnet/tx/55d2f9559c6b5186f6a0f747ef708d8d14ccdb553a7d9ae9500a093b94ad142b), [tag restore](https://stellar.expert/explorer/testnet/tx/fd2c03b5d641893bdd241ce29f8a2a1c793e0401ac12bda58e759abcb0cfb841), [payout](https://stellar.expert/explorer/testnet/tx/cdfdafa7a3614e1accb465db8bb3b7c2534d7c6e7d47916a4a5ea314d689e456), [saved XDR and preflight diagnostic](evidence/cap85-testnet.json)
+
+## OpenZeppelin SEP-56 vault
+
+The unmodified OpenZeppelin Stellar Contracts v0.8.0 fungible-vault example was built using its Soroban SDK 28.0.0 dependency line and deployed at `CBBDLSSIWZALC2Y4ZKGHR2YSYCIDW2DGKFZDNACHRCOYMFIUDT7SNG7I`. A disposable lender deposited 5 testnet XLM. A separate fee payer landed two Postern authorizations created by the SEP-56 adapter. The first withdrew 1 XLM by asset amount. The second redeemed 2 shares for 2 XLM. [Vault source](https://github.com/OpenZeppelin/stellar-contracts/tree/v0.8.0/examples/fungible-vault), [withdrawal](https://stellar.expert/explorer/testnet/tx/ddb2327cde09cfef0014de28f121c0f4e0536ed45b63651f76650dcb5bc236bd), [redemption](https://stellar.expert/explorer/testnet/tx/35e411f9c3eca39800eedcfd9b88cb8c1e3bbb94f76ff5f5995e6958309dd719), [saved XDR](evidence/sep56-testnet.json)

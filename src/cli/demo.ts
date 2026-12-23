@@ -586,6 +586,46 @@ async function main() {
       `landed after borrow at cash=900: tx=${earlyLandRes.txHash} (ledger ${earlyLandRes.ledger}, gain=${earlyLandRes.gain})`,
   );
 
+  const lossTicket = randomBytes32Hex();
+  const lossBundle = await signExit(buildExit({
+    ...builtPrimary,
+    terms: {
+      token: tokenDeploy.contractId,
+      minGain: 990_0000000n,
+      code: resolvedPoolExec.wasmHashHex,
+      validUntil: (await server.getLatestLedger()).sequence + 500,
+      ticket: lossTicket,
+    },
+    label: "Exit after 400 PUSD write-off",
+  }), lender);
+  const loss = await invokeContract(server, deployer, poolDeploy.contractId, "write_off", [
+    Address.fromString(borrower.publicKey()).toScVal(),
+    Address.fromString(lender.publicKey()).toScVal(),
+    nativeToScVal(400_0000000n, { type: "i128" }),
+  ]);
+  if (loss.status !== "SUCCESS") throw new Error("Fixture write-off did not land");
+  const lastRepayment = await invokeContract(server, borrower, poolDeploy.contractId, "repay", [
+    Address.fromString(borrower.publicKey()).toScVal(),
+    nativeToScVal(200_0000000n, { type: "i128" }),
+  ]);
+  if (lastRepayment.status !== "SUCCESS") throw new Error("Fixture's remaining repayment did not land");
+  const snapshotLoss = () => readPoolSnapshot(
+    server, tokenDeploy.contractId, poolDeploy.contractId, posternDeploy.contractId,
+    lender.publicKey(), borrower.publicKey(), lossTicket, relayerB.publicKey(),
+  );
+  const afterWriteOff = await snapshotLoss();
+  const refused = await prepareExitTransaction(server, relayerB.publicKey(), lossBundle);
+  const afterRefusal = await snapshotLoss();
+  if (
+    refused.ok || refused.contractErrorCode !== 10 ||
+    afterWriteOff.lenderDeposit !== "6000000000" || afterWriteOff.poolCash !== "6000000000" ||
+    afterRefusal.lenderDeposit !== afterWriteOff.lenderDeposit ||
+    afterRefusal.lenderTokenBalance !== afterWriteOff.lenderTokenBalance || afterRefusal.ticketUsed
+  ) {
+    throw new Error("Expected a floor refusal with the remaining 600 PUSD position intact");
+  }
+  console.log(`[postern-demo] 400 PUSD written off: tx=${loss.txHash}. The exit refused 600 PUSD against a 990 PUSD floor.`);
+
   // 13. Assemble public evidence (strictly zero secrets)
   const evidence = {
     schemaVersion: 1,
@@ -686,6 +726,16 @@ async function main() {
         relayerB.publicKey() !== relayerA.publicKey() && relayerB.publicKey() !== lender.publicKey(),
     },
     validations: {
+      writeOffFloor: {
+        txHash: loss.txHash,
+        ledger: loss.ledger,
+        envelopeXdr: loss.envelopeXdr,
+        resultXdr: loss.resultXdr,
+        refusedErrorCode: refused.contractErrorCode,
+        signedExitBundle: lossBundle,
+        afterWriteOff,
+        afterRefusal,
+      },
       replayProtection: {
         sameAuthPreflightRejected: !replaySameAuth.ok,
         sameAuthReason: replaySameAuth.reason,

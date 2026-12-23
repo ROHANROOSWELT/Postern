@@ -314,6 +314,53 @@ impl LendingFixture {
         Ok(payout)
     }
 
+    /// Test-only loss accounting that charges one lender for a borrower's unpaid debt.
+    pub fn write_off(
+        env: Env,
+        borrower: Address,
+        lender: Address,
+        amount: i128,
+    ) -> Result<(), PoolError> {
+        Self::read_admin(&env).require_auth();
+        if amount <= 0 {
+            return Err(PoolError::InvalidAmount);
+        }
+        let debt_key = DataKey::Borrowed(borrower);
+        let deposit_key = DataKey::Deposit(lender);
+        let debt: i128 = env.storage().persistent().get(&debt_key).unwrap_or(0);
+        let deposit: i128 = env.storage().persistent().get(&deposit_key).unwrap_or(0);
+        if amount > debt {
+            return Err(PoolError::InsufficientDebt);
+        }
+        if amount > deposit {
+            return Err(PoolError::InsufficientDeposit);
+        }
+        let total_debt: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::TotalBorrowed)
+            .unwrap_or(0);
+        let total_deposits: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::TotalDeposits)
+            .unwrap_or(0);
+        env.storage().persistent().set(&debt_key, &(debt - amount));
+        env.storage()
+            .persistent()
+            .set(&deposit_key, &(deposit - amount));
+        env.storage()
+            .instance()
+            .set(&DataKey::TotalBorrowed, &(total_debt - amount));
+        env.storage()
+            .instance()
+            .set(&DataKey::TotalDeposits, &(total_deposits - amount));
+        Self::bump_persistent(&env, &debt_key);
+        Self::bump_persistent(&env, &deposit_key);
+        Self::bump_instance(&env);
+        Ok(())
+    }
+
     /// Admin-only upgrade on the fixture (never present on Postern itself) to test code-hash pinning.
     pub fn upgrade(env: Env, new_wasm_hash: BytesN<32>) {
         let admin = Self::read_admin(&env);
