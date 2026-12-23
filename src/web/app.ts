@@ -66,6 +66,7 @@ try {
   // A disabled or stale browser store does not prevent a new demo.
 }
 let busy = false;
+let watching = false;
 let lastLedger = 0;
 let poolCash = 0n;
 let position = 0n;
@@ -294,9 +295,9 @@ repay.addEventListener("click", () => void run("Repaying the demo pool…", asyn
 }));
 
 async function watchLedger() {
-  if (busy || !watch.checked || !session || !rows.some((row) => row.state === "open")) return;
+  if (busy || watching || !watch.checked || !session || !rows.some((row) => row.state === "open")) return;
   const current = session;
-  busy = true;
+  watching = true;
   try {
     const ledger = (await server.getLatestLedger()).sequence;
     if (ledger <= lastLedger) return;
@@ -321,7 +322,7 @@ async function watchLedger() {
   } catch {
     message("The watcher will reconnect on the next ledger. Signed exits remain available for download.", true);
   } finally {
-    busy = false;
+    watching = false;
     render();
   }
 }
