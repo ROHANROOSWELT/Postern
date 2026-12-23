@@ -34,7 +34,7 @@ For a short judging walkthrough, see [Judge demo](docs/judge-demo.md).
 
 ## Verified testnet deployment
 
-Postern is deployed at `CBXSEN44U6VC7UXJWK46WWQQ7B5Z6DNUGS4AEGBDSYFK5H3MT5LWETQH`. Its Wasm hash is `bafe36ffccf61e5f4c2227916231125f757b0f79eb22fbdf0dc49bd1d87300f6`. The controlled demo uses its own lending pool and test token (PUSD).
+Postern is deployed at `CBXSEN44U6VC7UXJWK46WWQQ7B5Z6DNUGS4AEGBDSYFK5H3MT5LWETQH`. Its Wasm hash is `bafe36ffccf61e5f4c2227916231125f757b0f79eb22fbdf0dc49bd1d87300f6`. This deployment is for the controlled demo, which uses its own lending pool and test token (PUSD). The independent Blend, SEP-56, CAP-85, and browser handoff proofs include earlier Postern deployments.
 
 | Check | Observed result |
 | --- | --- |
@@ -48,7 +48,7 @@ Postern is deployed at `CBXSEN44U6VC7UXJWK46WWQQ7B5Z6DNUGS4AEGBDSYFK5H3MT5LWETQH
 | OpenZeppelin SEP-56 vault | An unrelated fee payer landed both the asset withdrawal and the share redemption. [Withdrawal](https://stellar.expert/explorer/testnet/tx/ddb2327cde09cfef0014de28f121c0f4e0536ed45b63651f76650dcb5bc236bd), [redemption](https://stellar.expert/explorer/testnet/tx/35e411f9c3eca39800eedcfd9b88cb8c1e3bbb94f76ff5f5995e6958309dd719) |
 | CAP-85 executable reference | Changing the code behind the pool's tag caused preflight to reject the signed exit. Restoring the original hash let it land. [Evidence](docs/live-evidence.md) |
 
-The exact envelope, result, and receipt XDR are in [the controlled demo evidence](evidence/testnet-demo.json). The [independent testnet evidence](docs/live-evidence.md) includes the empty-pool retry, a separate Blend withdrawal, the CAP-85 test, and the OpenZeppelin vault transactions.
+The exact envelope, result, and receipt XDR are in [the controlled demo evidence](evidence/testnet-demo.json). The [independent testnet evidence](docs/live-evidence.md) includes the empty-pool retry, an earlier Blend withdrawal verified offline, the CAP-85 test, and the OpenZeppelin vault transactions. The table’s Blend payout comes from a later live adapter run.
 
 The latest controlled run charged the fee payers 0.0015983 testnet XLM for the included failure and 0.0288304 for the payout. The listed Blend payout charged 0.0061863 testnet XLM. Entry lifetime extensions can raise fees substantially. These measurements are from testnet.
 
@@ -65,4 +65,4 @@ Run `npm run test:contracts`, `npm run build:ts`, `npm run test:ts`, and `npm ru
 
 The browser uses disposable testnet keys. The SEP-56 adapter was exercised against the OpenZeppelin v0.8.0 vault example. Other SEP-56 implementations can require different authorization trees. Wallet signing, a security audit, and watcher economics remain unvalidated. The cash trigger measures the pool’s raw token balance. Pool solvency depends on the underlying positions. Exits sharing a trigger may accelerate a run, and a pool drained in one transaction can leave no opportunity for an early exit.
 
-On 2 November 2026, Lendwise reported six hourly utilization readings above 95% for Blend Fixed v2.1 USDC, including two at 100%. A separate daily sample returned no observations above 95% across five DefiLlama series. Failed-withdrawal frequency, lender demand, and willingness to fund watching remain open. [Data and reproducible query](docs/blend-demand.md)
+On 2 November 2026, Lendwise reported six hourly utilization readings above 95% for Blend Fixed v2.1 USDC, including two at 100% with about $46,600 supplied. A separate daily sample returned no observations above 95% across five DefiLlama series. Failed-withdrawal frequency, lender demand, and willingness to fund watching remain open. [Data and reproducible query](docs/blend-demand.md)
