@@ -1,0 +1,403 @@
+{
+  "2026-10-22": [
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-10-22T05:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9999984166666667,
+        "supplyAssetsUsd": 77632.83484232843,
+        "borrowAssetsUsd": 77635.95711037076
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-10-22T06:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9972022833333334,
+        "supplyAssetsUsd": 58768.12704552064,
+        "borrowAssetsUsd": 58602.91325846976
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-10-22T07:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9663288333333333,
+        "supplyAssetsUsd": 60680.36634584452,
+        "borrowAssetsUsd": 58628.15638630106
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-10-22T08:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9609733166666666,
+        "supplyAssetsUsd": 61020.897778594204,
+        "borrowAssetsUsd": 58639.45157599996
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-10-22T09:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9610018666666668,
+        "supplyAssetsUsd": 61016.75034551029,
+        "borrowAssetsUsd": 58637.20763157779
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-10-22T10:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9610304166666667,
+        "supplyAssetsUsd": 61020.73443628539,
+        "borrowAssetsUsd": 58642.77898652611
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-10-22T11:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.96105895,
+        "supplyAssetsUsd": 61015.60921994881,
+        "borrowAssetsUsd": 58639.59418875003
+      }
+    }
+  ],
+  "2026-11-02": [
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-11-02T08:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9957844166666666,
+        "supplyAssetsUsd": 46758.68515139839,
+        "borrowAssetsUsd": 46562.19764367811
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-11-02T09:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9944172333333333,
+        "supplyAssetsUsd": 46847.98428919115,
+        "borrowAssetsUsd": 46585.94468953254
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-11-02T10:00:00.000Z",
+      "market": {
+        "utilizationRate": 1,
+        "supplyAssetsUsd": 46606.52810290726,
+        "borrowAssetsUsd": 46610.732325217454
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-11-02T11:00:00.000Z",
+      "market": {
+        "utilizationRate": 1,
+        "supplyAssetsUsd": 46617.92258905197,
+        "borrowAssetsUsd": 46627.466274499195
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-11-02T12:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9814584833333333,
+        "supplyAssetsUsd": 44327.366079225096,
+        "borrowAssetsUsd": 43502.53841558927
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-11-02T13:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9677765666666667,
+        "supplyAssetsUsd": 43344.884162765484,
+        "borrowAssetsUsd": 41939.34201082937
+      }
+    }
+  ],
+  "2026-11-03": [
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-11-03T08:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9504724000000001,
+        "supplyAssetsUsd": 44004.44991839879,
+        "borrowAssetsUsd": 41824.140549777105
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-11-03T09:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9548289666666667,
+        "supplyAssetsUsd": 43802.53023180906,
+        "borrowAssetsUsd": 41823.92278351457
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-11-03T10:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9548419833333334,
+        "supplyAssetsUsd": 43803.571725392925,
+        "borrowAssetsUsd": 41825.487855797575
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-11-03T11:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9548550166666666,
+        "supplyAssetsUsd": 43806.525458313066,
+        "borrowAssetsUsd": 41828.878293539114
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-11-03T12:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.95486805,
+        "supplyAssetsUsd": 43809.37715975516,
+        "borrowAssetsUsd": 41832.171752176255
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-11-03T13:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9548810666666666,
+        "supplyAssetsUsd": 43812.101228140025,
+        "borrowAssetsUsd": 41835.34333172929
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-11-03T14:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9548940833333334,
+        "supplyAssetsUsd": 43815.65054780053,
+        "borrowAssetsUsd": 41839.3028544457
+      }
+    }
+  ],
+  "2026-11-04": [
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-11-04T03:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.96863895,
+        "supplyAssetsUsd": 43204.64588254519,
+        "borrowAssetsUsd": 41841.50462096198
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-11-04T04:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9782498333333334,
+        "supplyAssetsUsd": 42776.841599065905,
+        "borrowAssetsUsd": 41846.43608025447
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-11-04T05:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9737608833333332,
+        "supplyAssetsUsd": 42986.72565147763,
+        "borrowAssetsUsd": 41857.91456613791
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-11-04T06:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9692564833333334,
+        "supplyAssetsUsd": 43203.19315684086,
+        "borrowAssetsUsd": 41874.973148697965
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-11-04T07:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.96930495,
+        "supplyAssetsUsd": 43209.499429525276,
+        "borrowAssetsUsd": 41883.17884075839
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-11-04T08:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9693533666666666,
+        "supplyAssetsUsd": 43217.424116121954,
+        "borrowAssetsUsd": 41892.952651058666
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-11-04T09:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9649259,
+        "supplyAssetsUsd": 43419.33798360019,
+        "borrowAssetsUsd": 41896.441368845866
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-11-04T10:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9649640833333333,
+        "supplyAssetsUsd": 43423.659924916574,
+        "borrowAssetsUsd": 41902.27016433663
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-11-04T11:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9650022333333332,
+        "supplyAssetsUsd": 43425.07961144047,
+        "borrowAssetsUsd": 41905.29667720605
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-11-04T12:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9650403999999999,
+        "supplyAssetsUsd": 43436.73785148455,
+        "borrowAssetsUsd": 41918.20501068266
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-11-04T13:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9707052500000001,
+        "supplyAssetsUsd": 43192.65224077994,
+        "borrowAssetsUsd": 41925.92415555837
+      }
+    }
+  ],
+  "2026-11-10": [
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-11-10T21:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9679199333333335,
+        "supplyAssetsUsd": 43693.58868639405,
+        "borrowAssetsUsd": 42272.56713826197
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-11-10T22:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9878955,
+        "supplyAssetsUsd": 41387.69626656463,
+        "borrowAssetsUsd": 40874.16554862876
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-11-10T23:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9674397333333333,
+        "supplyAssetsUsd": 42348.93648755765,
+        "borrowAssetsUsd": 40899.06970683726
+      }
+    }
+  ],
+  "2026-11-12": [
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-11-12T18:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9505828500000001,
+        "supplyAssetsUsd": 42878.24563415771,
+        "borrowAssetsUsd": 40759.32220211658
+      }
+    }
+  ],
+  "2026-12-03": [
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-12-03T07:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9989659666666668,
+        "supplyAssetsUsd": 53538.976024430485,
+        "borrowAssetsUsd": 53483.610919776016
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-12-03T08:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9929275166666667,
+        "supplyAssetsUsd": 53892.89978288256,
+        "borrowAssetsUsd": 53511.73999452365
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-12-03T09:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9930247,
+        "supplyAssetsUsd": 53917.95626342741,
+        "borrowAssetsUsd": 53541.86039122119
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-12-03T10:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9865365666666666,
+        "supplyAssetsUsd": 53940.396428426415,
+        "borrowAssetsUsd": 53214.17101590585
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-12-03T11:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9857108499999999,
+        "supplyAssetsUsd": 54013.37785872428,
+        "borrowAssetsUsd": 53241.52022379317
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-12-03T12:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9848698000000001,
+        "supplyAssetsUsd": 54078.794606262876,
+        "borrowAssetsUsd": 53260.56931381291
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-12-03T13:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9849503166666667,
+        "supplyAssetsUsd": 54101.195976930496,
+        "borrowAssetsUsd": 53286.98805399018
+      }
+    },
+    {
+      "productId": "blend:v2.1:stellar:pool:cbakazuejbafa2dcgbrs2wkjt3fnimjbhtfl76ay7xmaveinqnniqwao:ccw67tszv3sss2hxmbq5jfgckjnxkzm7uquwuzputhxstzleo7sjmi75:borrow",
+      "hour": "2026-12-03T14:00:00.000Z",
+      "market": {
+        "utilizationRate": 0.9727797666666667,
+        "supplyAssetsUsd": 54102.82053595168,
+        "borrowAssetsUsd": 52630.03869574001
+      }
+    }
+  ]
+}

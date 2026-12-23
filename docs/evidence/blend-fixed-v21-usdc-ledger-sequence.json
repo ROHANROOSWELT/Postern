@@ -1,0 +1,306 @@
+[
+  {
+    "ledger": 65267114,
+    "utc": "2026-11-02T12:09:14.000Z",
+    "txHash": "20009374334f4d499eac4aa7555b98af10c5d1b247e833c1015f6b0ad4a8df91",
+    "status": "txSuccess",
+    "outerTarget": "CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO",
+    "outerFunction": "submit",
+    "positionAccountGroup": 1,
+    "requests": [
+      [
+        2,
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "10000000000"
+      ]
+    ],
+    "cashChanges": [
+      [
+        "ledgerEntryState",
+        "538808176"
+      ],
+      [
+        "ledgerEntryUpdated",
+        "10538808176"
+      ]
+    ],
+    "poolEvents": [
+      [
+        [
+          "supply_collateral",
+          "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+        ],
+        [
+          "10000000000",
+          "9955492096"
+        ]
+      ]
+    ]
+  },
+  {
+    "ledger": 65267129,
+    "utc": "2026-11-02T12:10:29.000Z",
+    "txHash": "4f3f124e8defe1428452f987924e5d19b448c5c2448a54b2cd3182e2c045ac73",
+    "status": "txSuccess",
+    "outerTarget": "CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO",
+    "outerFunction": "submit",
+    "positionAccountGroup": 1,
+    "requests": [
+      [
+        5,
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "10000000000"
+      ]
+    ],
+    "cashChanges": [
+      [
+        "ledgerEntryState",
+        "10538808176"
+      ],
+      [
+        "ledgerEntryUpdated",
+        "20538808176"
+      ]
+    ],
+    "poolEvents": [
+      [
+        [
+          "repay",
+          "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+        ],
+        [
+          "10000000000",
+          "9936819216"
+        ]
+      ]
+    ]
+  },
+  {
+    "ledger": 65267138,
+    "utc": "2026-11-02T12:11:14.000Z",
+    "txHash": "9ecc8c62e16798d4a4c2b0f7858867abc0b9593313299052c2ccbc34701bca71",
+    "status": "txSuccess",
+    "outerTarget": "CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO",
+    "outerFunction": "submit",
+    "positionAccountGroup": 1,
+    "requests": [
+      [
+        3,
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "15000000000"
+      ]
+    ],
+    "cashChanges": [
+      [
+        "ledgerEntryState",
+        "20538808176"
+      ],
+      [
+        "ledgerEntryUpdated",
+        "5538808176"
+      ]
+    ],
+    "poolEvents": [
+      [
+        [
+          "withdraw_collateral",
+          "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+        ],
+        [
+          "15000000000",
+          "14933142283"
+        ]
+      ]
+    ]
+  },
+  {
+    "ledger": 65267143,
+    "utc": "2026-11-02T12:11:39.000Z",
+    "txHash": "4686c3276636e1f2dd1d7e5cbb458382b9e787c888909f7cfccbb20b8ed287c4",
+    "status": "txSuccess",
+    "outerTarget": "CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO",
+    "outerFunction": "submit",
+    "positionAccountGroup": 1,
+    "requests": [
+      [
+        5,
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "15000000000"
+      ]
+    ],
+    "cashChanges": [
+      [
+        "ledgerEntryState",
+        "5538808176"
+      ],
+      [
+        "ledgerEntryUpdated",
+        "20538808176"
+      ]
+    ],
+    "poolEvents": [
+      [
+        [
+          "repay",
+          "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+        ],
+        [
+          "15000000000",
+          "14905163949"
+        ]
+      ]
+    ]
+  },
+  {
+    "ledger": 65267148,
+    "utc": "2026-11-02T12:12:04.000Z",
+    "txHash": "05dd1ec5b350654664781e09e290776b2e9b52d2704d67510eb5c1a48cd97de3",
+    "status": "txSuccess",
+    "outerTarget": "CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO",
+    "outerFunction": "submit",
+    "positionAccountGroup": 1,
+    "requests": [
+      [
+        3,
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "15000000000"
+      ]
+    ],
+    "cashChanges": [
+      [
+        "ledgerEntryState",
+        "20538808176"
+      ],
+      [
+        "ledgerEntryUpdated",
+        "5538808176"
+      ]
+    ],
+    "poolEvents": [
+      [
+        [
+          "withdraw_collateral",
+          "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+        ],
+        [
+          "15000000000",
+          "14933098676"
+        ]
+      ]
+    ]
+  },
+  {
+    "ledger": 65267153,
+    "utc": "2026-11-02T12:12:29.000Z",
+    "txHash": "935d5d2191bb13c0bf18385870f71f03a6739e0cf1f2e9fe1694c1a895a8bd76",
+    "status": "txSuccess",
+    "outerTarget": "CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO",
+    "outerFunction": "submit",
+    "positionAccountGroup": 1,
+    "requests": [
+      [
+        5,
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "15000000000"
+      ]
+    ],
+    "cashChanges": [
+      [
+        "ledgerEntryState",
+        "5538808176"
+      ],
+      [
+        "ledgerEntryUpdated",
+        "20538808176"
+      ]
+    ],
+    "poolEvents": [
+      [
+        [
+          "repay",
+          "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+        ],
+        [
+          "15000000000",
+          "14905109105"
+        ]
+      ]
+    ]
+  },
+  {
+    "ledger": 65267159,
+    "utc": "2026-11-02T12:12:59.000Z",
+    "txHash": "cc70453d773ffc57e132c492e66f512cff1056ba95b8f3e82074916e696fce88",
+    "status": "txSuccess",
+    "outerTarget": "CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO",
+    "outerFunction": "submit",
+    "positionAccountGroup": 1,
+    "requests": [
+      [
+        3,
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "7300000000"
+      ]
+    ],
+    "cashChanges": [
+      [
+        "ledgerEntryState",
+        "20538808176"
+      ],
+      [
+        "ledgerEntryUpdated",
+        "13238808176"
+      ]
+    ],
+    "poolEvents": [
+      [
+        [
+          "withdraw_collateral",
+          "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+        ],
+        [
+          "7300000000",
+          "7267420446"
+        ]
+      ]
+    ]
+  },
+  {
+    "ledger": 65267164,
+    "utc": "2026-11-02T12:13:24.000Z",
+    "txHash": "2897deed695c1b2e499d851e6fe7fe42f47b5edae7653f8edf594185b84b1dc3",
+    "status": "txSuccess",
+    "outerTarget": "CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO",
+    "outerFunction": "submit",
+    "positionAccountGroup": 1,
+    "requests": [
+      [
+        5,
+        "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "7300000000"
+      ]
+    ],
+    "cashChanges": [
+      [
+        "ledgerEntryState",
+        "13238808176"
+      ],
+      [
+        "ledgerEntryUpdated",
+        "20531385955"
+      ]
+    ],
+    "poolEvents": [
+      [
+        [
+          "repay",
+          "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+        ],
+        [
+          "7292577779",
+          "7246428201"
+        ]
+      ]
+    ]
+  }
+]

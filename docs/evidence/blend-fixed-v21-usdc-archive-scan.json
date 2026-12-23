@@ -1,0 +1,478 @@
+{
+  "source": "https://aws-public-blockchain.s3.us-east-2.amazonaws.com/v1.1/stellar/ledgers/pubnet",
+  "firstLedger": 65264124,
+  "lastLedger": 65268443,
+  "scannedLedgers": 4320,
+  "scope": "Included direct Fixed v2.1 USDC withdrawal requests and committed pool USDC balance changes",
+  "directWithdrawals": {
+    "successful": 7,
+    "failed": 0
+  },
+  "matchingLedgers": [
+    {
+      "number": 65264432,
+      "utc": "2026-11-02T08:25:44.000Z",
+      "records": [
+        {
+          "type": "pool-usdc-balance",
+          "number": 65264432,
+          "utc": "2026-11-02T08:25:44.000Z",
+          "order": 226,
+          "txHash": "9ff9f22ae00acc7aedf596006aa27dbd9467ac33dec50ae4f2ef53057b7fca1f",
+          "entryChange": "ledgerEntryState",
+          "amount": "441617728"
+        },
+        {
+          "type": "pool-usdc-balance",
+          "number": 65264432,
+          "utc": "2026-11-02T08:25:44.000Z",
+          "order": 226,
+          "txHash": "9ff9f22ae00acc7aedf596006aa27dbd9467ac33dec50ae4f2ef53057b7fca1f",
+          "entryChange": "ledgerEntryUpdated",
+          "amount": "4451808176"
+        }
+      ]
+    },
+    {
+      "number": 65265293,
+      "utc": "2026-11-02T09:37:29.000Z",
+      "records": [
+        {
+          "type": "direct-usdc-withdrawal",
+          "number": 65265293,
+          "utc": "2026-11-02T09:37:29.000Z",
+          "order": 162,
+          "txHash": "f76276173247c38b4da23862a45a92795697aec553ccd1ce0487797cb23f782b",
+          "status": "txSuccess",
+          "requests": [
+            {
+              "type": 3,
+              "amount": "3913000000"
+            }
+          ],
+          "contractErrorCodes": []
+        },
+        {
+          "type": "pool-usdc-balance",
+          "number": 65265293,
+          "utc": "2026-11-02T09:37:29.000Z",
+          "order": 162,
+          "txHash": "f76276173247c38b4da23862a45a92795697aec553ccd1ce0487797cb23f782b",
+          "entryChange": "ledgerEntryState",
+          "amount": "4451808176"
+        },
+        {
+          "type": "pool-usdc-balance",
+          "number": 65265293,
+          "utc": "2026-11-02T09:37:29.000Z",
+          "order": 162,
+          "txHash": "f76276173247c38b4da23862a45a92795697aec553ccd1ce0487797cb23f782b",
+          "entryChange": "ledgerEntryUpdated",
+          "amount": "538808176"
+        }
+      ]
+    },
+    {
+      "number": 65267114,
+      "utc": "2026-11-02T12:09:14.000Z",
+      "records": [
+        {
+          "type": "pool-usdc-balance",
+          "number": 65267114,
+          "utc": "2026-11-02T12:09:14.000Z",
+          "order": 194,
+          "txHash": "20009374334f4d499eac4aa7555b98af10c5d1b247e833c1015f6b0ad4a8df91",
+          "entryChange": "ledgerEntryState",
+          "amount": "538808176"
+        },
+        {
+          "type": "pool-usdc-balance",
+          "number": 65267114,
+          "utc": "2026-11-02T12:09:14.000Z",
+          "order": 194,
+          "txHash": "20009374334f4d499eac4aa7555b98af10c5d1b247e833c1015f6b0ad4a8df91",
+          "entryChange": "ledgerEntryUpdated",
+          "amount": "10538808176"
+        }
+      ]
+    },
+    {
+      "number": 65267129,
+      "utc": "2026-11-02T12:10:29.000Z",
+      "records": [
+        {
+          "type": "pool-usdc-balance",
+          "number": 65267129,
+          "utc": "2026-11-02T12:10:29.000Z",
+          "order": 199,
+          "txHash": "4f3f124e8defe1428452f987924e5d19b448c5c2448a54b2cd3182e2c045ac73",
+          "entryChange": "ledgerEntryState",
+          "amount": "10538808176"
+        },
+        {
+          "type": "pool-usdc-balance",
+          "number": 65267129,
+          "utc": "2026-11-02T12:10:29.000Z",
+          "order": 199,
+          "txHash": "4f3f124e8defe1428452f987924e5d19b448c5c2448a54b2cd3182e2c045ac73",
+          "entryChange": "ledgerEntryUpdated",
+          "amount": "20538808176"
+        }
+      ]
+    },
+    {
+      "number": 65267138,
+      "utc": "2026-11-02T12:11:14.000Z",
+      "records": [
+        {
+          "type": "direct-usdc-withdrawal",
+          "number": 65267138,
+          "utc": "2026-11-02T12:11:14.000Z",
+          "order": 203,
+          "txHash": "9ecc8c62e16798d4a4c2b0f7858867abc0b9593313299052c2ccbc34701bca71",
+          "status": "txSuccess",
+          "requests": [
+            {
+              "type": 3,
+              "amount": "15000000000"
+            }
+          ],
+          "contractErrorCodes": []
+        },
+        {
+          "type": "pool-usdc-balance",
+          "number": 65267138,
+          "utc": "2026-11-02T12:11:14.000Z",
+          "order": 203,
+          "txHash": "9ecc8c62e16798d4a4c2b0f7858867abc0b9593313299052c2ccbc34701bca71",
+          "entryChange": "ledgerEntryState",
+          "amount": "20538808176"
+        },
+        {
+          "type": "pool-usdc-balance",
+          "number": 65267138,
+          "utc": "2026-11-02T12:11:14.000Z",
+          "order": 203,
+          "txHash": "9ecc8c62e16798d4a4c2b0f7858867abc0b9593313299052c2ccbc34701bca71",
+          "entryChange": "ledgerEntryUpdated",
+          "amount": "5538808176"
+        }
+      ]
+    },
+    {
+      "number": 65267143,
+      "utc": "2026-11-02T12:11:39.000Z",
+      "records": [
+        {
+          "type": "pool-usdc-balance",
+          "number": 65267143,
+          "utc": "2026-11-02T12:11:39.000Z",
+          "order": 145,
+          "txHash": "4686c3276636e1f2dd1d7e5cbb458382b9e787c888909f7cfccbb20b8ed287c4",
+          "entryChange": "ledgerEntryState",
+          "amount": "5538808176"
+        },
+        {
+          "type": "pool-usdc-balance",
+          "number": 65267143,
+          "utc": "2026-11-02T12:11:39.000Z",
+          "order": 145,
+          "txHash": "4686c3276636e1f2dd1d7e5cbb458382b9e787c888909f7cfccbb20b8ed287c4",
+          "entryChange": "ledgerEntryUpdated",
+          "amount": "20538808176"
+        }
+      ]
+    },
+    {
+      "number": 65267148,
+      "utc": "2026-11-02T12:12:04.000Z",
+      "records": [
+        {
+          "type": "direct-usdc-withdrawal",
+          "number": 65267148,
+          "utc": "2026-11-02T12:12:04.000Z",
+          "order": 236,
+          "txHash": "05dd1ec5b350654664781e09e290776b2e9b52d2704d67510eb5c1a48cd97de3",
+          "status": "txSuccess",
+          "requests": [
+            {
+              "type": 3,
+              "amount": "15000000000"
+            }
+          ],
+          "contractErrorCodes": []
+        },
+        {
+          "type": "pool-usdc-balance",
+          "number": 65267148,
+          "utc": "2026-11-02T12:12:04.000Z",
+          "order": 236,
+          "txHash": "05dd1ec5b350654664781e09e290776b2e9b52d2704d67510eb5c1a48cd97de3",
+          "entryChange": "ledgerEntryState",
+          "amount": "20538808176"
+        },
+        {
+          "type": "pool-usdc-balance",
+          "number": 65267148,
+          "utc": "2026-11-02T12:12:04.000Z",
+          "order": 236,
+          "txHash": "05dd1ec5b350654664781e09e290776b2e9b52d2704d67510eb5c1a48cd97de3",
+          "entryChange": "ledgerEntryUpdated",
+          "amount": "5538808176"
+        }
+      ]
+    },
+    {
+      "number": 65267153,
+      "utc": "2026-11-02T12:12:29.000Z",
+      "records": [
+        {
+          "type": "pool-usdc-balance",
+          "number": 65267153,
+          "utc": "2026-11-02T12:12:29.000Z",
+          "order": 164,
+          "txHash": "935d5d2191bb13c0bf18385870f71f03a6739e0cf1f2e9fe1694c1a895a8bd76",
+          "entryChange": "ledgerEntryState",
+          "amount": "5538808176"
+        },
+        {
+          "type": "pool-usdc-balance",
+          "number": 65267153,
+          "utc": "2026-11-02T12:12:29.000Z",
+          "order": 164,
+          "txHash": "935d5d2191bb13c0bf18385870f71f03a6739e0cf1f2e9fe1694c1a895a8bd76",
+          "entryChange": "ledgerEntryUpdated",
+          "amount": "20538808176"
+        }
+      ]
+    },
+    {
+      "number": 65267159,
+      "utc": "2026-11-02T12:12:59.000Z",
+      "records": [
+        {
+          "type": "direct-usdc-withdrawal",
+          "number": 65267159,
+          "utc": "2026-11-02T12:12:59.000Z",
+          "order": 650,
+          "txHash": "cc70453d773ffc57e132c492e66f512cff1056ba95b8f3e82074916e696fce88",
+          "status": "txSuccess",
+          "requests": [
+            {
+              "type": 3,
+              "amount": "7300000000"
+            }
+          ],
+          "contractErrorCodes": []
+        },
+        {
+          "type": "pool-usdc-balance",
+          "number": 65267159,
+          "utc": "2026-11-02T12:12:59.000Z",
+          "order": 650,
+          "txHash": "cc70453d773ffc57e132c492e66f512cff1056ba95b8f3e82074916e696fce88",
+          "entryChange": "ledgerEntryState",
+          "amount": "20538808176"
+        },
+        {
+          "type": "pool-usdc-balance",
+          "number": 65267159,
+          "utc": "2026-11-02T12:12:59.000Z",
+          "order": 650,
+          "txHash": "cc70453d773ffc57e132c492e66f512cff1056ba95b8f3e82074916e696fce88",
+          "entryChange": "ledgerEntryUpdated",
+          "amount": "13238808176"
+        }
+      ]
+    },
+    {
+      "number": 65267164,
+      "utc": "2026-11-02T12:13:24.000Z",
+      "records": [
+        {
+          "type": "pool-usdc-balance",
+          "number": 65267164,
+          "utc": "2026-11-02T12:13:24.000Z",
+          "order": 263,
+          "txHash": "2897deed695c1b2e499d851e6fe7fe42f47b5edae7653f8edf594185b84b1dc3",
+          "entryChange": "ledgerEntryState",
+          "amount": "13238808176"
+        },
+        {
+          "type": "pool-usdc-balance",
+          "number": 65267164,
+          "utc": "2026-11-02T12:13:24.000Z",
+          "order": 263,
+          "txHash": "2897deed695c1b2e499d851e6fe7fe42f47b5edae7653f8edf594185b84b1dc3",
+          "entryChange": "ledgerEntryUpdated",
+          "amount": "20531385955"
+        }
+      ]
+    },
+    {
+      "number": 65267470,
+      "utc": "2026-11-02T12:38:54.000Z",
+      "records": [
+        {
+          "type": "direct-usdc-withdrawal",
+          "number": 65267470,
+          "utc": "2026-11-02T12:38:54.000Z",
+          "order": 276,
+          "txHash": "5db7f4b6ebbc3135e59aec2ae7b2f1bb68858626b8299d8170b66957331f4f4d",
+          "status": "txSuccess",
+          "requests": [
+            {
+              "type": 3,
+              "amount": "19854300000"
+            }
+          ],
+          "contractErrorCodes": []
+        },
+        {
+          "type": "pool-usdc-balance",
+          "number": 65267470,
+          "utc": "2026-11-02T12:38:54.000Z",
+          "order": 276,
+          "txHash": "5db7f4b6ebbc3135e59aec2ae7b2f1bb68858626b8299d8170b66957331f4f4d",
+          "entryChange": "ledgerEntryState",
+          "amount": "20531385955"
+        },
+        {
+          "type": "pool-usdc-balance",
+          "number": 65267470,
+          "utc": "2026-11-02T12:38:54.000Z",
+          "order": 276,
+          "txHash": "5db7f4b6ebbc3135e59aec2ae7b2f1bb68858626b8299d8170b66957331f4f4d",
+          "entryChange": "ledgerEntryUpdated",
+          "amount": "677085955"
+        }
+      ]
+    },
+    {
+      "number": 65267487,
+      "utc": "2026-11-02T12:40:19.000Z",
+      "records": [
+        {
+          "type": "pool-usdc-balance",
+          "number": 65267487,
+          "utc": "2026-11-02T12:40:19.000Z",
+          "order": 275,
+          "txHash": "1b73835d5d093ff6f0a8d19b68b2134192b03ad627f85948d7aab4020165fe4e",
+          "entryChange": "ledgerEntryState",
+          "amount": "677085955"
+        },
+        {
+          "type": "pool-usdc-balance",
+          "number": 65267487,
+          "utc": "2026-11-02T12:40:19.000Z",
+          "order": 275,
+          "txHash": "1b73835d5d093ff6f0a8d19b68b2134192b03ad627f85948d7aab4020165fe4e",
+          "entryChange": "ledgerEntryUpdated",
+          "amount": "677493253"
+        }
+      ]
+    },
+    {
+      "number": 65267754,
+      "utc": "2026-11-02T13:02:34.000Z",
+      "records": [
+        {
+          "type": "pool-usdc-balance",
+          "number": 65267754,
+          "utc": "2026-11-02T13:02:34.000Z",
+          "order": 149,
+          "txHash": "33b5ff0aef7214e86ddc1aa29c771994e50d39fe69e7923fd2a88248df1f885e",
+          "entryChange": "ledgerEntryState",
+          "amount": "677493253"
+        },
+        {
+          "type": "pool-usdc-balance",
+          "number": 65267754,
+          "utc": "2026-11-02T13:02:34.000Z",
+          "order": 149,
+          "txHash": "33b5ff0aef7214e86ddc1aa29c771994e50d39fe69e7923fd2a88248df1f885e",
+          "entryChange": "ledgerEntryUpdated",
+          "amount": "487552516971"
+        }
+      ]
+    },
+    {
+      "number": 65267760,
+      "utc": "2026-11-02T13:03:04.000Z",
+      "records": [
+        {
+          "type": "direct-usdc-withdrawal",
+          "number": 65267760,
+          "utc": "2026-11-02T13:03:04.000Z",
+          "order": 161,
+          "txHash": "d6a8a4829ad803f3ba0720c2c09ba56c1b295f4ff82ff70a76e69ce2266d3f6c",
+          "status": "txSuccess",
+          "requests": [
+            {
+              "type": 3,
+              "amount": "400000000000"
+            }
+          ],
+          "contractErrorCodes": []
+        },
+        {
+          "type": "pool-usdc-balance",
+          "number": 65267760,
+          "utc": "2026-11-02T13:03:04.000Z",
+          "order": 161,
+          "txHash": "d6a8a4829ad803f3ba0720c2c09ba56c1b295f4ff82ff70a76e69ce2266d3f6c",
+          "entryChange": "ledgerEntryState",
+          "amount": "487552516971"
+        },
+        {
+          "type": "pool-usdc-balance",
+          "number": 65267760,
+          "utc": "2026-11-02T13:03:04.000Z",
+          "order": 161,
+          "txHash": "d6a8a4829ad803f3ba0720c2c09ba56c1b295f4ff82ff70a76e69ce2266d3f6c",
+          "entryChange": "ledgerEntryUpdated",
+          "amount": "87552516971"
+        }
+      ]
+    },
+    {
+      "number": 65267764,
+      "utc": "2026-11-02T13:03:24.000Z",
+      "records": [
+        {
+          "type": "direct-usdc-withdrawal",
+          "number": 65267764,
+          "utc": "2026-11-02T13:03:24.000Z",
+          "order": 151,
+          "txHash": "8c5aac8d6b9f2a2bcc1119476993c42a21d000ac860889679450f879df7a6cc2",
+          "status": "txSuccess",
+          "requests": [
+            {
+              "type": 3,
+              "amount": "70000000000"
+            }
+          ],
+          "contractErrorCodes": []
+        },
+        {
+          "type": "pool-usdc-balance",
+          "number": 65267764,
+          "utc": "2026-11-02T13:03:24.000Z",
+          "order": 151,
+          "txHash": "8c5aac8d6b9f2a2bcc1119476993c42a21d000ac860889679450f879df7a6cc2",
+          "entryChange": "ledgerEntryState",
+          "amount": "87552516971"
+        },
+        {
+          "type": "pool-usdc-balance",
+          "number": 65267764,
+          "utc": "2026-11-02T13:03:24.000Z",
+          "order": 151,
+          "txHash": "8c5aac8d6b9f2a2bcc1119476993c42a21d000ac860889679450f879df7a6cc2",
+          "entryChange": "ledgerEntryUpdated",
+          "amount": "17552516971"
+        }
+      ]
+    }
+  ]
+}
