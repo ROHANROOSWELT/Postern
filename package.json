@@ -1,0 +1,30 @@
+{
+  "name": "postern",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Immutable, adminless Soroban withdrawal wrapper with pre-signed payout floor, cash trigger, executable pinning, and durable cancellation.",
+  "scripts": {
+    "build:contracts": "stellar contract build",
+    "test:contracts": "cargo test --workspace",
+    "build:ts": "tsc --noEmit",
+    "build:web": "vite build",
+    "dev:web": "vite",
+    "test:ts": "vitest run",
+    "demo": "tsx src/cli/demo.ts",
+    "verify": "tsx src/cli/verify.ts",
+    "watch": "tsx src/cli/watch.ts",
+    "fixture": "tsx src/cli/fixture.ts",
+    "blend:smoke": "tsx src/cli/blend-smoke.ts"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "17.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "tsx": "4.23.16",
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
+    "vitest": "5.1.2"
+  }
+}

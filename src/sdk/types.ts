@@ -1,0 +1,169 @@
+import type { Keypair, SigningCallback, xdr } from "@stellar/stellar-sdk";
+
+export const POSTERN_ERROR_NAMES: Record<number, string> = {
+  1: "InvalidTerms",
+  2: "Expired",
+  3: "ExpiryExceedsMaxTtl",
+  4: "TicketCancelled",
+  5: "TicketAlreadyUsed",
+  6: "InvalidTargetExecutable",
+  7: "CodeHashMismatch",
+  8: "CashNotBelowThreshold",
+  9: "BalanceOverflow",
+  10: "GainBelowFloor",
+};
+
+export const TERMINAL_POSTERN_ERRORS = new Set<number>([1, 2, 3, 4, 5, 6, 7]);
+export const RETRYABLE_POSTERN_ERRORS = new Set<number>([8, 9, 10]);
+
+export interface ExitTermsInput {
+  token: string;
+  minGain: bigint;
+  cashBelow?: bigint | null;
+  code: Uint8Array | string;
+  validUntil: number;
+  ticket: Uint8Array | string;
+}
+
+export interface NormalizedExitTerms {
+  token: string;
+  minGain: bigint;
+  cashBelow: bigint | null;
+  codeHex: string;
+  validUntil: number;
+  ticketHex: string;
+}
+
+export interface SubInvocationSpec {
+  contractId: string;
+  func: string;
+  args: xdr.ScVal[];
+  subInvocations?: SubInvocationSpec[];
+}
+
+export interface BuildExitInput {
+  posternId: string;
+  signer: string;
+  target: string;
+  func: string;
+  args: xdr.ScVal[];
+  terms: ExitTermsInput;
+  /**
+   * Optional explicit sub-invocation tree for `signer` under `postern.exit`.
+   * Defaults to a single sub-invocation `[target.func(...args)]`, which matches
+   * standard lending withdrawals where `target` calls `signer.require_auth()`.
+   */
+  subInvocations?: SubInvocationSpec[];
+  label?: string;
+  adapter?: string;
+}
+
+export interface BuiltExit {
+  posternId: string;
+  signer: string;
+  target: string;
+  func: string;
+  args: xdr.ScVal[];
+  targetArgsXdr: string[];
+  terms: NormalizedExitTerms;
+  termsScVal: xdr.ScVal;
+  rootInvocation: xdr.SorobanAuthorizedInvocation;
+  rootInvocationXdr: string;
+  label?: string;
+  adapter?: string;
+}
+
+export interface SignExitOptions {
+  networkPassphrase?: string;
+  nonce?: bigint;
+  /**
+   * Expiration ledger for SorobanAddressCredentials. Defaults to `built.terms.validUntil`.
+   */
+  signatureExpirationLedger?: number;
+}
+
+export type ExitSigner = Keypair | SigningCallback;
+
+export interface SignedExitBundle {
+  version: 1;
+  network: "testnet";
+  networkPassphrase: string;
+  posternId: string;
+  signer: string;
+  target: string;
+  func: string;
+  targetArgsXdr: string[];
+  terms: {
+    token: string;
+    minGain: string;
+    cashBelow: string | null;
+    codeHex: string;
+    validUntil: number;
+    ticketHex: string;
+  };
+  nonce: string;
+  signatureExpirationLedger: number;
+  /** Base64-encoded SorobanAuthorizationEntry XDR — portable, byte-identical across any fee payer. */
+  authEntryXdr: string;
+  label?: string;
+  adapter?: string;
+}
+
+export interface TryLandOptions {
+  fee?: string;
+  timeoutSeconds?: number;
+  pollIntervalMs?: number;
+  maxPollAttempts?: number;
+  skipStatusPrecheck?: boolean;
+}
+
+export type TryLandResult =
+  | {
+      status: "landed";
+      txHash: string;
+      ledger: number;
+      gain: bigint;
+      feePayer: string;
+      authEntryXdr: string;
+      envelopeXdr: string;
+      resultXdr: string;
+      resultMetaXdr: string;
+    }
+  | {
+      status: "failed_onchain";
+      txHash: string;
+      ledger: number;
+      error: string;
+      contractErrorCode?: number;
+      feePayer: string;
+      authEntryXdr: string;
+      envelopeXdr: string;
+      resultXdr: string;
+      resultMetaXdr: string;
+    }
+  | {
+      status: "preflight_rejected";
+      reason: string;
+      contractErrorCode?: number;
+      errorName?: string;
+      retryable: boolean;
+    }
+  | {
+      status: "expired" | "cancelled" | "already_used";
+      reason: string;
+      retryable: false;
+    };
+
+export interface BundleInspection {
+  valid: boolean;
+  errors: string[];
+  signer: string;
+  posternId: string;
+  target: string;
+  func: string;
+  nonce: bigint;
+  signatureExpirationLedger: number;
+  hasEd25519Signature: boolean;
+  signatureVerified: boolean;
+  subInvocationCount: number;
+}

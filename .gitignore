@@ -1,0 +1,10 @@
+/target
+/node_modules
+/dist
+/.env
+/*.secret.json
+/evidence/*.secret.json
+.DS_Store
+*.log
+
+/contracts/*/test_snapshots/

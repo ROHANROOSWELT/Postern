@@ -1,0 +1,691 @@
+#![cfg(test)]
+extern crate std;
+
+use crate::{ExitTerms, Postern, PosternClient, PosternError};
+use soroban_sdk::{
+    symbol_short,
+    testutils::{Address as _, AuthorizedFunction, AuthorizedInvocation, Events, Ledger},
+    token, Address, BytesN, Env, IntoVal, Symbol, Val, Vec,
+};
+
+mod lending_fixture_wasm {
+    soroban_sdk::contractimport!(file = "../../target/wasm32v1-none/release/lending_fixture.wasm");
+}
+
+mod test_token_wasm {
+    soroban_sdk::contractimport!(file = "../../target/wasm32v1-none/release/test_token.wasm");
+}
+
+struct FixtureEnv {
+    env: Env,
+    postern_id: Address,
+    token_id: Address,
+    pool_id: Address,
+    pool_wasm_hash: BytesN<32>,
+    alt_wasm_hash: BytesN<32>,
+    _admin: Address,
+    lender: Address,
+    borrower: Address,
+}
+
+fn setup() -> FixtureEnv {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|li| {
+        li.sequence_number = 100_000;
+        li.min_persistent_entry_ttl = 100_000;
+        li.min_temp_entry_ttl = 16;
+        li.max_entry_ttl = 3_110_400;
+    });
+
+    let admin = Address::generate(&env);
+    let lender = Address::generate(&env);
+    let borrower = Address::generate(&env);
+
+    let postern_id = env.register(Postern, ());
+
+    let token_wasm_hash = env.deployer().upload_contract_wasm(test_token_wasm::WASM);
+    let pool_wasm_hash = env
+        .deployer()
+        .upload_contract_wasm(lending_fixture_wasm::WASM);
+
+    let token_id = env.register(
+        test_token_wasm::WASM,
+        (
+            admin.clone(),
+            7u32,
+            soroban_sdk::String::from_str(&env, "Postern USD"),
+            soroban_sdk::String::from_str(&env, "PUSD"),
+        ),
+    );
+    let pool_id = env.register(
+        lending_fixture_wasm::WASM,
+        (token_id.clone(), admin.clone()),
+    );
+
+    let token_client = test_token_wasm::Client::new(&env, &token_id);
+    token_client.mint(&lender, &1_000_0000000);
+    // Give borrower small buffer so repay tests are clean
+    token_client.mint(&borrower, &100_0000000);
+
+    let pool_client = lending_fixture_wasm::Client::new(&env, &pool_id);
+    pool_client.deposit(&lender, &1_000_0000000);
+
+    FixtureEnv {
+        env,
+        postern_id,
+        token_id,
+        pool_id,
+        pool_wasm_hash,
+        alt_wasm_hash: token_wasm_hash,
+        _admin: admin,
+        lender,
+        borrower,
+    }
+}
+
+fn ticket(env: &Env, byte: u8) -> BytesN<32> {
+    BytesN::from_array(env, &[byte; 32])
+}
+
+fn withdraw_args(env: &Env, lender: &Address, amount: i128) -> Vec<Val> {
+    let mut v = Vec::new(env);
+    v.push_back(lender.into_val(env));
+    v.push_back(amount.into_val(env));
+    v
+}
+
+#[test]
+fn test_happy_path_exit_auth_tree_and_receipt() {
+    let f = setup();
+    let postern = PosternClient::new(&f.env, &f.postern_id);
+    let token_client = token::Client::new(&f.env, &f.token_id);
+    let pool = lending_fixture_wasm::Client::new(&f.env, &f.pool_id);
+
+    let t = ticket(&f.env, 1);
+    let args = withdraw_args(&f.env, &f.lender, 1_000_0000000);
+    let terms = ExitTerms {
+        token: f.token_id.clone(),
+        min_gain: 1_000_0000000,
+        cash_below: None,
+        code: f.pool_wasm_hash.clone(),
+        valid_until: 100_500,
+        ticket: t.clone(),
+    };
+
+    let gain = postern.exit(
+        &f.lender,
+        &f.pool_id,
+        &symbol_short!("withdraw"),
+        &args,
+        &terms,
+    );
+    let auths = f.env.auths();
+    let postern_events = f.env.events().all().filter_by_contract(&f.postern_id);
+
+    assert_eq!(gain, 1_000_0000000);
+    assert_eq!(token_client.balance(&f.lender), 1_000_0000000);
+    assert_eq!(pool.deposit_of(&f.lender), 0);
+    assert!(postern.is_used(&f.lender, &t));
+    assert!(!postern.is_cancelled(&f.lender, &t));
+
+    // Verify authorization tree binds both root postern.exit and nested pool.withdraw
+    assert_eq!(auths.len(), 1);
+    assert_eq!(auths[0].0, f.lender);
+    assert_eq!(
+        auths[0].1,
+        AuthorizedInvocation {
+            function: AuthorizedFunction::Contract((
+                f.postern_id.clone(),
+                symbol_short!("exit"),
+                (
+                    f.lender.clone(),
+                    f.pool_id.clone(),
+                    symbol_short!("withdraw"),
+                    args,
+                    terms,
+                )
+                    .into_val(&f.env),
+            )),
+            sub_invocations: std::vec![AuthorizedInvocation {
+                function: AuthorizedFunction::Contract((
+                    f.pool_id.clone(),
+                    symbol_short!("withdraw"),
+                    (f.lender.clone(), 1_000_0000000i128).into_val(&f.env),
+                )),
+                sub_invocations: std::vec![],
+            }],
+        }
+    );
+
+    // Verify ExitReceipt event emitted by postern
+    assert_eq!(postern_events.events().len(), 1);
+}
+
+#[test]
+fn test_floor_rollback_then_succeeds_after_repay() {
+    let f = setup();
+    let postern = PosternClient::new(&f.env, &f.postern_id);
+    let token_client = token::Client::new(&f.env, &f.token_id);
+    let pool = lending_fixture_wasm::Client::new(&f.env, &f.pool_id);
+
+    // Borrower drains 600 of the 1000 pool cash -> only 400 available
+    pool.borrow(&f.borrower, &600_0000000);
+    assert_eq!(pool.cash(), 400_0000000);
+
+    let t = ticket(&f.env, 2);
+    let func = Symbol::new(&f.env, "withdraw_available");
+    let args = withdraw_args(&f.env, &f.lender, 1_000_0000000);
+    let terms = ExitTerms {
+        token: f.token_id.clone(),
+        min_gain: 1_000_0000000,
+        cash_below: None,
+        code: f.pool_wasm_hash.clone(),
+        valid_until: 100_500,
+        ticket: t.clone(),
+    };
+
+    // withdraw_available would pay out 400, but Postern enforces min_gain = 1000 and rolls back!
+    let err = postern.try_exit(&f.lender, &f.pool_id, &func, &args, &terms);
+    assert_eq!(err, Err(Ok(PosternError::GainBelowFloor)));
+
+    // Verify full atomic rollback: deposit, cash, balance, and ticket state untouched
+    assert_eq!(pool.deposit_of(&f.lender), 1_000_0000000);
+    assert_eq!(pool.cash(), 400_0000000);
+    assert_eq!(token_client.balance(&f.lender), 0);
+    assert!(!postern.is_used(&f.lender, &t));
+
+    // Borrower repays -> liquidity restored -> identical exit succeeds
+    pool.repay(&f.borrower, &600_0000000);
+    assert_eq!(pool.cash(), 1_000_0000000);
+
+    let gain = postern.exit(&f.lender, &f.pool_id, &func, &args, &terms);
+    assert_eq!(gain, 1_000_0000000);
+    assert_eq!(token_client.balance(&f.lender), 1_000_0000000);
+    assert_eq!(pool.deposit_of(&f.lender), 0);
+    assert!(postern.is_used(&f.lender, &t));
+}
+
+#[test]
+fn test_replay_rejected_after_success() {
+    let f = setup();
+    let postern = PosternClient::new(&f.env, &f.postern_id);
+
+    let t = ticket(&f.env, 3);
+    let args = withdraw_args(&f.env, &f.lender, 400_0000000);
+    let terms = ExitTerms {
+        token: f.token_id.clone(),
+        min_gain: 400_0000000,
+        cash_below: None,
+        code: f.pool_wasm_hash.clone(),
+        valid_until: 100_500,
+        ticket: t.clone(),
+    };
+
+    assert_eq!(
+        postern.exit(
+            &f.lender,
+            &f.pool_id,
+            &symbol_short!("withdraw"),
+            &args,
+            &terms
+        ),
+        400_0000000
+    );
+
+    // Replaying the same ticket fails even though lender still has 600 deposited
+    let replay = postern.try_exit(
+        &f.lender,
+        &f.pool_id,
+        &symbol_short!("withdraw"),
+        &args,
+        &terms,
+    );
+    assert_eq!(replay, Err(Ok(PosternError::TicketAlreadyUsed)));
+}
+
+#[test]
+fn test_durable_cancellation_across_supported_lifetime() {
+    let f = setup();
+    let postern = PosternClient::new(&f.env, &f.postern_id);
+    let t = ticket(&f.env, 4);
+
+    assert!(!postern.is_cancelled(&f.lender, &t));
+    postern.cancel(&f.lender, &t);
+    assert!(postern.is_cancelled(&f.lender, &t));
+
+    // Idempotent second cancel succeeds
+    postern.cancel(&f.lender, &t);
+    assert!(postern.is_cancelled(&f.lender, &t));
+
+    // Other signer's same ticket is unaffected
+    let other = Address::generate(&f.env);
+    assert!(!postern.is_cancelled(&other, &t));
+
+    // Advance ledger close to the full max_entry_ttl (3,110,400 ledgers)
+    f.env.ledger().with_mut(|li| {
+        li.sequence_number += 3_100_000;
+    });
+    assert!(postern.is_cancelled(&f.lender, &t));
+
+    let args = withdraw_args(&f.env, &f.lender, 500_0000000);
+    let terms = ExitTerms {
+        token: f.token_id.clone(),
+        min_gain: 500_0000000,
+        cash_below: None,
+        code: f.pool_wasm_hash.clone(),
+        valid_until: f.env.ledger().sequence() + 100,
+        ticket: t.clone(),
+    };
+
+    let err = postern.try_exit(
+        &f.lender,
+        &f.pool_id,
+        &symbol_short!("withdraw"),
+        &args,
+        &terms,
+    );
+    assert_eq!(err, Err(Ok(PosternError::TicketCancelled)));
+}
+
+#[test]
+fn test_cancel_after_used_fails() {
+    let f = setup();
+    let postern = PosternClient::new(&f.env, &f.postern_id);
+    let t = ticket(&f.env, 5);
+    let args = withdraw_args(&f.env, &f.lender, 250_0000000);
+    let terms = ExitTerms {
+        token: f.token_id.clone(),
+        min_gain: 250_0000000,
+        cash_below: None,
+        code: f.pool_wasm_hash.clone(),
+        valid_until: 100_500,
+        ticket: t.clone(),
+    };
+    postern.exit(
+        &f.lender,
+        &f.pool_id,
+        &symbol_short!("withdraw"),
+        &args,
+        &terms,
+    );
+    assert_eq!(
+        postern.try_cancel(&f.lender, &t),
+        Err(Ok(PosternError::TicketAlreadyUsed))
+    );
+}
+
+#[test]
+fn test_expiry_and_max_ttl_enforcement() {
+    let f = setup();
+    let postern = PosternClient::new(&f.env, &f.postern_id);
+    let args = withdraw_args(&f.env, &f.lender, 100_0000000);
+
+    // Expired (valid_until < current ledger 100_000)
+    let expired_terms = ExitTerms {
+        token: f.token_id.clone(),
+        min_gain: 100_0000000,
+        cash_below: None,
+        code: f.pool_wasm_hash.clone(),
+        valid_until: 99_999,
+        ticket: ticket(&f.env, 6),
+    };
+    assert_eq!(
+        postern.try_exit(
+            &f.lender,
+            &f.pool_id,
+            &symbol_short!("withdraw"),
+            &args,
+            &expired_terms
+        ),
+        Err(Ok(PosternError::Expired))
+    );
+
+    // Exceeds max_live_until_ledger -> fail closed so expiry cannot outlive durable cancel TTL
+    let too_far_terms = ExitTerms {
+        token: f.token_id.clone(),
+        min_gain: 100_0000000,
+        cash_below: None,
+        code: f.pool_wasm_hash.clone(),
+        valid_until: 100_000 + 3_110_400 + 1,
+        ticket: ticket(&f.env, 7),
+    };
+    assert_eq!(
+        postern.try_exit(
+            &f.lender,
+            &f.pool_id,
+            &symbol_short!("withdraw"),
+            &args,
+            &too_far_terms
+        ),
+        Err(Ok(PosternError::ExpiryExceedsMaxTtl))
+    );
+
+    // Exact current ledger (inclusive) succeeds
+    let exact_terms = ExitTerms {
+        token: f.token_id.clone(),
+        min_gain: 100_0000000,
+        cash_below: None,
+        code: f.pool_wasm_hash.clone(),
+        valid_until: 100_000,
+        ticket: ticket(&f.env, 8),
+    };
+    assert_eq!(
+        postern.exit(
+            &f.lender,
+            &f.pool_id,
+            &symbol_short!("withdraw"),
+            &args,
+            &exact_terms
+        ),
+        100_0000000
+    );
+}
+
+#[test]
+fn test_early_mode_cash_below_strict_threshold() {
+    let f = setup();
+    let postern = PosternClient::new(&f.env, &f.postern_id);
+    let pool = lending_fixture_wasm::Client::new(&f.env, &f.pool_id);
+    let args = withdraw_args(&f.env, &f.lender, 500_0000000);
+
+    // Pool cash is 1000. Threshold 1000 is NOT strictly below (1000 < 1000 is false).
+    let equal_terms = ExitTerms {
+        token: f.token_id.clone(),
+        min_gain: 500_0000000,
+        cash_below: Some(1_000_0000000),
+        code: f.pool_wasm_hash.clone(),
+        valid_until: 100_500,
+        ticket: ticket(&f.env, 9),
+    };
+    assert_eq!(
+        postern.try_exit(
+            &f.lender,
+            &f.pool_id,
+            &symbol_short!("withdraw"),
+            &args,
+            &equal_terms
+        ),
+        Err(Ok(PosternError::CashNotBelowThreshold))
+    );
+
+    // Borrower drains 250 -> pool cash is 750 (< 800), still >= 500 withdrawal
+    pool.borrow(&f.borrower, &250_0000000);
+    assert_eq!(pool.cash(), 750_0000000);
+
+    let triggered_terms = ExitTerms {
+        token: f.token_id.clone(),
+        min_gain: 500_0000000,
+        cash_below: Some(800_0000000),
+        code: f.pool_wasm_hash.clone(),
+        valid_until: 100_500,
+        ticket: ticket(&f.env, 10),
+    };
+    let gain = postern.exit(
+        &f.lender,
+        &f.pool_id,
+        &symbol_short!("withdraw"),
+        &args,
+        &triggered_terms,
+    );
+    assert_eq!(gain, 500_0000000);
+}
+
+#[test]
+fn test_code_hash_mismatch_and_target_upgrade_rejected() {
+    let f = setup();
+    let postern = PosternClient::new(&f.env, &f.postern_id);
+    let pool = lending_fixture_wasm::Client::new(&f.env, &f.pool_id);
+    let args = withdraw_args(&f.env, &f.lender, 500_0000000);
+
+    // Wrong Wasm hash
+    let wrong_hash = ExitTerms {
+        token: f.token_id.clone(),
+        min_gain: 500_0000000,
+        cash_below: None,
+        code: BytesN::from_array(&f.env, &[0xAB; 32]),
+        valid_until: 100_500,
+        ticket: ticket(&f.env, 11),
+    };
+    assert_eq!(
+        postern.try_exit(
+            &f.lender,
+            &f.pool_id,
+            &symbol_short!("withdraw"),
+            &args,
+            &wrong_hash
+        ),
+        Err(Ok(PosternError::CodeHashMismatch))
+    );
+
+    // Target is an account address (not a Wasm contract)
+    let non_wasm = ExitTerms {
+        token: f.token_id.clone(),
+        min_gain: 500_0000000,
+        cash_below: None,
+        code: f.pool_wasm_hash.clone(),
+        valid_until: 100_500,
+        ticket: ticket(&f.env, 12),
+    };
+    assert_eq!(
+        postern.try_exit(
+            &f.lender,
+            &f.borrower,
+            &symbol_short!("withdraw"),
+            &args,
+            &non_wasm
+        ),
+        Err(Ok(PosternError::InvalidTargetExecutable))
+    );
+
+    // Target upgrades its Wasm code -> pre-signed exit pinned to old hash fails closed
+    pool.upgrade(&f.alt_wasm_hash);
+    let pinned_old = ExitTerms {
+        token: f.token_id.clone(),
+        min_gain: 500_0000000,
+        cash_below: None,
+        code: f.pool_wasm_hash.clone(),
+        valid_until: 100_500,
+        ticket: ticket(&f.env, 13),
+    };
+    assert_eq!(
+        postern.try_exit(
+            &f.lender,
+            &f.pool_id,
+            &symbol_short!("withdraw"),
+            &args,
+            &pinned_old
+        ),
+        Err(Ok(PosternError::CodeHashMismatch))
+    );
+}
+
+#[test]
+fn test_fail_closed_invalid_terms() {
+    let f = setup();
+    let postern = PosternClient::new(&f.env, &f.postern_id);
+    let args = withdraw_args(&f.env, &f.lender, 100_0000000);
+
+    // min_gain == 0
+    let zero_floor = ExitTerms {
+        token: f.token_id.clone(),
+        min_gain: 0,
+        cash_below: None,
+        code: f.pool_wasm_hash.clone(),
+        valid_until: 100_500,
+        ticket: ticket(&f.env, 14),
+    };
+    assert_eq!(
+        postern.try_exit(
+            &f.lender,
+            &f.pool_id,
+            &symbol_short!("withdraw"),
+            &args,
+            &zero_floor
+        ),
+        Err(Ok(PosternError::InvalidTerms))
+    );
+
+    // cash_below == Some(0)
+    let zero_cash = ExitTerms {
+        token: f.token_id.clone(),
+        min_gain: 100_0000000,
+        cash_below: Some(0),
+        code: f.pool_wasm_hash.clone(),
+        valid_until: 100_500,
+        ticket: ticket(&f.env, 15),
+    };
+    assert_eq!(
+        postern.try_exit(
+            &f.lender,
+            &f.pool_id,
+            &symbol_short!("withdraw"),
+            &args,
+            &zero_cash
+        ),
+        Err(Ok(PosternError::InvalidTerms))
+    );
+
+    // target == postern (self-call rejected)
+    let valid_terms = ExitTerms {
+        token: f.token_id.clone(),
+        min_gain: 100_0000000,
+        cash_below: None,
+        code: f.pool_wasm_hash.clone(),
+        valid_until: 100_500,
+        ticket: ticket(&f.env, 16),
+    };
+    assert_eq!(
+        postern.try_exit(
+            &f.lender,
+            &f.postern_id,
+            &symbol_short!("withdraw"),
+            &args,
+            &valid_terms
+        ),
+        Err(Ok(PosternError::InvalidTerms))
+    );
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn test_exit_requires_signer_auth() {
+    let env = Env::default();
+    let postern_id = env.register(Postern, ());
+    let postern = PosternClient::new(&env, &postern_id);
+    let lender = Address::generate(&env);
+    let target = Address::generate(&env);
+    let token = Address::generate(&env);
+    let terms = ExitTerms {
+        token,
+        min_gain: 100,
+        cash_below: None,
+        code: BytesN::from_array(&env, &[1; 32]),
+        valid_until: 100,
+        ticket: ticket(&env, 17),
+    };
+    let args = withdraw_args(&env, &lender, 100);
+    postern.exit(&lender, &target, &symbol_short!("withdraw"), &args, &terms);
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn test_cancel_requires_signer_auth() {
+    let env = Env::default();
+    let postern_id = env.register(Postern, ());
+    let postern = PosternClient::new(&env, &postern_id);
+    let lender = Address::generate(&env);
+    postern.cancel(&lender, &ticket(&env, 18));
+}
+
+#[soroban_sdk::contract]
+struct Cap85Beacon;
+
+#[soroban_sdk::contractimpl]
+impl Cap85Beacon {
+    pub fn set_ref(env: Env, tag: soroban_sdk::String, wasm_hash: BytesN<32>) {
+        env.executable_refs().set(&tag, &wasm_hash);
+    }
+
+    pub fn deploy_pool(
+        env: Env,
+        salt: BytesN<32>,
+        tag: soroban_sdk::String,
+        token: Address,
+        admin: Address,
+    ) -> Address {
+        let exec =
+            soroban_sdk::ContractExecutable::ExternalRef(soroban_sdk::ContractExecutableRef {
+                owner: env.current_contract_address(),
+                tag,
+            });
+        env.deployer()
+            .with_current_contract(salt)
+            .deploy_contract(exec, (token, admin))
+    }
+}
+
+#[test]
+fn test_cap85_external_ref_resolution_and_beacon_swap_rejected() {
+    let f = setup();
+    let postern = PosternClient::new(&f.env, &f.postern_id);
+    let token_client = test_token_wasm::Client::new(&f.env, &f.token_id);
+
+    let beacon_id = f.env.register(Cap85Beacon, ());
+    let beacon = Cap85BeaconClient::new(&f.env, &beacon_id);
+    let tag = soroban_sdk::String::from_str(&f.env, "lending_pool_v1");
+
+    // Point CAP-85 beacon tag at lending_fixture.wasm and deploy an ExternalRef pool
+    beacon.set_ref(&tag, &f.pool_wasm_hash);
+    let ext_pool_id = beacon.deploy_pool(
+        &BytesN::from_array(&f.env, &[0x55; 32]),
+        &tag,
+        &f.token_id,
+        &f.lender,
+    );
+
+    // Mint & deposit 500 into the CAP-85 ExternalRef pool
+    token_client.mint(&f.lender, &500_0000000);
+    let ext_pool = lending_fixture_wasm::Client::new(&f.env, &ext_pool_id);
+    ext_pool.deposit(&f.lender, &500_0000000);
+
+    // 1. Exit pinned to resolved pool_wasm_hash SUCCEEDS through CAP-85 ExternalRef
+    let args = withdraw_args(&f.env, &f.lender, 200_0000000);
+    let terms_ok = ExitTerms {
+        token: f.token_id.clone(),
+        min_gain: 200_0000000,
+        cash_below: None,
+        code: f.pool_wasm_hash.clone(),
+        valid_until: 100_500,
+        ticket: ticket(&f.env, 41),
+    };
+    let gain = postern.exit(
+        &f.lender,
+        &ext_pool_id,
+        &symbol_short!("withdraw"),
+        &args,
+        &terms_ok,
+    );
+    assert_eq!(gain, 200_0000000);
+
+    // 2. Beacon owner swaps CAP-85 tag to a different Wasm hash -> exit pinned to old hash FAILS CLOSED!
+    beacon.set_ref(&tag, &f.alt_wasm_hash);
+    let terms_after_swap = ExitTerms {
+        token: f.token_id.clone(),
+        min_gain: 200_0000000,
+        cash_below: None,
+        code: f.pool_wasm_hash.clone(),
+        valid_until: 100_500,
+        ticket: ticket(&f.env, 42),
+    };
+    assert_eq!(
+        postern.try_exit(
+            &f.lender,
+            &ext_pool_id,
+            &symbol_short!("withdraw"),
+            &args,
+            &terms_after_swap
+        ),
+        Err(Ok(PosternError::CodeHashMismatch))
+    );
+}

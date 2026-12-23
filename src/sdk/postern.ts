@@ -1,0 +1,637 @@
+import {
+  Address,
+  Keypair,
+  Networks,
+  Operation,
+  StrKey,
+  Transaction,
+  TransactionBuilder,
+  authorizeEntry,
+  hash,
+  rpc,
+  scValToNative,
+  xdr,
+} from "@stellar/stellar-sdk";
+import {
+  bytesToHex,
+  decodeExitTerms,
+  decodeScValBase64,
+  encodeExitTerms,
+  encodeScValBase64,
+  hexToBytes,
+  normalizeExitTerms,
+  randomPositiveNonce,
+  xdrBytesToUint8Array,
+} from "./scval.js";
+import { invokeContract, readContract, waitForTransaction } from "./rpc.js";
+import {
+  POSTERN_ERROR_NAMES,
+  TERMINAL_POSTERN_ERRORS,
+  type BuildExitInput,
+  type BuiltExit,
+  type BundleInspection,
+  type ExitSigner,
+  type SignExitOptions,
+  type SignedExitBundle,
+  type SubInvocationSpec,
+  type TryLandOptions,
+  type TryLandResult,
+} from "./types.js";
+
+function buildSubInvocation(spec: SubInvocationSpec): xdr.SorobanAuthorizedInvocation {
+  return new xdr.SorobanAuthorizedInvocation({
+    function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+      new xdr.InvokeContractArgs({
+        contractAddress: Address.fromString(spec.contractId).toScAddress(),
+        functionName: spec.func,
+        args: spec.args,
+      }),
+    ),
+    subInvocations: (spec.subInvocations ?? []).map(buildSubInvocation),
+  });
+}
+
+/**
+ * Builds the deterministic `postern.exit(...)` authorization tree without requiring
+ * the exit to be currently executable on-chain (supports early-mode & illiquid pre-signing).
+ */
+export function buildExit(input: BuildExitInput): BuiltExit {
+  Address.fromString(input.posternId);
+  Address.fromString(input.signer);
+  Address.fromString(input.target);
+  if (!input.func || input.func.length > 32) {
+    throw new Error(`Invalid target function symbol: ${input.func}`);
+  }
+
+  const terms = normalizeExitTerms(input.terms);
+  const termsScVal = encodeExitTerms(terms);
+
+  const subSpecs: SubInvocationSpec[] = input.subInvocations ?? [
+    {
+      contractId: input.target,
+      func: input.func,
+      args: input.args,
+    },
+  ];
+
+  const rootInvocation = new xdr.SorobanAuthorizedInvocation({
+    function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+      new xdr.InvokeContractArgs({
+        contractAddress: Address.fromString(input.posternId).toScAddress(),
+        functionName: "exit",
+        args: [
+          Address.fromString(input.signer).toScVal(),
+          Address.fromString(input.target).toScVal(),
+          xdr.ScVal.scvSymbol(input.func),
+          xdr.ScVal.scvVec(input.args),
+          termsScVal,
+        ],
+      }),
+    ),
+    subInvocations: subSpecs.map(buildSubInvocation),
+  });
+
+  return {
+    posternId: input.posternId,
+    signer: input.signer,
+    target: input.target,
+    func: input.func,
+    args: input.args,
+    targetArgsXdr: input.args.map(encodeScValBase64),
+    terms,
+    termsScVal,
+    rootInvocation,
+    rootInvocationXdr: rootInvocation.toXDR("base64"),
+    label: input.label,
+    adapter: input.adapter,
+  };
+}
+
+/**
+ * Signs a built Postern exit into a portable, secret-free `SignedExitBundle`.
+ * The resulting `authEntryXdr` can be submitted by any unrelated Stellar fee payer.
+ */
+export async function signExit(
+  built: BuiltExit,
+  signer: ExitSigner,
+  options: SignExitOptions = {},
+): Promise<SignedExitBundle> {
+  const networkPassphrase = options.networkPassphrase ?? Networks.TESTNET;
+  const nonce = options.nonce ?? randomPositiveNonce();
+  const signatureExpirationLedger =
+    options.signatureExpirationLedger ?? built.terms.validUntil;
+
+  if (signatureExpirationLedger > built.terms.validUntil) {
+    throw new Error(
+      `signatureExpirationLedger (${signatureExpirationLedger}) must not exceed terms.validUntil (${built.terms.validUntil})`,
+    );
+  }
+
+  const unsignedEntry = new xdr.SorobanAuthorizationEntry({
+    credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
+      new xdr.SorobanAddressCredentials({
+        address: Address.fromString(built.signer).toScAddress(),
+        nonce: xdr.Int64.fromString(nonce.toString()),
+        signatureExpirationLedger: 0,
+        signature: xdr.ScVal.scvVec([]),
+      }),
+    ),
+    rootInvocation: built.rootInvocation,
+  });
+
+  const signedEntry = await authorizeEntry(
+    unsignedEntry,
+    signer,
+    signatureExpirationLedger,
+    networkPassphrase,
+  );
+
+  return {
+    version: 1,
+    network: "testnet",
+    networkPassphrase,
+    posternId: built.posternId,
+    signer: built.signer,
+    target: built.target,
+    func: built.func,
+    targetArgsXdr: built.targetArgsXdr,
+    terms: {
+      token: built.terms.token,
+      minGain: built.terms.minGain.toString(),
+      cashBelow: built.terms.cashBelow === null ? null : built.terms.cashBelow.toString(),
+      codeHex: built.terms.codeHex,
+      validUntil: built.terms.validUntil,
+      ticketHex: built.terms.ticketHex,
+    },
+    nonce: nonce.toString(),
+    signatureExpirationLedger,
+    authEntryXdr: signedEntry.toXDR("base64"),
+    label: built.label,
+    adapter: built.adapter,
+  };
+}
+
+export function buildExitHostFunction(bundle: SignedExitBundle): xdr.HostFunction {
+  const targetArgs = bundle.targetArgsXdr.map(decodeScValBase64);
+  const termsScVal = encodeExitTerms({
+    token: bundle.terms.token,
+    minGain: BigInt(bundle.terms.minGain),
+    cashBelow: bundle.terms.cashBelow === null ? null : BigInt(bundle.terms.cashBelow),
+    codeHex: bundle.terms.codeHex,
+    validUntil: bundle.terms.validUntil,
+    ticketHex: bundle.terms.ticketHex,
+  });
+
+  return xdr.HostFunction.hostFunctionTypeInvokeContract(
+    new xdr.InvokeContractArgs({
+      contractAddress: Address.fromString(bundle.posternId).toScAddress(),
+      functionName: "exit",
+      args: [
+        Address.fromString(bundle.signer).toScVal(),
+        Address.fromString(bundle.target).toScVal(),
+        xdr.ScVal.scvSymbol(bundle.func),
+        xdr.ScVal.scvVec(targetArgs),
+        termsScVal,
+      ],
+    }),
+  );
+}
+
+export interface PreparedExitTx {
+  transaction: Transaction;
+  simulation: rpc.Api.SimulateTransactionSuccessResponse;
+  authEntryXdr: string;
+}
+
+function originContractError(events: readonly xdr.DiagnosticEvent[]) {
+  for (const { event } of events) {
+    const [kind, reason] = event.body.value.topics;
+    if (
+      event.contractId &&
+      kind?.type === "scvSymbol" &&
+      kind.sym.toString() === "error" &&
+      reason?.type === "scvError" &&
+      reason.error.type === "sceContract"
+    ) {
+      return {
+        contract: StrKey.encodeContract(event.contractId.value),
+        code: reason.error.contractCode,
+      };
+    }
+  }
+}
+
+/**
+ * Builds and runs Soroban preflight (`simulateTransaction`) for a signed exit bundle
+ * using any fee payer account, preserving the byte-identical `bundle.authEntryXdr`.
+ */
+export async function prepareExitTransaction(
+  server: rpc.Server,
+  feePayerPublicKey: string,
+  bundle: SignedExitBundle,
+  options: { fee?: string; timeoutSeconds?: number } = {},
+): Promise<
+  | { ok: true; prepared: PreparedExitTx }
+  | { ok: false; reason: string; contractErrorCode?: number; errorName?: string; retryable: boolean }
+> {
+  const account = await server.getAccount(feePayerPublicKey);
+  const signedAuth = xdr.SorobanAuthorizationEntry.fromXDR(bundle.authEntryXdr, "base64");
+  const func = buildExitHostFunction(bundle);
+
+  const tx = new TransactionBuilder(account, {
+    fee: options.fee ?? "100000",
+    networkPassphrase: bundle.networkPassphrase,
+  })
+    .addOperation(
+      Operation.invokeHostFunction({
+        func,
+        auth: [signedAuth],
+      }),
+    )
+    .setTimeout(options.timeoutSeconds ?? 60)
+    .build();
+
+  const sim = await server.simulateTransaction(tx);
+  if (!rpc.Api.isSimulationSuccess(sim)) {
+    const errText = rpc.Api.isSimulationError(sim) ? sim.error : "unknown simulation failure";
+    // A nested pool failure propagates through Postern with the same numeric code.
+    // Only Postern's own errors have names and retry rules defined by the wrapper.
+    const origin = originContractError(sim.events);
+    const contractErrorCode = origin?.code;
+    const posternCode = origin?.contract === bundle.posternId ? contractErrorCode : undefined;
+    const errorName = posternCode === undefined ? undefined : POSTERN_ERROR_NAMES[posternCode];
+    const isAuthExpired =
+      errText.includes("InvalidAction") ||
+      errText.includes("signature expiration") ||
+      errText.includes("nonce");
+    const retryable =
+      posternCode !== undefined
+        ? !TERMINAL_POSTERN_ERRORS.has(posternCode)
+        : !isAuthExpired;
+    return {
+      ok: false,
+      reason: errText,
+      contractErrorCode,
+      errorName,
+      retryable,
+    };
+  }
+
+  const assembled = rpc.assembleTransaction(tx, sim).build();
+  const assembledOp = assembled.operations[0];
+  if (
+    !assembledOp ||
+    assembledOp.type !== "invokeHostFunction" ||
+    !assembledOp.auth?.[0] ||
+    assembledOp.auth[0].toXDR("base64") !== bundle.authEntryXdr
+  ) {
+    throw new Error("Internal invariant violation: assembled tx mutated signed auth entry");
+  }
+
+  return {
+    ok: true,
+    prepared: {
+      transaction: assembled,
+      simulation: sim,
+      authEntryXdr: bundle.authEntryXdr,
+    },
+  };
+}
+
+export async function isTicketCancelled(
+  server: rpc.Server,
+  posternId: string,
+  signer: string,
+  ticketHex: string,
+  sourcePublicKey: string,
+  networkPassphrase: string = Networks.TESTNET,
+): Promise<boolean> {
+  return readContract<boolean>(
+    server,
+    posternId,
+    "is_cancelled",
+    [
+      Address.fromString(signer).toScVal(),
+      xdr.ScVal.scvBytes(hexToBytes(ticketHex)),
+    ],
+    sourcePublicKey,
+    networkPassphrase,
+  );
+}
+
+export async function isTicketUsed(
+  server: rpc.Server,
+  posternId: string,
+  signer: string,
+  ticketHex: string,
+  sourcePublicKey: string,
+  networkPassphrase: string = Networks.TESTNET,
+): Promise<boolean> {
+  return readContract<boolean>(
+    server,
+    posternId,
+    "is_used",
+    [
+      Address.fromString(signer).toScVal(),
+      xdr.ScVal.scvBytes(hexToBytes(ticketHex)),
+    ],
+    sourcePublicKey,
+    networkPassphrase,
+  );
+}
+
+export async function cancelExit(
+  server: rpc.Server,
+  signer: Keypair,
+  posternId: string,
+  ticketHex: string,
+  networkPassphrase: string = Networks.TESTNET,
+) {
+  return invokeContract(
+    server,
+    signer,
+    posternId,
+    "cancel",
+    [
+      Address.fromString(signer.publicKey()).toScVal(),
+      xdr.ScVal.scvBytes(hexToBytes(ticketHex)),
+    ],
+    networkPassphrase,
+  );
+}
+
+/**
+ * Attempts to land a pre-signed exit using any fee payer account:
+ * 1. Fast fail-closed status check (expiry, cancelled, already used).
+ * 2. Preflight simulation preserving byte-identical `bundle.authEntryXdr`.
+ * 3. Outer envelope signing by `feePayer`, submission, and polling to finality.
+ */
+export async function tryLand(
+  server: rpc.Server,
+  feePayer: Keypair,
+  bundle: SignedExitBundle,
+  options: TryLandOptions = {},
+): Promise<TryLandResult> {
+  if (!options.skipStatusPrecheck) {
+    const latest = await server.getLatestLedger();
+    if (latest.sequence > bundle.terms.validUntil) {
+      return {
+        status: "expired",
+        reason: `Current ledger ${latest.sequence} > validUntil ${bundle.terms.validUntil}`,
+        retryable: false,
+      };
+    }
+
+    const cancelled = await isTicketCancelled(
+      server,
+      bundle.posternId,
+      bundle.signer,
+      bundle.terms.ticketHex,
+      feePayer.publicKey(),
+      bundle.networkPassphrase,
+    );
+    if (cancelled) {
+      return {
+        status: "cancelled",
+        reason: `Ticket ${bundle.terms.ticketHex} is cancelled on-chain`,
+        retryable: false,
+      };
+    }
+
+    const used = await isTicketUsed(
+      server,
+      bundle.posternId,
+      bundle.signer,
+      bundle.terms.ticketHex,
+      feePayer.publicKey(),
+      bundle.networkPassphrase,
+    );
+    if (used) {
+      return {
+        status: "already_used",
+        reason: `Ticket ${bundle.terms.ticketHex} has already been consumed on-chain`,
+        retryable: false,
+      };
+    }
+  }
+
+  const prep = await prepareExitTransaction(server, feePayer.publicKey(), bundle, {
+    fee: options.fee,
+    timeoutSeconds: options.timeoutSeconds,
+  });
+  if (!prep.ok) {
+    return {
+      status: "preflight_rejected",
+      reason: prep.reason,
+      contractErrorCode: prep.contractErrorCode,
+      errorName: prep.errorName,
+      retryable: prep.retryable,
+    };
+  }
+
+  const tx = prep.prepared.transaction;
+  tx.sign(feePayer);
+
+  // If submission loses its RPC response, the signed envelope still gives us the
+  // hash to poll. Wait through the envelope's time bound before retrying.
+  const txHash = bytesToHex(tx.hash());
+  const sent = await server.sendTransaction(tx).catch(() => undefined);
+  if (sent?.status === "ERROR") {
+    const errText = sent.errorResult?.result.type ?? sent.status;
+    return {
+      status: "preflight_rejected",
+      reason: `sendTransaction rejected: ${errText}`,
+      retryable: true,
+    };
+  }
+
+  const final = await waitForTransaction(
+    server,
+    txHash,
+    options.pollIntervalMs ?? 1500,
+    options.maxPollAttempts ?? 45,
+    Number(tx.timeBounds?.maxTime ?? 0),
+  );
+
+  if (final.status === "SUCCESS") {
+    const gain = final.returnValue ? BigInt(scValToNative(final.returnValue)) : 0n;
+    return {
+      status: "landed",
+      txHash: final.txHash,
+      ledger: final.ledger,
+      gain,
+      feePayer: feePayer.publicKey(),
+      authEntryXdr: bundle.authEntryXdr,
+      envelopeXdr: final.envelopeXdr,
+      resultXdr: final.resultXdr,
+      resultMetaXdr: final.resultMetaXdr,
+    };
+  }
+
+  const events = (final.diagnosticEventsXdr ?? []).map((event) => xdr.DiagnosticEvent.fromXdr(event, "base64"));
+  return {
+    status: "failed_onchain",
+    txHash: final.txHash,
+    ledger: final.ledger,
+    error: `Transaction failed on-chain at ledger ${final.ledger}`,
+    contractErrorCode: originContractError(events)?.code,
+    feePayer: feePayer.publicKey(),
+    authEntryXdr: bundle.authEntryXdr,
+    envelopeXdr: final.envelopeXdr,
+    resultXdr: final.resultXdr,
+    resultMetaXdr: final.resultMetaXdr,
+  };
+}
+
+/**
+ * Offline cryptographic & structural verification of a `SignedExitBundle`.
+ * Checks root invocation fields, ExitTerms match, and Ed25519 signature over the
+ * Soroban authorization HashIdPreimage (zero network calls required).
+ */
+export function inspectBundleOffline(bundle: SignedExitBundle): BundleInspection {
+  const errors: string[] = [];
+  let hasEd25519Signature = false;
+  let signatureVerified = false;
+  let nonce = 0n;
+  let signatureExpirationLedger = 0;
+  let subInvocationCount = 0;
+
+  try {
+    const entry = xdr.SorobanAuthorizationEntry.fromXDR(bundle.authEntryXdr, "base64");
+    const creds = entry.credentials;
+    if (creds.type !== "sorobanCredentialsAddress") {
+      errors.push(`Credentials must be sorobanCredentialsAddress (got ${creds.type})`);
+    } else {
+      const addrCreds = creds.address;
+      const credSigner = Address.fromScAddress(addrCreds.address).toString();
+      if (credSigner !== bundle.signer) {
+        errors.push(`Credential signer mismatch: ${credSigner} !== ${bundle.signer}`);
+      }
+      nonce = BigInt(addrCreds.nonce.toString());
+      if (nonce.toString() !== bundle.nonce) {
+        errors.push(`Nonce mismatch: ${nonce} !== ${bundle.nonce}`);
+      }
+      signatureExpirationLedger = addrCreds.signatureExpirationLedger;
+      if (signatureExpirationLedger !== bundle.signatureExpirationLedger) {
+        errors.push(
+          `Expiration mismatch: ${signatureExpirationLedger} !== ${bundle.signatureExpirationLedger}`,
+        );
+      }
+
+      const networkId = hash(new TextEncoder().encode(bundle.networkPassphrase));
+      const preimage = xdr.HashIdPreimage.envelopeTypeSorobanAuthorization(
+        new xdr.HashIdPreimageSorobanAuthorization({
+          networkId,
+          nonce: addrCreds.nonce,
+          signatureExpirationLedger,
+          invocation: entry.rootInvocation,
+        }),
+      );
+      const payloadHash = hash(preimage.toXDR());
+
+      if (addrCreds.signature.type === "scvVec" && addrCreds.signature.vec && addrCreds.signature.vec.length > 0) {
+        const firstSig = addrCreds.signature.vec[0];
+        if (firstSig && firstSig.type === "scvMap" && firstSig.map) {
+          let pubKeyBytes: Uint8Array | undefined;
+          let sigBytes: Uint8Array | undefined;
+          for (const kv of firstSig.map) {
+            if (kv.key.type !== "scvSymbol") continue;
+            const k = kv.key.sym.toString();
+            if (k === "public_key" && kv.val.type === "scvBytes") {
+              pubKeyBytes = xdrBytesToUint8Array(kv.val.bytes);
+            }
+            if (k === "signature" && kv.val.type === "scvBytes") {
+              sigBytes = xdrBytesToUint8Array(kv.val.bytes);
+            }
+          }
+          if (pubKeyBytes && sigBytes) {
+            hasEd25519Signature = true;
+            const kp = Keypair.fromPublicKey(bundle.signer);
+            const expectedPub = kp.rawPublicKey();
+            if (bytesToHex(pubKeyBytes) !== bytesToHex(expectedPub)) {
+              errors.push("Signature public key does not match signer G-address");
+            } else {
+              signatureVerified = kp.verify(payloadHash, sigBytes);
+              if (!signatureVerified) {
+                errors.push("Ed25519 signature verification failed");
+              }
+            }
+          }
+        }
+      }
+      if (!hasEd25519Signature) {
+        errors.push("Missing Ed25519 signature in SorobanAddressCredentials");
+      }
+    }
+
+    const root = entry.rootInvocation;
+    subInvocationCount = root.subInvocations.length;
+    const fn = root.function;
+    if (fn.type !== "sorobanAuthorizedFunctionTypeContractFn") {
+      errors.push(`Root invocation must be a contract function call (got ${fn.type})`);
+    } else {
+      const invoke = fn.contractFn;
+      const posternAddr = Address.fromScAddress(invoke.contractAddress).toString();
+      if (posternAddr !== bundle.posternId) {
+        errors.push(`Postern contract mismatch: ${posternAddr} !== ${bundle.posternId}`);
+      }
+      const fnName = invoke.functionName.toString();
+      if (fnName !== "exit") {
+        errors.push(`Root function must be 'exit', got '${fnName}'`);
+      }
+      const args = invoke.args;
+      if (args.length !== 5) {
+        errors.push(`Expected 5 exit() args, got ${args.length}`);
+      } else {
+        const [signerVal, targetVal, funcVal, targetArgsVal, termsVal] = args;
+        if (Address.fromScVal(signerVal!).toString() !== bundle.signer) {
+          errors.push("exit() arg[0] signer mismatch");
+        }
+        if (Address.fromScVal(targetVal!).toString() !== bundle.target) {
+          errors.push("exit() arg[1] target mismatch");
+        }
+        if (funcVal!.type !== "scvSymbol" || funcVal!.sym.toString() !== bundle.func) {
+          errors.push("exit() arg[2] func mismatch");
+        }
+        if (targetArgsVal!.type !== "scvVec" || !targetArgsVal!.vec) {
+          errors.push("exit() arg[3] target args must be ScValVec");
+        } else {
+          const encodedVec = targetArgsVal!.vec.map(encodeScValBase64);
+          if (
+            encodedVec.length !== bundle.targetArgsXdr.length ||
+            encodedVec.some((v: string, idx: number) => v !== bundle.targetArgsXdr[idx])
+          ) {
+            errors.push("exit() arg[3] target args XDR mismatch");
+          }
+        }
+        const decodedTerms = decodeExitTerms(termsVal!);
+        if (
+          decodedTerms.token !== bundle.terms.token ||
+          decodedTerms.minGain.toString() !== bundle.terms.minGain ||
+          (decodedTerms.cashBelow?.toString() ?? null) !== bundle.terms.cashBelow ||
+          decodedTerms.codeHex !== bundle.terms.codeHex ||
+          decodedTerms.validUntil !== bundle.terms.validUntil ||
+          decodedTerms.ticketHex !== bundle.terms.ticketHex
+        ) {
+          errors.push("exit() arg[4] ExitTerms mismatch with bundle JSON");
+        }
+      }
+    }
+  } catch (err) {
+    errors.push(`Failed to decode authEntryXdr: ${err instanceof Error ? err.message : String(err)}`);
+  }
+
+  return {
+    valid: errors.length === 0 && signatureVerified,
+    errors,
+    signer: bundle.signer,
+    posternId: bundle.posternId,
+    target: bundle.target,
+    func: bundle.func,
+    nonce,
+    signatureExpirationLedger,
+    hasEd25519Signature,
+    signatureVerified,
+    subInvocationCount,
+  };
+}
