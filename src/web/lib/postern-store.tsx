@@ -8,8 +8,15 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Address, Keypair, nativeToScVal } from "@stellar/stellar-sdk";
+import { Address, Keypair, nativeToScVal, xdr } from "@stellar/stellar-sdk";
 import { DEMO_POOL_WASM_HASH, DEMO_POSTERN_ID } from "../../demo-network.js";
+import {
+  BLEND_V2_TESTNET_POOL_ID,
+  BlendRequestType,
+  buildBlendExit,
+  encodeBlendRequest,
+  readBlendPositions,
+} from "../../adapters/blend.js";
 import {
   buildExit,
   cancelExit,
@@ -70,6 +77,7 @@ export interface DemoSession {
 }
 
 export interface OnChainPool {
+  kind: "fixture" | "blend-v2";
   contractId: string;
   tokenId: string;
   tokenSymbol: string;
@@ -240,7 +248,9 @@ interface PosternContextValue {
   // Pure on-chain pool (Wallet Mode)
   onChainPool: OnChainPool | null;
   deployOnChainPool: () => Promise<void>;
+  loadBlendV2Pool: () => Promise<void>;
   loadOnChainPool: (contractId: string) => Promise<void>;
+  clearOnChainPool: () => void;
   refreshOnChainPool: () => Promise<void>;
   walletDeposit: (amountStr: string) => Promise<void>;
   walletBorrow: (amountStr: string) => Promise<void>;
@@ -461,56 +471,131 @@ export function PosternProvider({ children }: { children: ReactNode }) {
     [pushActivity, setStatus],
   );
 
-  // Read REAL on-chain state for a wallet-mode pool (ZERO mocks)
+  // Read REAL on-chain state for a wallet-mode pool (supports both unmodified Blend V2 and LendingFixture — ZERO mocks)
   const fetchOnChainPoolState = useCallback(
     async (contractId: string, walletAddress: string, resetHistory = false) => {
       const resolved = await resolveTargetWasmHash(server, contractId);
-      const [tokenRaw, nextCash, nextPosition, nextDebt, totalDeposits, totalBorrowed] =
-        await Promise.all([
-          readContract<string>(server, contractId, "token", [], walletAddress),
-          readContract<bigint>(server, contractId, "cash", [], walletAddress),
+
+      // Detect Blend V2 pool (either the official Testnet Blend V2 pool or any contract implementing get_reserve)
+      let isBlendV2 = contractId === BLEND_V2_TESTNET_POOL_ID;
+      let tokenRaw: string | null = null;
+      if (!isBlendV2) {
+        try {
+          tokenRaw = await readContract<string>(server, contractId, "token", [], walletAddress);
+        } catch {
+          isBlendV2 = true;
+        }
+      }
+
+      let poolObj: OnChainPool;
+      let nextCash: bigint;
+      let nextPosition: bigint;
+      let nextDebt: bigint;
+      let totalBorrowed: bigint;
+
+      if (isBlendV2) {
+        const RATE_SCALE = 1_000_000_000_000n;
+        const [cashRaw, reserveRaw, positionsRaw] = await Promise.all([
           readContract<bigint>(
             server,
-            contractId,
-            "deposit_of",
-            [addr(walletAddress)],
+            XLM_TOKEN_ID,
+            "balance",
+            [addr(contractId)],
             walletAddress,
           ),
-          readContract<bigint>(
-            server,
-            contractId,
-            "borrowed_of",
-            [addr(walletAddress)],
-            walletAddress,
-          ),
-          readContract<bigint>(
-            server,
-            contractId,
-            "total_deposits",
-            [],
-            walletAddress,
-          ).catch(() => 0n),
-          readContract<bigint>(
-            server,
-            contractId,
-            "total_borrowed",
-            [],
-            walletAddress,
-          ).catch(() => 0n),
+          readContract<{
+            config?: { index?: number };
+            data?: {
+              b_rate?: bigint;
+              d_rate?: bigint;
+              b_supply?: bigint;
+              d_supply?: bigint;
+            };
+          }>(server, contractId, "get_reserve", [addr(XLM_TOKEN_ID)], walletAddress),
+          readBlendPositions(server, contractId, walletAddress, walletAddress) as Promise<{
+            supply?: Record<string | number, bigint>;
+            liabilities?: Record<string | number, bigint>;
+          }>,
         ]);
 
-      const tokenId = String(tokenRaw);
-      const tokenSymbol = tokenId === XLM_TOKEN_ID ? "XLM" : "TOKEN";
+        const idx = reserveRaw?.config?.index ?? 0;
+        const bRate = BigInt(reserveRaw?.data?.b_rate ?? RATE_SCALE);
+        const dRate = BigInt(reserveRaw?.data?.d_rate ?? RATE_SCALE);
+        const bSupply = BigInt(reserveRaw?.data?.b_supply ?? 0n);
+        const dSupply = BigInt(reserveRaw?.data?.d_supply ?? 0n);
 
-      const poolObj: OnChainPool = {
-        contractId,
-        tokenId,
-        tokenSymbol,
-        wasmHashHex: resolved.wasmHashHex,
-        isExternalRef: resolved.isExternalRef,
-        totalDeposits,
-        totalBorrowed,
-      };
+        const userBTokens = BigInt(positionsRaw?.supply?.[idx] ?? 0n);
+        const userDTokens = BigInt(positionsRaw?.liabilities?.[idx] ?? 0n);
+
+        nextCash = BigInt(cashRaw);
+        nextPosition = (userBTokens * bRate) / RATE_SCALE;
+        nextDebt = (userDTokens * dRate) / RATE_SCALE;
+        const totalDeposits = (bSupply * bRate) / RATE_SCALE;
+        totalBorrowed = (dSupply * dRate) / RATE_SCALE;
+
+        poolObj = {
+          kind: "blend-v2",
+          contractId,
+          tokenId: XLM_TOKEN_ID,
+          tokenSymbol: "XLM",
+          wasmHashHex: resolved.wasmHashHex,
+          isExternalRef: resolved.isExternalRef,
+          totalDeposits,
+          totalBorrowed,
+        };
+      } else {
+        const [cashRes, posRes, debtRes, totalDepositsRes, totalBorrowedRes] =
+          await Promise.all([
+            readContract<bigint>(server, contractId, "cash", [], walletAddress),
+            readContract<bigint>(
+              server,
+              contractId,
+              "deposit_of",
+              [addr(walletAddress)],
+              walletAddress,
+            ),
+            readContract<bigint>(
+              server,
+              contractId,
+              "borrowed_of",
+              [addr(walletAddress)],
+              walletAddress,
+            ),
+            readContract<bigint>(
+              server,
+              contractId,
+              "total_deposits",
+              [],
+              walletAddress,
+            ).catch(() => 0n),
+            readContract<bigint>(
+              server,
+              contractId,
+              "total_borrowed",
+              [],
+              walletAddress,
+            ).catch(() => 0n),
+          ]);
+
+        const tokenId = String(tokenRaw);
+        const tokenSymbol = tokenId === XLM_TOKEN_ID ? "XLM" : "TOKEN";
+        nextCash = cashRes;
+        nextPosition = posRes;
+        nextDebt = debtRes;
+        totalBorrowed = totalBorrowedRes;
+
+        poolObj = {
+          kind: "fixture",
+          contractId,
+          tokenId,
+          tokenSymbol,
+          wasmHashHex: resolved.wasmHashHex,
+          isExternalRef: resolved.isExternalRef,
+          totalDeposits: totalDepositsRes,
+          totalBorrowed: totalBorrowedRes,
+        };
+      }
+
       setOnChainPool(poolObj);
       onChainPoolRef.current = poolObj;
       setPoolCash(nextCash);
@@ -756,17 +841,38 @@ export function PosternProvider({ children }: { children: ReactNode }) {
           true,
         );
         setStatus(
-          `Loaded on-chain pool ${shortAddress(poolObj.contractId)} · Cash ${formatXlm(nextCash)} ${poolObj.tokenSymbol} · Your deposit ${formatXlm(nextPosition)} ${poolObj.tokenSymbol}.`,
+          `Loaded ${poolObj.kind === "blend-v2" ? "live Blend V2" : "on-chain"} pool ${shortAddress(poolObj.contractId)} · Cash ${formatXlm(nextCash)} ${poolObj.tokenSymbol} · Your deposit ${formatXlm(nextPosition)} ${poolObj.tokenSymbol}.`,
         );
         pushActivity(
           "info",
-          "Loaded on-chain pool contract",
+          poolObj.kind === "blend-v2"
+            ? "Connected to unmodified Blend V2 pool"
+            : "Loaded on-chain pool contract",
           `${shortAddress(poolObj.contractId)} · Wasm ${poolObj.wasmHashHex.slice(0, 10)}…`,
         );
       });
     },
     [fetchOnChainPoolState, pushActivity, runAction, setStatus],
   );
+
+  const loadBlendV2Pool = useCallback(async () => {
+    await loadOnChainPool(BLEND_V2_TESTNET_POOL_ID);
+  }, [loadOnChainPool]);
+
+  const clearOnChainPool = useCallback(() => {
+    setOnChainPool(null);
+    onChainPoolRef.current = null;
+    setPoolCash(0n);
+    setPosition(0n);
+    setDebt(0n);
+    setHistory([]);
+    try {
+      localStorage.removeItem(WALLET_POOL_STORAGE_KEY);
+    } catch {
+      // Ignore storage issues.
+    }
+    setStatus("Select Live Blend V2 Pool or deploy an isolated test pool.");
+  }, [setStatus]);
 
   const refreshOnChainPool = useCallback(async () => {
     const activeWallet = walletRef.current;
@@ -790,32 +896,57 @@ export function PosternProvider({ children }: { children: ReactNode }) {
       const activeWallet = walletRef.current;
       const pool = onChainPoolRef.current;
       if (!activeWallet || !pool) return;
-      await runAction("Approve deposit transaction in Freighter…", async () => {
-        const amount = parseXlmAmount(amountStr, "Deposit amount");
-        const receipt = await invokeContractWithFreighter(
-          server,
-          activeWallet.address,
-          pool.contractId,
-          "deposit",
-          [addr(activeWallet.address), amountValue(amount)],
-        );
-        if (receipt.status !== "SUCCESS") {
-          throw new Error("Deposit transaction failed on-chain.");
-        }
-        const { nextCash, nextPosition } = await fetchOnChainPoolState(
-          pool.contractId,
-          activeWallet.address,
-        );
-        setStatus(
-          `Deposited ${formatXlm(amount)} ${pool.tokenSymbol} on-chain. Position: ${formatXlm(nextPosition)} · Pool cash: ${formatXlm(nextCash)}.`,
-        );
-        pushActivity(
-          "success",
-          `Deposited ${formatXlm(amount)} ${pool.tokenSymbol} via Freighter`,
-          `Ledger #${receipt.ledger}`,
-          receipt.txHash,
-        );
-      });
+      await runAction(
+        pool.kind === "blend-v2"
+          ? "Approve Blend V2 Supply transaction in Freighter…"
+          : "Approve deposit transaction in Freighter…",
+        async () => {
+          const amount = parseXlmAmount(amountStr, "Deposit amount");
+          const receipt =
+            pool.kind === "blend-v2"
+              ? await invokeContractWithFreighter(
+                  server,
+                  activeWallet.address,
+                  pool.contractId,
+                  "submit",
+                  [
+                    addr(activeWallet.address),
+                    addr(activeWallet.address),
+                    addr(activeWallet.address),
+                    xdr.ScVal.scvVec([
+                      encodeBlendRequest({
+                        address: pool.tokenId,
+                        amount,
+                        requestType: BlendRequestType.Supply,
+                      }),
+                    ]),
+                  ],
+                )
+              : await invokeContractWithFreighter(
+                  server,
+                  activeWallet.address,
+                  pool.contractId,
+                  "deposit",
+                  [addr(activeWallet.address), amountValue(amount)],
+                );
+          if (receipt.status !== "SUCCESS") {
+            throw new Error("Deposit transaction failed on-chain.");
+          }
+          const { nextCash, nextPosition } = await fetchOnChainPoolState(
+            pool.contractId,
+            activeWallet.address,
+          );
+          setStatus(
+            `${pool.kind === "blend-v2" ? "Supplied" : "Deposited"} ${formatXlm(amount)} ${pool.tokenSymbol} on-chain. Position: ${formatXlm(nextPosition)} · Pool cash: ${formatXlm(nextCash)}.`,
+          );
+          pushActivity(
+            "success",
+            `${pool.kind === "blend-v2" ? "Supplied to Blend V2" : "Deposited"} ${formatXlm(amount)} ${pool.tokenSymbol} via Freighter`,
+            `Ledger #${receipt.ledger}`,
+            receipt.txHash,
+          );
+        },
+      );
     },
     [fetchOnChainPoolState, pushActivity, runAction, server, setStatus],
   );
@@ -1233,25 +1364,43 @@ export function PosternProvider({ children }: { children: ReactNode }) {
               throw new Error("Deploy or load an on-chain pool first.");
             }
             const signerAddr = activeWallet.address;
-            const built = buildExit({
-              posternId,
-              signer: signerAddr,
-              target: livePool.contractId,
-              func: "withdraw",
-              args: [addr(signerAddr), amountValue(amount)],
-              terms: {
-                token: livePool.tokenId,
-                minGain,
-                cashBelow,
-                code: livePool.wasmHashHex,
-                validUntil: ledger.sequence + lifetime,
-                ticket: randomBytes32Hex(),
-              },
-              label: early
-                ? `Early trigger exit (${formatXlm(amount)} ${livePool.tokenSymbol})`
-                : `Wait-for-cash exit (${formatXlm(amount)} ${livePool.tokenSymbol})`,
-              adapter: "lending-fixture",
-            });
+            const built =
+              livePool.kind === "blend-v2"
+                ? buildBlendExit({
+                    posternId,
+                    poolId: livePool.contractId,
+                    signer: signerAddr,
+                    asset: livePool.tokenId,
+                    amount,
+                    minGain,
+                    cashBelow,
+                    code: livePool.wasmHashHex,
+                    validUntil: ledger.sequence + lifetime,
+                    ticket: randomBytes32Hex(),
+                    requestType: BlendRequestType.Withdraw,
+                    label: early
+                      ? `Blend V2 Early exit (${formatXlm(amount)} ${livePool.tokenSymbol})`
+                      : `Blend V2 Wait exit (${formatXlm(amount)} ${livePool.tokenSymbol})`,
+                  })
+                : buildExit({
+                    posternId,
+                    signer: signerAddr,
+                    target: livePool.contractId,
+                    func: "withdraw",
+                    args: [addr(signerAddr), amountValue(amount)],
+                    terms: {
+                      token: livePool.tokenId,
+                      minGain,
+                      cashBelow,
+                      code: livePool.wasmHashHex,
+                      validUntil: ledger.sequence + lifetime,
+                      ticket: randomBytes32Hex(),
+                    },
+                    label: early
+                      ? `Early trigger exit (${formatXlm(amount)} ${livePool.tokenSymbol})`
+                      : `Wait-for-cash exit (${formatXlm(amount)} ${livePool.tokenSymbol})`,
+                    adapter: "lending-fixture",
+                  });
             const bundle = await signExit(
               built,
               createFreighterAuthSigner(signerAddr),
@@ -1615,7 +1764,9 @@ export function PosternProvider({ children }: { children: ReactNode }) {
       fundConnectedWallet,
       onChainPool,
       deployOnChainPool,
+      loadBlendV2Pool,
       loadOnChainPool,
+      clearOnChainPool,
       refreshOnChainPool,
       walletDeposit,
       walletBorrow,
@@ -1669,7 +1820,9 @@ export function PosternProvider({ children }: { children: ReactNode }) {
       fundConnectedWallet,
       onChainPool,
       deployOnChainPool,
+      loadBlendV2Pool,
       loadOnChainPool,
+      clearOnChainPool,
       refreshOnChainPool,
       walletDeposit,
       walletBorrow,

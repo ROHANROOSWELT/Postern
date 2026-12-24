@@ -264,6 +264,14 @@ Every hash below is a real transaction executed on **public Stellar Testnet** an
 
 *Reproduce live anytime via `node scripts/market/stellar-tam.mjs` ([saved Dec 24, 2026 DefiLlama + Horizon snapshot](docs/evidence/stellar-defi-tam.json) · [full analysis & outreach kit](docs/market-field-notes.md)).*
 
+### Who Uses Postern & Why Today (3 Clear Personas)
+
+| Persona | Exact Pain Today | How Postern Fits Without Friction |
+| :--- | :--- | :--- |
+| **1. Blend V2 Lenders** *(USDC / XLM / EURC)* | Pool hits 99–100% utilization for hours (Nov 2: `53.88 USDC` for 2.5h) or bad debt silently clamps payouts. | Connect Freighter on **[postern-phi.vercel.app](https://postern-phi.vercel.app)** → **Connect Live Blend V2 Pool** → sign once with `min_gain` floor; Azure relayer lands it when cash returns. |
+| **2. Dashboards & Wallets** *(Smoothie, Meru, Varial)* | Want "Protected Auto-Exit" retention without custody liability or expensive relayer gas. | Drop in `<50 lines` of `@postern/sdk` ([`examples/smoothie-arm-exit-button.tsx`](examples/smoothie-arm-exit-button.tsx)) and sponsor `0.00619 XLM`/exit (`61.86 XLM` per 10,000 exits). |
+| **3. SEP-56 Curators & AI Risk Agents** *(DeFindex, Gami, Upshift)* | Need automated strategy unwinds without holding lender keys or risking silent haircuts / CAP-85 upgrades. | Run a zero-custody risk agent ([`examples/ai-agent-risk-monitor.mjs`](examples/ai-agent-risk-monitor.mjs)) that verifies offline bundles and executes atomically against unmodified Blend V2 or SEP-56 contracts. |
+
 ### Addressable Market on Stellar (Unmodified Protocols)
 
 | Market Segment | Live TVL (DefiLlama) | Postern Adapter Status |
@@ -496,6 +504,6 @@ We intentionally report both what is proven and what remains open:
 
 **Built for Stellar Full Orbit · MIT Licensed · Zero Secrets · 100% Reproducible**
 
-[Judge Walkthrough](docs/judge-demo.md) · [Live Testnet Evidence](docs/live-evidence.md) · [Blend Market Audit](docs/blend-demand.md) · [Distribution Notes](docs/market-field-notes.md)
+[Judge Walkthrough](docs/judge-demo.md) · [DoraHacks Submission Kit](docs/dorahacks-submission.md) · [Live Testnet Evidence](docs/live-evidence.md) · [Blend Market Audit](docs/blend-demand.md) · [Market & GTM Notes](docs/market-field-notes.md)
 
 </div>

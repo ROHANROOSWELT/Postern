@@ -10,12 +10,14 @@ import {
   Droplets,
   Flame,
   KeyRound,
+  Layers,
   Loader2,
   PlusCircle,
   RefreshCw,
   Rocket,
   Send,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Wallet,
 } from "lucide-react";
@@ -74,7 +76,9 @@ export function ConsolePage() {
     fundConnectedWallet,
     onChainPool,
     deployOnChainPool,
+    loadBlendV2Pool,
     loadOnChainPool,
+    clearOnChainPool,
     refreshOnChainPool,
     walletDeposit,
     walletBorrow,
@@ -200,12 +204,21 @@ export function ConsolePage() {
         <LiquidSurface className="flex flex-col justify-between gap-6 p-5 sm:p-7 lg:col-span-6 lg:min-h-[520px]" delay={0.03}>
           <div className="flex items-center justify-between gap-3">
             <div>
-              <h2 className="text-xl font-semibold tracking-tight text-foreground">
-                Your Pool
-              </h2>
+              <div className="flex items-center gap-2">
+                <h2 className="text-xl font-semibold tracking-tight text-foreground">
+                  {onChainPool?.kind === "blend-v2" ? "Blend V2 Pool" : "Your Pool"}
+                </h2>
+                {onChainPool?.kind === "blend-v2" ? (
+                  <span className="rounded-full border border-primary/35 bg-primary/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-primary">
+                    Unmodified Live
+                  </span>
+                ) : null}
+              </div>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 {isWalletMode
-                  ? "Live on Stellar Testnet via Freighter"
+                  ? onChainPool?.kind === "blend-v2"
+                    ? "Real Blend V2 Testnet XLM reserve · CAP-85 pinned"
+                    : "Live on Stellar Testnet via Freighter"
                   : demoSession
                     ? "Isolated Testnet sandbox"
                     : "Connect your wallet to transact on-chain"}
@@ -214,15 +227,25 @@ export function ConsolePage() {
             {poolActive ? (
               <div className="flex items-center gap-1.5">
                 {isWalletMode ? (
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    disabled={busy}
-                    onClick={() => void refreshOnChainPool()}
-                    aria-label="Sync pool from RPC"
-                  >
-                    <RefreshCw className={cn("size-3.5", busy && "animate-spin")} />
-                  </Button>
+                  <>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      disabled={busy}
+                      onClick={() => void refreshOnChainPool()}
+                      aria-label="Sync pool from RPC"
+                    >
+                      <RefreshCw className={cn("size-3.5", busy && "animate-spin")} />
+                    </Button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={clearOnChainPool}
+                      className="cursor-pointer rounded-full border border-border bg-secondary/60 px-2.5 py-1 text-[10px] font-medium text-muted-foreground transition hover:border-primary/40 hover:text-foreground disabled:opacity-40"
+                    >
+                      Switch
+                    </button>
+                  </>
                 ) : null}
                 <a
                   href={`${EXPLORER_URL}/contract/${activePoolId}`}
@@ -266,20 +289,30 @@ export function ConsolePage() {
                   <span>Fund Testnet Account (Friendbot)</span>
                 </LiquidActionButton>
               ) : !onChainPool ? (
-                <div className="flex flex-col gap-3">
+                <div className="flex flex-col gap-2.5">
                   <LiquidActionButton
                     liquid
                     variant="primary"
                     disabled={busy || !wallet?.isTestnet}
-                    onClick={() => void deployOnChainPool()}
+                    onClick={() => void loadBlendV2Pool()}
                     className="h-12 w-full"
                   >
                     {busy ? (
                       <Loader2 className="size-4 animate-spin" />
                     ) : (
-                      <Rocket className="size-4" />
+                      <Sparkles className="size-4" />
                     )}
-                    <span>Deploy On-Chain XLM Pool</span>
+                    <span>Connect Live Blend V2 Pool (Testnet)</span>
+                  </LiquidActionButton>
+
+                  <LiquidActionButton
+                    variant="glass"
+                    disabled={busy || !wallet?.isTestnet}
+                    onClick={() => void deployOnChainPool()}
+                    className="h-11 w-full"
+                  >
+                    <Rocket className="size-4 text-primary" />
+                    <span>Deploy Isolated Crunch Pool (Borrow / Repay)</span>
                   </LiquidActionButton>
 
                   <button
@@ -325,8 +358,41 @@ export function ConsolePage() {
                     ) : null}
                   </AnimatePresence>
                 </div>
+              ) : onChainPool.kind === "blend-v2" ? (
+                /* Real Unmodified Blend V2 Pool: Clean Direct Supply Form */
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void walletDeposit(poolActionAmount);
+                  }}
+                  className="flex flex-col gap-2.5"
+                >
+                  <div className="flex gap-2">
+                    <Input
+                      inputMode="decimal"
+                      value={poolActionAmount}
+                      onChange={(e) => setPoolActionAmount(e.target.value)}
+                      placeholder="Supply XLM to Blend V2"
+                      disabled={busy}
+                      className="surface-inset h-11 flex-1 rounded-xl font-mono text-sm tabular-nums"
+                    />
+                    <LiquidActionButton
+                      type="submit"
+                      liquid
+                      variant="primary"
+                      disabled={busy || !wallet?.isTestnet}
+                      className="h-11 px-5"
+                    >
+                      <Layers className="size-4" />
+                      <span>Supply Blend</span>
+                    </LiquidActionButton>
+                  </div>
+                  <p className="text-center text-[11px] text-muted-foreground">
+                    Supply XLM directly to Blend V2, then sign an exit on the right — our Azure relayer lands it atomically.
+                  </p>
+                </form>
               ) : (
-                /* Pool Active in Pure Wallet Mode: Clean Segmented Action Drawer */
+                /* Isolated Fixture Pool in Pure Wallet Mode: Clean Segmented Action Drawer */
                 <form onSubmit={onWalletPoolAction} className="flex flex-col gap-3">
                   <div className="surface-inset grid grid-cols-3 gap-1 rounded-2xl border border-border/80 p-1">
                     {(
