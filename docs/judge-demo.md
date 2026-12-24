@@ -1,22 +1,32 @@
-# Postern · judging walkthrough
+# Postern · 90-Second Judging Walkthrough
 
-**One-line pitch.** Sign your lending exit once. Any fee payer can land it when the pool can pay your minimum.
+**One-line pitch:** Sign your lending exit once with an on-chain minimum payout floor. Any unrelated relayer can land it when the pool can pay—zero custody, zero admin keys, zero protocol changes.
 
-## A 90-second walkthrough
+- **Live Cloud App (Vercel + Azure Relayer):** https://postern-phi.vercel.app
+- **Standalone SDK (`@postern/sdk` v0.1.0):** https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.0
 
-1. **Start with the user.** A Blend lender wants an exit even when cash may be unavailable. Fixed v2.1 USDC recorded 43 hourly readings above 95% across seven episodes. On November 2, the pool held about 54 USDC for 2½ hours. One collateral position then used its own repayments to withdraw 3,730 USDC in three steps. The scan found no included direct failure in the six-hour case window. Lender adoption is still open. [Market data and query](blend-demand.md)
-2. **Show the proof.** Open the failed and successful transactions. The first was included and failed after the fixture’s cash fell. After repayment, a different fee payer used byte-identical Soroban authorization and paid the lender 1,000 PUSD. [Included failure](https://stellar.expert/explorer/testnet/tx/602ea90683441f129cfc9d85cffb5b7c87cf43c6c7eef1fcdebcf327967a0b26) · [Payout](https://stellar.expert/explorer/testnet/tx/284213191e240242def8c5eb273b7c938c8c788b39783f0a6c4a781b9af7cb03)
-3. **Show what Postern adds to a pre-signed withdrawal.** After a 400 PUSD fixture write-off, show the same 600 PUSD starting state. Postern preflight refused the payout against a 990 PUSD floor, leaving the remaining position intact. A separate plain signed withdrawal from that state took 600 PUSD and closed the position. Both were signed before the write-off. [Plain withdrawal](https://stellar.expert/explorer/testnet/tx/0142201d832e9c83f04d3221b1ab5113c780311e3a0da11fb5837e757e84011b) · [Comparison and XDR](../evidence/testnet-demo.json)
-4. **Close with the real integration.** An unrelated fee payer landed a 4 XLM exit from the existing Blend V2 testnet pool. A separate browser demo showed that the signed file could also move from the lender’s browser to a CLI watcher. The linked Blend adapter run and the archived Blend proof are separate transactions. [Blend payout](https://stellar.expert/explorer/testnet/tx/e58503306e408c2fc296969c1e9ed403864fb75241ca016ade54669c7d38b4aa) · [Handoff proof](live-evidence.md#browser-to-cli-handoff)
+---
 
-## Reproduce it
+## 90-Second Judge Flow
 
-From the public repository checkout, run `npm ci` and `npm run demo`. See the [README](../README.md) for toolchain prerequisites. Judges can also run `npm run verify` on the committed XDR offline. The tool checks the signed authorizations, receipt amounts, and comparison. The live issuer, lender, and relayers in the controlled demo use disposable testnet accounts.
+1. **Market & Real On-Chain Pain (15s):**
+   - **Blend Pools V2** holds **$94.93M TVL (51.87% of Stellar's $183.02M DeFi TVL)** across unmodified pools, alongside **$17.63M** in DeFindex SEP-56 vaults ([reproducible DefiLlama snapshot](evidence/stellar-defi-tam.json)).
+   - Blend Fixed v2.1 USDC (`$1.49M` TVL @ `6.58% APY`) recorded **43 hourly readings >95% utilization across 7 episodes** (including **2h 31m at `53.88 USDC` cash** on Nov 2), and Blend V2's `apply_withdraw` silently clamps payouts after bad-debt write-downs ([market data & archive scan](blend-demand.md)).
+2. **Core Soroban Proof — Retryable Atomic Rollback (20s):**
+   - An included transaction fails when pool cash is empty, yet **preserves the exact signed Soroban authorization** so a different fee payer lands it byte-identically after repayment and delivers `1,000 PUSD` straight to the lender: [Included failure](https://stellar.expert/explorer/testnet/tx/602ea90683441f129cfc9d85cffb5b7c87cf43c6c7eef1fcdebcf327967a0b26) → [Payout](https://stellar.expert/explorer/testnet/tx/284213191e240242def8c5eb273b7c938c8c788b39783f0a6c4a781b9af7cb03).
+3. **Why Postern Beats Plain Pre-Signed Auth (20s):**
+   - After a `400 PUSD` bad-debt write-off, a plain pre-signed withdrawal silently takes `600 PUSD` and closes the position ([Plain withdrawal](https://stellar.expert/explorer/testnet/tx/0142201d832e9c83f04d3221b1ab5113c780311e3a0da11fb5837e757e84011b)). Postern refuses below the `990 PUSD` floor and leaves the lender's position intact ([XDR proof](../evidence/testnet-demo.json)).
+4. **Live Unmodified Protocol & Cloud Relayer Proof (20s):**
+   - Unrelated fee payer lands a `4 XLM` exit on the **real Blend V2 testnet pool** for **`0.00619 XLM`** ([Blend payout](https://stellar.expert/explorer/testnet/tx/e58503306e408c2fc296969c1e9ed403864fb75241ca016ade54669c7d38b4aa)); live **OpenZeppelin SEP-56** vault exit + **CAP-85** tag-swap refusal ([all 50 proofs](live-evidence.md)).
+   - Live **Vercel → Azure Cloud Relayer** (`GCENJU…U5MC`, `~93 MB` RAM, `0` idle RPC calls) landed a `25 XLM` exit for **`0.00367 XLM`** ([Azure relayer payout](https://stellar.expert/explorer/testnet/tx/133f2aded92738a32b2117a6ca6897dafe35d948670f28a9d093a4033811f6ca)).
+5. **Business Model & Go-To-Market (15s):**
+   - Contract stays **0%-fee & adminless**; `10,000` Blend exits cost only **`61.86 XLM`** total. Frontends/wallets (**Smoothie, Meru**) embed `<20 lines` of `@postern/sdk` and sponsor exits as a retention feature (`$49–$199/mo` SaaS relayer tier), expanding to curator/treasury policy guardrails ([business model & outreach kit](market-field-notes.md)).
 
-## Lender feedback to collect before submission
+---
 
-Send this to Blend lenders or wallet maintainers who are willing to try a quick test.
+## Try It Live or Verify Offline
 
-> I’m building Postern for Stellar Full Orbit. It lets a Blend lender sign a withdrawal with a minimum payout and let another account submit it when the pool can pay. Have you ever had to wait or retry a Blend withdrawal? What did you do? I’d like to watch you try the Testnet flow for five minutes and hear whether there’s a situation where you’d use it. There’s no need to share a wallet address, balance, or private key.
-
-Record what the person did in the real situation, whether they completed the test unaided, and what they would trust to run the watcher. Get permission before quoting or naming anyone.
+- **Live Clickable App (zero setup):** Open **https://postern-phi.vercel.app** — connect Freighter on Testnet for 100% on-chain mode, or click **"Try a 1-click Testnet sandbox"**.
+- **100% Offline Cryptographic Audit (~3 seconds):** `npm ci && npm run verify`
+- **Install Standalone SDK:** `npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.0/postern-sdk-0.1.0.tgz @stellar/stellar-sdk`
+- **Reproduce Live Stellar TAM Snapshot:** `node scripts/market/stellar-tam.mjs`

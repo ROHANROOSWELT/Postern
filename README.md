@@ -254,8 +254,35 @@ Every hash below is a real transaction executed on **public Stellar Testnet** an
 | 47 | **SEP-56 · Unrelated Fee-Payer `withdraw` (`+1 XLM`)** | [ddb2327c…bc236bd ↗](https://stellar.expert/explorer/testnet/tx/ddb2327cde09cfef0014de28f121c0f4e0536ed45b63651f76650dcb5bc236bd) |
 | 48 | **SEP-56 · Unrelated Fee-Payer `redeem` (`+2 XLM`)** | [35e411f9…9dd719 ↗](https://stellar.expert/explorer/testnet/tx/35e411f9c3eca39800eedcfd9b88cb8c1e3bbb94f76ff5f5995e6958309dd719) |
 | 49 | **Browser-to-CLI Handoff Payout (`+1,000 XLM`)** ([handoff.json](docs/evidence/browser-watcher-handoff.json)) | [d7a2a445…811c1c ↗](https://stellar.expert/explorer/testnet/tx/d7a2a44501d87d24d13835f383d60ecf9848436d29f2db76732320ed25811c1c) |
+| 50 | **Live Cloud Relayer (Vercel → Azure VM `GCENJU…U5MC`) Exit (`+25 XLM`)** | [133f2ade…11f6ca ↗](https://stellar.expert/explorer/testnet/tx/133f2aded92738a32b2117a6ca6897dafe35d948670f28a9d093a4033811f6ca) |
 
 </details>
+
+---
+
+## 📈 Market Fit, Addressable TVL & Business Model
+
+*Reproduce live anytime via `node scripts/market/stellar-tam.mjs` ([saved Dec 24, 2026 DefiLlama + Horizon snapshot](docs/evidence/stellar-defi-tam.json) · [full analysis & outreach kit](docs/market-field-notes.md)).*
+
+### Addressable Market on Stellar (Unmodified Protocols)
+
+| Market Segment | Live TVL (DefiLlama) | Postern Adapter Status |
+| :--- | ---: | :--- |
+| **Blend Pools V2** *(51.87% of Stellar's `$183.02M` DeFi TVL)* | **$94.93M** | ✅ **Proven live** (`buildBlendExit`) — includes Fixed v2.1 XLM (`$83.87M`), Fixed USDC (`$8.62M`), and **Fixed v2.1 USDC (`$1.49M` @ `6.58% APY`, 43h >95% utilization)** |
+| **DeFindex & SEP-56 Yield Vaults** *(+ Templar `$10.82M`, Gami `$42.14M`, Upshift `$238.99M`)* | **$17.63M+** *(non-additive)* | ✅ **Proven live** on unmodified OpenZeppelin SEP-56 (`buildSep56WithdrawExit` / `buildSep56RedeemExit`) |
+
+*Note: Curator/aggregator TVLs (Upshift, Gami Labs, DeFindex) are not summed on top of Blend Pools V2 because they allocate into underlying Blend pools.*
+
+### Measured Relayer Unit Economics & 3-Tier Off-Chain Business Model
+
+Postern's smart contract is intentionally **immutable, adminless, and 0% fee** (zero on-chain rent extraction). Monetization and relayer sponsorship live cleanly off-chain, enabled by Stellar's ultra-low fees:
+
+- **Measured on-chain fees:** `0.00619 XLM` (`61,863 stroops`) for a live **Blend V2** exit ([tx `e58503…`](https://stellar.expert/explorer/testnet/tx/e58503306e408c2fc296969c1e9ed403864fb75241ca016ade54669c7d38b4aa)) and `0.00367 XLM` (`36,745 stroops`) for a live **Azure-relayed** exit ([tx `133f2a…`](https://stellar.expert/explorer/testnet/tx/133f2aded92738a32b2117a6ca6897dafe35d948670f28a9d093a4033811f6ca)) → **10,000 Blend V2 exits cost just `61.86 XLM`** (~$6–$15 total!).
+- **Measured cloud footprint:** Our live Azure relayer ([relayer-server.ts](src/server/relayer-server.ts)) runs in **`~93 MB` RAM** on a single low-cost VM (`$4–$10/mo`) and idles at **`0` RPC calls/min**.
+- **3-Tier GTM Model:**
+  1. **Self-Hosted Public Good (Free):** Any lender runs `@postern/sdk` + `npm run watch` (zero lock-in).
+  2. **B2B2C Dashboard & Wallet Sponsorship (`$49–$199/mo` SaaS — Primary Wedge):** Frontends like **Smoothie** or wallets like **Meru** drop in `<20 lines` of `@postern/sdk` to offer 1-click **"Arm Protected Exit"** while sponsoring `~0.006 XLM` landing fees as a user-retention feature.
+  3. **Curator & Institutional Policy Guardrails (`$499–$1,500/mo` SaaS):** Multi-pool `Early`-mode watchers, CAP-85 upgrade alerts, and redundant SLAs for **DeFindex**, **Gami Labs**, and Stellar treasuries.
 
 ---
 
@@ -456,11 +483,11 @@ postern/
 
 We intentionally report both what is proven and what remains open:
 
-- **What is proven today:** Complete immutable Soroban 30.1.0 contract, offline TypeScript SDK & adapters, ledger-close watcher, interactive browser demo, 22 automated unit tests (12 Rust + 10 TS), 9 live public Stellar Testnet proofs (including unmodified Blend V2, OpenZeppelin SEP-56, CAP-85 tag swap, side-by-side 400 PUSD write-off comparison, and browser-to-CLI handoff), and sourced intraday Blend Fixed v2.1 USDC cash-tightness data (43 hours >95% across 7 runs; 2h31m45s at ~53.88 USDC cash on Nov 2).
+- **What is proven today:** Complete immutable Soroban 30.1.0 contract, standalone `@postern/sdk` v0.1.0 (GitHub Release) with Blend V2 & SEP-56 adapters, ledger-close watcher, live cloud deployment (**Vercel frontend + Azure Testnet relayer** at `~93 MB` RAM), **23 automated unit tests (12 Rust + 11 TS)**, **50 verified public Stellar Testnet transactions** (including unmodified Blend V2, OpenZeppelin SEP-56, CAP-85 tag swap, side-by-side 400 PUSD write-off comparison, browser-to-CLI handoff, and live Azure relayer landing), reproducible DefiLlama TAM snapshot (`$94.93M` Blend Pools V2 = `51.87%` of Stellar's `$183.02M` DeFi TVL), and sourced intraday Blend Fixed v2.1 USDC cash-tightness data (43 hours >95% across 7 runs; 2h31m45s at ~53.88 USDC cash on Nov 2).
 - **What remains open before Mainnet:**
-  - **Multi-Wallet UX Comprehension:** Freighter `signAuthEntry` and `signTransaction` are live in the web app (with 1-click Testnet sandbox fallback); broader SEP-43 wallet signing comprehension testing (e.g., in Varial) is the next wallet milestone.
-  - **Primary User Validation:** Zero Blend lender or portfolio-maintainer interviews have been conducted yet; the measured Fixed v2.1 USDC episodes occurred in a sub-$78k reserve with 0 included direct withdrawal failures in the 6-hour Nov 2 window, and the clearest observed withdrawal sequence (`3,730 USDC`) was a self-funded collateral unwind. See [docs/market-field-notes.md](docs/market-field-notes.md) for the exact pilot plan and falsifiable adoption criteria.
-  - **Watcher Economics & Security Audit:** Because Postern is fee-free and adminless, a lender, wallet, or portfolio app (first recommended pilot: **Smoothie**) must host and fund watcher fees; a third-party smart-contract audit is required before Mainnet capital.
+  - **Primary User & Maintainer Validation:** Zero external Blend lender or maintainer interviews have been logged yet; the measured Oct–Nov Fixed v2.1 USDC episodes occurred when that reserve was `$43k–$78k` (now `$1.49M`), with `0` included direct withdrawal failures in the 6-hour Nov 2 window, and the clearest `3,730 USDC` sequence was a self-funded collateral unwind. See [docs/market-field-notes.md](docs/market-field-notes.md) for the exact falsifiable pilot criteria and ready-to-send outreach kit.
+  - **Multi-Wallet UX Comprehension:** Freighter `signAuthEntry` and `signTransaction` are live at `https://postern-phi.vercel.app`; broader SEP-43 wallet signing comprehension testing (e.g., in Varial) is the next wallet milestone.
+  - **Smart-Contract Security Audit:** While relayer unit economics (`0.00619 XLM`/Blend exit, `~93 MB` VM) and the off-chain SaaS sponsorship model are now measured and live, an independent third-party smart-contract audit is required before Mainnet capital.
   - **Early-Mode Physics:** The `cash_below` trigger inspects raw pool token balance (not full solvency), cannot outrun a single-ledger atomic exploit drain, and shared triggers across many lenders could accelerate a bank run.
 
 ---

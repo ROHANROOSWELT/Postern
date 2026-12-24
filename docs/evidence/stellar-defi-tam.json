@@ -1,0 +1,165 @@
+{
+  "queriedAtUtc": "2026-12-24T16:46:56.263Z",
+  "sources": {
+    "defiLlamaChains": "https://api.llama.fi/v2/chains",
+    "defiLlamaProtocols": "https://api.llama.fi/protocols",
+    "defiLlamaYields": "https://yields.llama.fi/pools",
+    "horizonTestnet": "https://horizon-testnet.stellar.org"
+  },
+  "notes": [
+    "Protocol TVLs across Lending, Yield Aggregators, Risk Curators, and Capital Allocators are NOT additive because curators/aggregators (e.g. Gami Labs, DeFindex, Upshift) allocate capital into underlying Blend Pools V2 reserves.",
+    "Postern targets unmodified Blend Pools V2 ($94.9M+ direct TVL) and any unmodified SEP-56 tokenized vault."
+  ],
+  "stellarChainDeFiTvlUsd": 183017478,
+  "blendPoolsV2TvlUsd": 94932304,
+  "blendPoolsV2ShareOfStellarDeFiPct": 51.87,
+  "blendV2Reserves": [
+    {
+      "poolId": "6f2c8a4d-b216-59d6-abbd-bd15dc28ef86",
+      "poolMeta": "Fixed v2.1 Pool",
+      "symbol": "XLM",
+      "tvlUsd": 83867699,
+      "apyPct": 0.0179
+    },
+    {
+      "poolId": "ecf788e3-d2ef-4fdd-9ece-8a2d96226ddf",
+      "poolMeta": "Fixed Pool",
+      "symbol": "USDC",
+      "tvlUsd": 8616775,
+      "apyPct": 0.0006
+    },
+    {
+      "poolId": "08651fa6-6277-5b46-98ae-b71998b6ce69",
+      "poolMeta": "Fixed v2.1 Pool",
+      "symbol": "USDC",
+      "tvlUsd": 1494229,
+      "apyPct": 6.5824
+    },
+    {
+      "poolId": "e8a6579f-75bd-4b55-9084-de31affed8e2",
+      "poolMeta": "Fixed Pool",
+      "symbol": "XLM",
+      "tvlUsd": 70124,
+      "apyPct": 0.0034
+    },
+    {
+      "poolId": "2d401ed8-2ced-4116-bda9-deb9058d423d",
+      "poolMeta": "YieldBlox Pool",
+      "symbol": "XLM",
+      "tvlUsd": 61668,
+      "apyPct": 0
+    },
+    {
+      "poolId": "3a61420f-6f6e-45f9-accc-8d23f5a32d33",
+      "poolMeta": "Fixed Pool",
+      "symbol": "EURC",
+      "tvlUsd": 39733,
+      "apyPct": 0.1942
+    },
+    {
+      "poolId": "48c597dc-9367-4b4a-aa10-49b9755c4c2e",
+      "poolMeta": "YieldBlox Pool",
+      "symbol": "USDC",
+      "tvlUsd": 16442,
+      "apyPct": 2.6177
+    },
+    {
+      "poolId": "a3a4a8d2-854d-5c0d-811b-0d72a5047848",
+      "poolMeta": "Fixed v2.1 Pool",
+      "symbol": "EURC",
+      "tvlUsd": 8648,
+      "apyPct": 2.8306
+    }
+  ],
+  "stellarLendingAndVaultProtocols": [
+    {
+      "name": "Upshift",
+      "slug": "upshift",
+      "category": "Onchain Capital Allocator",
+      "stellarTvlUsd": 238987201
+    },
+    {
+      "name": "Blend Pools V2",
+      "slug": "blend-pools-v2",
+      "category": "Lending",
+      "stellarTvlUsd": 94932304
+    },
+    {
+      "name": "Gami Labs",
+      "slug": "gami-labs",
+      "category": "Risk Curators",
+      "stellarTvlUsd": 42143048
+    },
+    {
+      "name": "DeFindex",
+      "slug": "defindex",
+      "category": "Yield Aggregator",
+      "stellarTvlUsd": 17625373
+    },
+    {
+      "name": "Templar Lending",
+      "slug": "templar-lending",
+      "category": "Lending",
+      "stellarTvlUsd": 10822313
+    },
+    {
+      "name": "Templar Precept",
+      "slug": "templar-precept",
+      "category": "Lending",
+      "stellarTvlUsd": 3621002
+    },
+    {
+      "name": "Spectra V2",
+      "slug": "spectra-v2",
+      "category": "Yield",
+      "stellarTvlUsd": 510495
+    },
+    {
+      "name": "BLNT V3",
+      "slug": "blnt-v3",
+      "category": "Lending",
+      "stellarTvlUsd": 251728
+    },
+    {
+      "name": "XOXNO Lending",
+      "slug": "xoxno-lending",
+      "category": "Lending",
+      "stellarTvlUsd": 133517
+    },
+    {
+      "name": "Blend Pools",
+      "slug": "blend-pools",
+      "category": "Lending",
+      "stellarTvlUsd": 32835
+    },
+    {
+      "name": "Vaquita Protocol",
+      "slug": "vaquita-protocol",
+      "category": "Yield Aggregator",
+      "stellarTvlUsd": 23703
+    },
+    {
+      "name": "Peridot",
+      "slug": "peridot",
+      "category": "Lending",
+      "stellarTvlUsd": 2160
+    },
+    {
+      "name": "Alula",
+      "slug": "alula",
+      "category": "Lending",
+      "stellarTvlUsd": 231
+    }
+  ],
+  "measuredRelayerUnitEconomics": {
+    "liveBlendV2ExitTx": "e58503306e408c2fc296969c1e9ed403864fb75241ca016ade54669c7d38b4aa",
+    "liveBlendV2FeeStroops": 61863,
+    "liveBlendV2FeeXlm": 0.0061863,
+    "liveAzureRelayedExitTx": "133f2aded92738a32b2117a6ca6897dafe35d948670f28a9d093a4033811f6ca",
+    "liveAzureRelayedFeeStroops": 36745,
+    "liveAzureRelayedFeeXlm": 0.0036745,
+    "costFor10000BlendExitsXlm": 61.86,
+    "measuredAzureVmRelayerRamMb": 93,
+    "idleRpcCallsPerMinute": 0
+  }
+}
