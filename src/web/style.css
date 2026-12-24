@@ -55,12 +55,12 @@
   --input: rgba(20, 62, 34, 0.16);
   --ring: rgba(28, 107, 52, 0.4);
 
-  --glass-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.76) 0%, rgba(244, 250, 242, 0.62) 100%);
-  --glass-inset: rgba(235, 243, 231, 0.68);
-  --glass-code: rgba(236, 243, 233, 0.88);
-  --glass-modal: rgba(250, 253, 248, 0.92);
+  --glass-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.78) 0%, rgba(244, 250, 242, 0.66) 100%);
+  --glass-inset: rgba(235, 243, 231, 0.72);
+  --glass-code: rgba(236, 243, 233, 0.9);
+  --glass-modal: rgba(250, 253, 248, 0.94);
   --glass-rim: rgba(255, 255, 255, 0.92);
-  --glass-glint: rgba(255, 255, 255, 0.85);
+  --glass-border-hover: rgba(28, 107, 52, 0.28);
   --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 24px 60px -24px rgba(14, 48, 25, 0.16);
   --signal-stroke: #1c6b34;
   --amber-ink: #a15c00;
@@ -90,12 +90,12 @@
   --input: rgba(255, 255, 255, 0.14);
   --ring: rgba(201, 249, 119, 0.5);
 
-  --glass-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.085) 0%, rgba(16, 28, 22, 0.62) 100%);
+  --glass-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.085) 0%, rgba(16, 28, 22, 0.64) 100%);
   --glass-inset: rgba(0, 0, 0, 0.28);
   --glass-code: rgba(5, 10, 8, 0.78);
-  --glass-modal: rgba(11, 19, 15, 0.92);
+  --glass-modal: rgba(11, 19, 15, 0.94);
   --glass-rim: rgba(255, 255, 255, 0.24);
-  --glass-glint: rgba(226, 255, 180, 0.24);
+  --glass-border-hover: rgba(201, 249, 119, 0.32);
   --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 28px 70px -28px rgba(0, 0, 0, 0.85);
   --signal-stroke: #c9f977;
   --amber-ink: #fcd34d;
@@ -120,32 +120,22 @@
   }
 }
 
-/* Apple iOS 26 Liquid Glass materials */
+/* Apple iOS 26 Liquid Glass materials — crisp edge elevation, zero text washout */
 .apple-glass-card {
   background: var(--glass-bg);
   border: 1px solid var(--border);
   box-shadow: var(--glass-shadow);
   backdrop-filter: blur(28px) saturate(1.75);
   -webkit-backdrop-filter: blur(28px) saturate(1.75);
+  transition: border-color 240ms ease, box-shadow 240ms ease;
+}
+
+.apple-glass-card:hover {
+  border-color: var(--glass-border-hover);
 }
 
 .apple-glass-rim {
   position: relative;
-}
-
-.apple-glass-rim::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  background: radial-gradient(
-    340px circle at var(--glint-x, 50%) var(--glint-y, 0%),
-    var(--glass-glint),
-    transparent 60%
-  );
-  opacity: var(--glint-opacity, 0);
-  transition: opacity 280ms ease;
 }
 
 .surface-inset {

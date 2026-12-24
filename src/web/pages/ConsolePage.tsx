@@ -176,25 +176,25 @@ export function ConsolePage() {
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-[1380px] flex-col gap-7">
+    <div className="mx-auto flex w-full max-w-[1380px] flex-col gap-6 sm:gap-8">
       {/* Calm, Airy Page Title */}
-      <div className="flex flex-col items-center pt-1 text-center">
-        <h1 className="text-4xl font-semibold tracking-[-0.03em] text-foreground sm:text-5xl">
+      <div className="flex flex-col items-center text-center">
+        <h1 className="text-3xl font-semibold tracking-[-0.03em] text-foreground sm:text-5xl">
           Set your lending exit.{" "}
           <span className="font-serif text-[1.12em] font-normal italic text-primary">
             Land it atomically.
           </span>
         </h1>
-        <p className="mt-2.5 max-w-xl text-sm text-muted-foreground sm:text-base">
+        <p className="mt-2 max-w-xl text-sm text-muted-foreground sm:text-base">
           Pre-sign your minimum payout once. Funds always settle straight to
           your Stellar account or roll back safely.
         </p>
       </div>
 
       {/* Focused 2-Card Liquid Glass Workspace */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <div className="grid grid-cols-1 gap-5 sm:gap-6 lg:grid-cols-12">
         {/* LEFT CARD: YOUR POOL */}
-        <LiquidSurface className="flex flex-col gap-6 p-6 sm:p-7 lg:col-span-6" delay={0.03}>
+        <LiquidSurface className="flex flex-col justify-between gap-6 p-5 sm:p-7 lg:col-span-6 lg:min-h-[520px]" delay={0.03}>
           <div className="flex items-center justify-between gap-3">
             <div>
               <h2 className="text-xl font-semibold tracking-tight text-foreground">
@@ -533,7 +533,7 @@ export function ConsolePage() {
         </LiquidSurface>
 
         {/* RIGHT CARD: SIGN EXIT */}
-        <LiquidSurface className="flex flex-col gap-6 p-6 sm:p-7 lg:col-span-6" delay={0.08}>
+        <LiquidSurface className="flex flex-col gap-6 p-5 sm:p-7 lg:col-span-6 lg:min-h-[520px]" delay={0.08}>
           <div className="flex items-center justify-between gap-3">
             <div>
               <h2 className="text-xl font-semibold tracking-tight text-foreground">

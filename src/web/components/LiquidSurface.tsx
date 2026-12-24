@@ -1,8 +1,4 @@
-import {
-  useRef,
-  type MouseEvent,
-  type ReactNode,
-} from "react";
+import type { ReactNode } from "react";
 import { motion } from "motion/react";
 import { LiquidGlass } from "@/components/ui/liquid-glass";
 import { useTheme } from "@/lib/theme";
@@ -28,9 +24,8 @@ interface LiquidSurfaceProps {
 }
 
 /**
- * Apple iOS 26-inspired Liquid Glass surface with cursor-tracked bezel
- * specular rim glint and fluid materialize entrance.
- * Renders directly as the grid/flex item so col-span-* and h-full work naturally.
+ * Apple iOS 26-inspired Liquid Glass surface with fluid materialize entrance
+ * and crisp glass bevel edge without obscuring interior text.
  */
 export function LiquidSurface({
   children,
@@ -45,29 +40,10 @@ export function LiquidSurface({
   delay = 0,
 }: LiquidSurfaceProps) {
   const { theme } = useTheme();
-  const hostRef = useRef<HTMLDivElement>(null);
-
-  const onMouseMove = (e: MouseEvent<HTMLDivElement>) => {
-    const el = hostRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    el.style.setProperty("--glint-x", `${e.clientX - rect.left}px`);
-    el.style.setProperty("--glint-y", `${e.clientY - rect.top}px`);
-    el.style.setProperty("--glint-opacity", "1");
-  };
-
-  const onMouseLeave = () => {
-    const el = hostRef.current;
-    if (!el) return;
-    el.style.setProperty("--glint-opacity", "0");
-  };
 
   if (refract) {
     return (
       <motion.div
-        ref={hostRef}
-        onMouseMove={onMouseMove}
-        onMouseLeave={onMouseLeave}
         initial={materialize ? MATERIALIZE_INITIAL : false}
         animate={materialize ? MATERIALIZE_ANIMATE : undefined}
         transition={{ ...SPRING_CRISP, delay }}
@@ -92,9 +68,6 @@ export function LiquidSurface({
 
   return (
     <motion.div
-      ref={hostRef}
-      onMouseMove={onMouseMove}
-      onMouseLeave={onMouseLeave}
       initial={materialize ? MATERIALIZE_INITIAL : false}
       animate={materialize ? MATERIALIZE_ANIMATE : undefined}
       transition={{ ...SPRING_CRISP, delay }}

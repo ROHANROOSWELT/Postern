@@ -165,7 +165,7 @@ export function ExitsVerifierPage() {
       {/* Balanced 2-Column Glass Workspace */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* LEFT: Exits List */}
-        <LiquidSurface className="flex flex-col gap-5 p-6 sm:p-7 lg:col-span-7" delay={0.03}>
+        <LiquidSurface className="flex flex-col gap-5 p-5 sm:p-7 lg:col-span-7 lg:min-h-[460px]" delay={0.03}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-lg font-semibold tracking-tight text-foreground">
               Your Exits
@@ -356,7 +356,7 @@ export function ExitsVerifierPage() {
         </LiquidSurface>
 
         {/* RIGHT: Clean Offline XDR Verifier */}
-        <LiquidSurface className="flex flex-col gap-5 p-6 sm:p-7 lg:col-span-5" delay={0.08}>
+        <LiquidSurface className="flex flex-col gap-5 p-5 sm:p-7 lg:col-span-5 lg:min-h-[460px]" delay={0.08}>
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="text-lg font-semibold tracking-tight text-foreground">

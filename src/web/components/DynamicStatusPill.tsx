@@ -120,9 +120,9 @@ export function DynamicStatusPill() {
 
             <span
               className={cn(
-                "truncate font-medium",
+                "truncate font-medium sm:max-w-none",
                 activeTone === "error" ? "text-destructive" : "text-foreground",
-                isInitialBoot && "max-w-[26rem]",
+                isInitialBoot && "sm:whitespace-nowrap",
               )}
             >
               {busy
