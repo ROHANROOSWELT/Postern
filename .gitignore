@@ -3,7 +3,7 @@
 /dist
 /.postern-relayer
 /.vercel
-/.env
+/.env*
 /*.secret.json
 /evidence/*.secret.json
 .DS_Store
