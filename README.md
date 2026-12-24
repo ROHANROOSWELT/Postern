@@ -9,17 +9,17 @@
 
 [![Stellar Protocol](https://img.shields.io/badge/Stellar_Protocol-30-7D00FF?style=for-the-badge&logo=stellar&logoColor=white)](https://stellar.org)
 [![Soroban SDK](https://img.shields.io/badge/Soroban_SDK-30.1.0-000000?style=for-the-badge&logo=rust&logoColor=white)](https://developers.stellar.org)
-[![CAP-85 Verified](https://img.shields.io/badge/CAP--85-Executable_Hash_Pinned-0EA5E9?style=for-the-badge)](docs/live-evidence.md#cap-85-executable-reference)
+[![Live Testnet Txs](https://img.shields.io/badge/Live_Testnet_Txs-49_Verified-0EA5E9?style=for-the-badge)](#-verified-public-stellar-testnet-proofs)
 [![Security Model](https://img.shields.io/badge/Custody_%26_Admin-Zero-10B981?style=for-the-badge)](#security-model--invariants)
 [![Tests](https://img.shields.io/badge/Tests-12_Rust_%2B_10_TS_Passing-22C55E?style=for-the-badge)](#quick-start--all-commands)
 [![Offline Verify](https://img.shields.io/badge/XDR_Proofs-Offline_Verifiable-F59E0B?style=for-the-badge)](#90-second-judge-verification)
 
-[Why Postern](#-the-real-problem) •
+[Why Postern](#-why-lenders-use-postern) •
+[What Makes It Unique](#-what-makes-postern-uniquely-possible-on-stellar-soroban) •
 [How It Works](#-how-postern-works) •
-[Live Testnet Proofs](#-verified-public-stellar-testnet-proofs) •
-[Ecosystem Integration](#-how-the-stellar-ecosystem-can-use-postern) •
+[49 Live Testnet Proofs](#-verified-public-stellar-testnet-proofs) •
+[Ecosystem](#-how-the-stellar-ecosystem-can-use-postern) •
 [Quick Start](#-quick-start--all-commands) •
-[A–Z Reference](#-complete-a-to-z-technical-reference) •
 [Honest Scope](#-honest-scope-counterevidence--roadmap)
 
 </div>
@@ -29,6 +29,33 @@
 > [!IMPORTANT]
 > **Built natively for Stellar Full Orbit — zero custody, zero admin keys, zero protocol modifications.**
 > Postern wraps **existing, unmodified** Stellar lending pools and vaults (already proven live on Testnet against the real **Blend V2** pool and an **OpenZeppelin SEP-56** vault). Judges can verify every signature, transaction hash, balance delta, and payout receipt **100% offline in seconds** via `npm run verify`.
+
+---
+
+## ✨ Why Lenders Use Postern
+
+Imagine a lender supplies `1,000 XLM` to a lending pool to earn interest, and borrowers temporarily drain pool cash down to `0 XLM`. With Postern, the lender signs **one** offline exit slip (*"only withdraw if I receive at least 990 XLM"*) and hands it to any watcher bot or friend. The moment repayments bring pool cash back to `>= 990 XLM`, the watcher submits the slip—and **the pool sends the full payout (principal + earned interest) directly to the lender's wallet** while automatically rolling back any partial fill or haircut below `990 XLM`.
+
+### 4 Core Benefits for Lenders
+
+1. **No Babysitting Empty Pools:** When a pool runs out of cash (like Blend Fixed v2.1 USDC holding only `~$53.88` for 2.5 hours), a lender signs once and walks away instead of refreshing the UI for hours racing other lenders to withdraw first.
+2. **Hard Protection Against Silent Haircuts:** On Blend V2, a bad-debt write-down can silently clamp withdrawals to a lower payout (e.g., `600` instead of `1,000`). Postern enforces `min_gain` (`990`) **on-chain**—if the payout is even 1 stroop short, the entire withdrawal rolls back atomically and the deposit stays intact.
+3. **Hands-Free Bank-Run Escape (Exit Early Mode):** Lenders keep earning full pool APY while liquidity is healthy, and automatically exit the instant pool cash drops below their chosen safety threshold (`cash_below`).
+4. **Zero-Custody Automation Without Rug or Upgrade Risk:** The watcher never holds keys or tokens, funds settle strictly to the lender's address, and Postern double-checks the pool's exact **CAP-85 Wasm code hash** on-chain so an unexpected pool upgrade can never drain the lender.
+
+---
+
+## 🏆 What Makes Postern Uniquely Possible on Stellar Soroban
+
+Other DeFi automation tools (EVM keeper vaults, token-allowance bots, or plain pre-signed withdrawals) force an ugly trade-off between **custody risk**, **vault migration**, and **unprotected partial fills**. Postern eliminates that trade-off by combining four properties uniquely native to **Stellar Protocol 30 / Soroban**:
+
+| Dimension | Typical EVM / Solana Exit Bots & Vaults | Plain Stellar Pre-Signed Auth | **Postern (Stellar Protocol 30 Native)** |
+| :--- | :--- | :--- | :--- |
+| **Failed Tx Retryability** | ❌ Reverted tx still burns EOA nonce; signature dies | ✅ Nonce rolls back, but no floor guard | ✅ **Atomic rollback keeps byte-identical auth valid for any unrelated relayer to retry** *(proven live)* |
+| **Target Protocol Integration** | ⚠️ Requires migrating into a custodial wrapper vault | ✅ Works on unmodified pools | ✅ **Zero migration — proven live on unmodified Blend V2 & OpenZeppelin SEP-56** |
+| **Custody & Admin Surface** | ❌ Operator allowances, multisigs, or upgradeable vaults | ✅ Zero custody | ✅ **6.2 KB immutable, adminless contract — 0% fee, lender keeps 100% of yield** |
+| **Upgrade / Rug Protection** | ❌ Vulnerable to proxy upgrades after signing | ❌ No executable check | ✅ **Protocol 30 CAP-85 ExternalRef resolution + double-checked Wasm pinning on-chain** |
+| **Bad-Debt Haircut Protection** | ⚠️ Off-chain keeper promise only | ❌ Silently takes 40% loss (`600` vs `990`) | ✅ **On-chain net balance delta floor (`after - before >= min_gain`) rolls back atomically** |
 
 ---
 
@@ -153,6 +180,78 @@ Every transaction below ran on **public Stellar Testnet (Protocol 30)** using fr
 > [!NOTE]
 > **Measured Testnet Fees:** Controlled run charged fee payers `0.0015983 XLM` for the included failure and `0.0288304 XLM` for the payout; the Blend V2 payout charged `0.0061863 XLM` (TTL rent extensions can raise fees depending on entry lifetime).
 
+<details>
+<summary><strong>🔗 Full Audit Index: All 49 Real Stellar Testnet Transactions (Direct Stellar.Expert Links)</strong></summary>
+
+Every hash below is a real transaction executed on **public Stellar Testnet** and archived in this repository (click any link to inspect the live result on Stellar.Expert).
+
+#### 1. Canonical Controlled Testnet Demo — 16 Transactions ([evidence/testnet-demo.json](evidence/testnet-demo.json))
+| # | Role | Ledger | Direct Explorer Link |
+| :-: | :--- | ---: | :--- |
+| 1 | Deploy Postern Wrapper (`CBXSEN44…LWETQH`) | `6406636` | [3ee3f91e…95be90ed ↗](https://stellar.expert/explorer/testnet/tx/3ee3f91e38a4f503919123548cf28474038c0e0416ae0b28ec3037ef95be90ed) |
+| 2 | Deploy PUSD SEP-41 Test Token | `6406637` | [d9937dad…39f77fec ↗](https://stellar.expert/explorer/testnet/tx/d9937dad560f1b5f403485b046430886b5bc8ef916bf063903fd4b2239f77fec) |
+| 3 | Deploy LendingFixture Pool | `6406638` | [053fb5fd…347ccac9 ↗](https://stellar.expert/explorer/testnet/tx/053fb5fdb7193b72fa30a526c4b081eddd5980b075fd119fc9c58293347ccac9) |
+| 4 | Mint PUSD to Lender | `6406639` | [ebefaf1e…bdec63e ↗](https://stellar.expert/explorer/testnet/tx/ebefaf1eba7695ef5d1c12d324f5f78285545dfd915d2a1345c4f8da0bdec63e) |
+| 5 | Mint PUSD to Borrower | `6406640` | [0d0e3516…2852a36 ↗](https://stellar.expert/explorer/testnet/tx/0d0e35167557b32bd7e8ce64e6a262f78cf884d6a522555a94b7808492852a36) |
+| 6 | Lender Deposit (`2,500 PUSD`) | `6406641` | [c2446aae…6c25fc ↗](https://stellar.expert/explorer/testnet/tx/c2446aae2b3dc37d54e963957386efe7e2163434bc39af588c27e6dbf56c25fc) |
+| 7 | Borrower Liquidity Drain (`2,000 PUSD`) | `6406642` | [915b81a3…de94f005 ↗](https://stellar.expert/explorer/testnet/tx/915b81a39ba94716c17e1d4cc28501855a754fe1bc01fece174763adde94f005) |
+| 8 | **Tx 1 Included On-Chain Failure (`#10 GainBelowFloor`)** | `6406644` | [602ea906…67a0b26 ↗](https://stellar.expert/explorer/testnet/tx/602ea90683441f129cfc9d85cffb5b7c87cf43c6c7eef1fcdebcf327967a0b26) |
+| 9 | Borrower Liquidity Repayment (`2,000 PUSD`) | `6406646` | [15cb08a1…ec80b65 ↗](https://stellar.expert/explorer/testnet/tx/15cb08a116131f2b439e283e3cd6970256f8de6d6b4bbd53a75226e21ec80b65) |
+| 10 | **Tx 2 Byte-Identical Retry Success (`+1,000 PUSD`, Relayer B)** | `6406649` | [28421319…9af7cb03 ↗](https://stellar.expert/explorer/testnet/tx/284213191e240242def8c5eb273b7c938c8c788b39783f0a6c4a781b9af7cb03) |
+| 11 | **Durable On-Chain Ticket Cancellation** | `6406652` | [ad1021e7…d4cff6b ↗](https://stellar.expert/explorer/testnet/tx/ad1021e7b1497574d617d7503d5323ec0ee5730b16b60a2ebc0196c45d4cff6b) |
+| 12 | Early-Mode Liquidity Drop Borrow | `6406654` | [7b18cb98…8455df6 ↗](https://stellar.expert/explorer/testnet/tx/7b18cb98abb11a4acc77e5c9c25e6851e70af7c491a31277ee794a47b8455df6) |
+| 13 | **Early-Mode Triggered Exit Landed (`+500 PUSD`)** | `6406657` | [96d194b3…4ca3430113 ↗](https://stellar.expert/explorer/testnet/tx/96d194b389f75aeb6e631026e07d31303d7665829076f51aba05944ca3430113) |
+| 14 | **400 PUSD Bad-Debt Write-Off Event** | `6406659` | [e977ea29…fc4776 ↗](https://stellar.expert/explorer/testnet/tx/e977ea2960d2cbb9e3fa4836caf3957ead1326e696db71cb17e9f9694bfc4776) |
+| 15 | Post-Write-Off Liquidity Repayment | `6406660` | [5ab4895e…e529b5ce ↗](https://stellar.expert/explorer/testnet/tx/5ab4895e244c5ec2d7c34e495762e446e529b5ce23217ef3e66fcc99a18e6c446) |
+| 16 | **Plain Unwrapped Exit Comparison (Took 600 vs 990 Loss)** | `6406663` | [0142201d…84011b ↗](https://stellar.expert/explorer/testnet/tx/0142201d832e9c83f04d3221b1ab5113c780311e3a0da11fb5837e757e84011b) |
+
+#### 2. Protocol 30 CAP-85 ExternalRef Tag-Swap Proof — 14 Transactions ([docs/evidence/cap85-testnet.json](docs/evidence/cap85-testnet.json))
+| # | Role | Direct Explorer Link |
+| :-: | :--- | :--- |
+| 17 | Upload Pool Wasm | [54ef06c0…18805dda ↗](https://stellar.expert/explorer/testnet/tx/54ef06c04b0c905f2bbc7470ea0016dec06bb0f1b9b4297804e7d51818805dda) |
+| 18 | Upload CAP-85 Ref Owner Wasm | [48ce39af…ddd225fc ↗](https://stellar.expert/explorer/testnet/tx/48ce39af5bb42f7d96339af37c52699f52c6f3e528bb7073cde8d906ddd225fc) |
+| 19 | Deploy CAP-85 Ref Owner | [5caeef58…af033b4 ↗](https://stellar.expert/explorer/testnet/tx/5caeef58a9de41df591b939e846f8baed9671ece25e9c9aa1f89c6110af033b4) |
+| 20 | Publish Original Executable Tag | [5ecf1d59…f91e28f ↗](https://stellar.expert/explorer/testnet/tx/5ecf1d593dfce5aebf01114eaea528c1e458b0acf585ba3f60d1b4d4ef91e28f) |
+| 21 | Deploy CAP-85 ExternalRef Pool | [87d99155…fb7ed5ab ↗](https://stellar.expert/explorer/testnet/tx/87d99155330590a1029c01b809ffc7012c8877134bc49d0170cb2b8ffb7ed5ab) |
+| 22 | Supply Liquidity (`1,000 XLM`) | [74b7df31…363a2cf ↗](https://stellar.expert/explorer/testnet/tx/74b7df3176c08eeeab5229f127b2b899ecf625e778f6c0ab33a1ceef1363a2cf) |
+| 23 | Initial Pool Drain | [c7667e3c…123ed25f ↗](https://stellar.expert/explorer/testnet/tx/c7667e3c7ece9a57a38583050abb0c65b9f9460014be4aa8fd740cd9123ed25f) |
+| 24 | Preflight Liquidity Repay | [0c696b1f…c8fe32a ↗](https://stellar.expert/explorer/testnet/tx/0c696b1fc0b5cb135eecd96c99799d9a94ddf7d8908081d134d6c2ae3c8fe32a) |
+| 25 | **Swap CAP-85 Tag to New Wasm (Blocked `#7 CodeHashMismatch`)** | [55d2f955…4ad142b ↗](https://stellar.expert/explorer/testnet/tx/55d2f9559c6b5186f6a0f747ef708d8d14ccdb553a7d9ae9500a093b94ad142b) |
+| 26 | Restore Original CAP-85 Tag | [fd2c03b5…cfb841 ↗](https://stellar.expert/explorer/testnet/tx/fd2c03b5d641893bdd241ce29f8a2a1c793e0401ac12bda58e759abcb0cfb841) |
+| 27 | Post-Preflight Liquidity Drain | [4d40b938…edc8ff5 ↗](https://stellar.expert/explorer/testnet/tx/4d40b9382d6236fda5f39fe416b68a7af99ddd91d9c62ef40702a4206edc8ff5) |
+| 28 | **Included On-Chain Failure on CAP-85 Pool** | [7e709fa2…3b3951fa ↗](https://stellar.expert/explorer/testnet/tx/7e709fa217ad661f89ac2f1aa0f3c6e30e953324b267eaf27d6786d03b3951fa) |
+| 29 | Liquidity Repayment | [e8c1db79…b27aa92e ↗](https://stellar.expert/explorer/testnet/tx/e8c1db7916eb5463d2535475393fc04e1dad3032ad3048b824080b38b27aa92e) |
+| 30 | **Restored CAP-85 Byte-Identical Payout (`+1,000 XLM`)** | [cdfdafa7…89e456 ↗](https://stellar.expert/explorer/testnet/tx/cdfdafa7a3614e1accb465db8bb3b7c2534d7c6e7d47916a4a5ea314d689e456) |
+
+#### 3. Independent Public RPC Retry Proof — 9 Transactions ([docs/evidence/public-rpc-retry.json](docs/evidence/public-rpc-retry.json))
+| # | Role | Direct Explorer Link |
+| :-: | :--- | :--- |
+| 31 | Upload Pool Wasm | [3cb60267…500d8e0d ↗](https://stellar.expert/explorer/testnet/tx/3cb602677e89c2330fae555bc506d38b196c504d7f809a2e93d08c3f500d8e0d) |
+| 32 | Deploy Pool | [3c0a8f95…b59b3fa5 ↗](https://stellar.expert/explorer/testnet/tx/3c0a8f958f24c2e9f2b7460b88cf00bdbcadcbdb335de70bd54b8e7cb59b3fa5) |
+| 33 | Supply Liquidity (`1,000 XLM`) | [5466c2a3…199533cb ↗](https://stellar.expert/explorer/testnet/tx/5466c2a37191e0acf3ec67524bdfa74496ce08831869f3ba322610bf199533cb) |
+| 34 | Initial Drain | [96b9ecdc…3d8b4be9 ↗](https://stellar.expert/explorer/testnet/tx/96b9ecdc547b3bab269d87f02923d46f73f80d821f468559acedc7f03d8b4be9) |
+| 35 | Preflight Repay | [1dbabcb5…cb69e228 ↗](https://stellar.expert/explorer/testnet/tx/1dbabcb519effd9c750e879ec301270095c75605cc0d859c9402b313cb69e228) |
+| 36 | Drain After Preflight | [d41a6123…bc807e80 ↗](https://stellar.expert/explorer/testnet/tx/d41a6123694b43ca36d347b1149146f81c988e9695f942c0cc770b39bc807e80) |
+| 37 | **Included On-Chain Failure** | [f3d849d2…efd7e0c ↗](https://stellar.expert/explorer/testnet/tx/f3d849d2a19fb5c9b5277a93ab396e01cc36eedb0585c38667b9b7c0fefd7e0c) |
+| 38 | Repay Pool | [40427ad1…62c95265 ↗](https://stellar.expert/explorer/testnet/tx/40427ad146d8cb296ca75d3c953d5664e6ed787fe8838e8e05acb60862c95265) |
+| 39 | **Byte-Identical Retry Landed (`+1,000 XLM`)** | [c978673b…6108d0a8 ↗](https://stellar.expert/explorer/testnet/tx/c978673bf9f21ea7855e4730ab924c689c6b90a00dbe5bd56678d3246108d0a8) |
+
+#### 4. Unmodified Blend V2, OpenZeppelin SEP-56 & Browser-to-CLI Handoff — 10 Transactions
+| # | Suite & Role | Direct Explorer Link |
+| :-: | :--- | :--- |
+| 40 | Blend V2 · Upload Wrapper Wasm ([blend-testnet.json](docs/evidence/blend-testnet.json)) | [b0e8755f…47eb675c ↗](https://stellar.expert/explorer/testnet/tx/b0e8755f8d8c9927b921f206b5395a6ac33eabc25c78ff05814323f447eb675c) |
+| 41 | Blend V2 · Deploy Wrapper | [b8aad25b…4f1d0a91 ↗](https://stellar.expert/explorer/testnet/tx/b8aad25b03eaf913690459e3eb2ca7482fa32267612ab391c99a81ea4f1d0a91) |
+| 42 | Blend V2 · Supply Liquidity to Live Pool | [59ccfe40…8636805 ↗](https://stellar.expert/explorer/testnet/tx/59ccfe40a4c56fbf224d1b216f417ef7b1a84e3a4b9d4626aed6265818636805) |
+| 43 | **Blend V2 · Archived Unrelated Fee-Payer Exit (`+4 XLM`)** | [a0a35757…2dbb94b ↗](https://stellar.expert/explorer/testnet/tx/a0a35757ebf04f5022f4858658dcbd94156f91b2ee370cec6dfe48dd62dbb94b) |
+| 44 | **Blend V2 · Live Adapter Smoke Exit (`+4 XLM`)** | [e5850330…38b4aa ↗](https://stellar.expert/explorer/testnet/tx/e58503306e408c2fc296969c1e9ed403864fb75241ca016ade54669c7d38b4aa) |
+| 45 | SEP-56 · Deploy OpenZeppelin Vault ([sep56-testnet.json](docs/evidence/sep56-testnet.json)) | [71ff9fb7…f5acd17 ↗](https://stellar.expert/explorer/testnet/tx/71ff9fb7ee862130916c86e6a439a87afaf51c3da02336c2163c09304f5acd17) |
+| 46 | SEP-56 · Deposit into Vault | [834ca6a1…ccb868a ↗](https://stellar.expert/explorer/testnet/tx/834ca6a1b51c0aca2e5cc72baaf5bc7575550e36ca4b7f3230fe2a197ccb868a) |
+| 47 | **SEP-56 · Unrelated Fee-Payer `withdraw` (`+1 XLM`)** | [ddb2327c…bc236bd ↗](https://stellar.expert/explorer/testnet/tx/ddb2327cde09cfef0014de28f121c0f4e0536ed45b63651f76650dcb5bc236bd) |
+| 48 | **SEP-56 · Unrelated Fee-Payer `redeem` (`+2 XLM`)** | [35e411f9…9dd719 ↗](https://stellar.expert/explorer/testnet/tx/35e411f9c3eca39800eedcfd9b88cb8c1e3bbb94f76ff5f5995e6958309dd719) |
+| 49 | **Browser-to-CLI Handoff Payout (`+1,000 XLM`)** ([handoff.json](docs/evidence/browser-watcher-handoff.json)) | [d7a2a445…811c1c ↗](https://stellar.expert/explorer/testnet/tx/d7a2a44501d87d24d13835f383d60ecf9848436d29f2db76732320ed25811c1c) |
+
+</details>
+
 ---
 
 ## 🌐 How the Stellar Ecosystem Can Use Postern
@@ -211,14 +310,14 @@ npm run demo
 ```
 Automatically builds any missing Wasm artifacts (requires Stellar CLI 30.1.0+ on `PATH`), funds 5 disposable Testnet accounts via Friendbot, deploys fresh contracts, executes every validation live on public Stellar Testnet, and refreshes `evidence/`.
 
-### Option C — Interactive Browser Dashboard
+### Option C — Interactive Multipage Web App (Freighter Wallet + Offline Verifier)
 ```sh
 npm run dev:web
 ```
-1. Click **Create demo position** (starts with an empty pool using a disposable session-only Testnet key).
-2. **Wait mode:** Click **Sign exit** → click **Repay pool** → watch it land automatically.
-3. **Early mode:** Repay first → select **Exit early** → **Sign exit** → click **Borrow from pool** to cross the cash threshold.
-4. **Portable Handoff:** Uncheck **Auto-submit**, click **Download**, and run `npm run watch -- /path/to/postern-*.json` in a second terminal!
+- **100% On-Chain Freighter Mode:** Click **Connect Wallet** (Stellar Testnet) to unlock pure on-chain mode (all sandbox UI disappears). Deploy an XLM pool or load any Testnet contract ID, deposit, borrow to 0 cash, sign an exit via Freighter `signAuthEntry`, repay, and land or cancel on-chain.
+- **1-Click Testnet Sandbox (No Wallet Needed):** Click **Try a 1-click Testnet sandbox** to spin up disposable Testnet accounts, test **Wait** and **Early** modes, or download portable JSON bundles for `npm run watch -- /path/to/postern-*.json`.
+- **Activity & Offline Verifier (`#/exits`):** Inspect any signed bundle locally with `inspectBundleOffline()`—edit 1 character in the JSON to watch Ed25519 verification fail closed with zero RPC calls.
+- **Dark & Light Modes + Mobile Dock:** Includes an Apple Liquid Glass theme switcher and responsive mobile bottom navigation dock.
 
 ---
 
@@ -340,7 +439,7 @@ We intentionally report both what is proven and what remains open:
 
 - **What is proven today:** Complete immutable Soroban 30.1.0 contract, offline TypeScript SDK & adapters, ledger-close watcher, interactive browser demo, 22 automated unit tests (12 Rust + 10 TS), 9 live public Stellar Testnet proofs (including unmodified Blend V2, OpenZeppelin SEP-56, CAP-85 tag swap, side-by-side 400 PUSD write-off comparison, and browser-to-CLI handoff), and sourced intraday Blend Fixed v2.1 USDC cash-tightness data (43 hours >95% across 7 runs; 2h31m45s at ~53.88 USDC cash on Nov 2).
 - **What remains open before Mainnet:**
-  - **Wallet UX:** The browser demo currently uses disposable session-only Testnet keys; end-user SEP-43 `signAuthEntry` signing comprehension (e.g., in Varial) is the next UI milestone.
+  - **Multi-Wallet UX Comprehension:** Freighter `signAuthEntry` and `signTransaction` are live in the web app (with 1-click Testnet sandbox fallback); broader SEP-43 wallet signing comprehension testing (e.g., in Varial) is the next wallet milestone.
   - **Primary User Validation:** Zero Blend lender or portfolio-maintainer interviews have been conducted yet; the measured Fixed v2.1 USDC episodes occurred in a sub-$78k reserve with 0 included direct withdrawal failures in the 6-hour Nov 2 window, and the clearest observed withdrawal sequence (`3,730 USDC`) was a self-funded collateral unwind. See [docs/market-field-notes.md](docs/market-field-notes.md) for the exact pilot plan and falsifiable adoption criteria.
   - **Watcher Economics & Security Audit:** Because Postern is fee-free and adminless, a lender, wallet, or portfolio app (first recommended pilot: **Smoothie**) must host and fund watcher fees; a third-party smart-contract audit is required before Mainnet capital.
   - **Early-Mode Physics:** The `cash_below` trigger inspects raw pool token balance (not full solvency), cannot outrun a single-ledger atomic exploit drain, and shared triggers across many lenders could accelerate a bank run.

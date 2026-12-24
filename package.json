@@ -8,6 +8,7 @@
     "build:contracts": "stellar contract build",
     "test:contracts": "cargo test --workspace",
     "build:ts": "tsc --noEmit",
+    "build": "vite build",
     "build:web": "vite build",
     "dev:web": "vite",
     "test:ts": "vitest run",
