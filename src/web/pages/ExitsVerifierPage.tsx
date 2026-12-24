@@ -7,6 +7,7 @@ import {
   FileJson,
   FileUp,
   Fingerprint,
+  Loader2,
   Send,
   ShieldAlert,
   ShieldCheck,
@@ -72,6 +73,8 @@ export function ExitsVerifierPage() {
     rows,
     busy,
     submitExitOnChain,
+    activeTicketHex,
+    readyProbes,
     cancelExitOrder,
     clearInactiveExits,
     inspectedBundle,
@@ -248,6 +251,7 @@ export function ExitsVerifierPage() {
             <div className="flex flex-col gap-3">
               {filteredRows.map((row) => {
                 const meta = STATE_META[row.state];
+                const probe = readyProbes[row.bundle.terms.ticketHex];
                 const canCancel =
                   row.state === "open" &&
                   ((isWalletMode &&
@@ -285,6 +289,11 @@ export function ExitsVerifierPage() {
                           ? ` · Early < ${formatXlm(BigInt(row.bundle.terms.cashBelow))} XLM`
                           : ""}
                       </span>
+                      {row.state === "open" && probe && !probe.ready && probe.reason ? (
+                        <span className="mt-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] text-amber-signal">
+                          {probe.reason}
+                        </span>
+                      ) : null}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -297,8 +306,14 @@ export function ExitsVerifierPage() {
                           }
                           className="rounded-full px-3 text-xs"
                         >
-                          <Send data-icon="inline-start" />
-                          Land
+                          {activeTicketHex === row.bundle.terms.ticketHex ? (
+                            <Loader2 data-icon="inline-start" className="animate-spin" />
+                          ) : (
+                            <Send data-icon="inline-start" />
+                          )}
+                          {activeTicketHex === row.bundle.terms.ticketHex
+                            ? "Checking…"
+                            : "Land"}
                         </Button>
                       ) : null}
                       <Button

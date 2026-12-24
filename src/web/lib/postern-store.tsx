@@ -17,6 +17,7 @@ import {
   deployContract,
   fundTestnetAccount,
   hexToBytes,
+  inspectBundleOffline,
   invokeContract,
   prepareExitTransaction,
   randomBytes32Hex,
@@ -185,6 +186,31 @@ function readRouteFromHash(): PageRoute {
   return "console";
 }
 
+function friendlyPreflightReason(raw: string): string {
+  if (raw.includes("GainBelowFloor") || raw.includes("#10")) {
+    return "Pool payout is below your minimum floor — repay pool first.";
+  }
+  if (raw.includes("CashNotBelowThreshold") || raw.includes("#8")) {
+    return "Pool cash is still above your early-exit trigger.";
+  }
+  if (raw.includes("Error(Contract, #3)") || raw.includes("InsufficientLiquidity")) {
+    return "Pool doesn't have enough cash yet — repay the pool first.";
+  }
+  if (raw.includes("Error(Contract, #2)") || raw.includes("InsufficientDeposit")) {
+    return "Your deposited balance is lower than this withdrawal amount.";
+  }
+  if (raw.includes("CodeHashMismatch") || raw.includes("#7")) {
+    return "Target pool code hash changed — blocked by CAP-85 check.";
+  }
+  if (raw.includes("TicketCancelled") || raw.includes("#4")) {
+    return "This exit ticket was cancelled on-chain.";
+  }
+  if (raw.includes("TicketAlreadyUsed") || raw.includes("#5")) {
+    return "This exit ticket was already executed.";
+  }
+  return raw.split("\n")[0] || "Exit conditions are not met on-chain yet.";
+}
+
 interface PosternContextValue {
   route: PageRoute;
   setRoute: (route: PageRoute) => void;
@@ -213,6 +239,7 @@ interface PosternContextValue {
   walletBorrow: (amountStr: string) => Promise<void>;
   walletRepay: (amountStr?: string) => Promise<void>;
   submitExitOnChain: (ticketHex: string) => Promise<void>;
+  activeTicketHex: string | null;
   readyProbes: Record<string, PreflightProbe>;
 
   // Disposable Demo Mode (only accessible when wallet === null)
@@ -269,6 +296,7 @@ export function PosternProvider({ children }: { children: ReactNode }) {
   // Pure on-chain state (Wallet Mode)
   const [onChainPool, setOnChainPool] = useState<OnChainPool | null>(null);
   const [readyProbes, setReadyProbes] = useState<Record<string, PreflightProbe>>({});
+  const [activeTicketHex, setActiveTicketHex] = useState<string | null>(null);
 
   // Disposable Demo state (only when wallet === null)
   const [demoSession, setDemoSession] = useState<DemoSession | undefined>(undefined);
@@ -845,71 +873,91 @@ export function PosternProvider({ children }: { children: ReactNode }) {
         setWalletModalOpen(true);
         return;
       }
-      await runAction("Preflighting & submitting exit on Stellar Testnet…", async () => {
-        const targetRow = rowsRef.current.find(
-          (r) => r.bundle.terms.ticketHex === ticketHex,
-        );
-        if (!targetRow) return;
-        const result = await submitExitWithFreighter(
-          server,
-          activeWallet.address,
-          targetRow.bundle,
-        );
-        if (result.status === "landed") {
-          const updated = rowsRef.current.map((r) =>
-            r.bundle.terms.ticketHex === ticketHex
-              ? { ...r, state: "landed" as const, hash: result.txHash }
-              : r,
+      setActiveTicketHex(ticketHex);
+      try {
+        await runAction("Checking on-chain conditions & submitting exit…", async () => {
+          const targetRow = rowsRef.current.find(
+            (r) => r.bundle.terms.ticketHex === ticketHex,
           );
-          persistRows(updated);
-          setStatus(
-            `Exit landed on ledger #${result.ledger}. Received ${formatXlm(result.gain)} directly into your wallet.`,
+          if (!targetRow) return;
+          const result = await submitExitWithFreighter(
+            server,
+            activeWallet.address,
+            targetRow.bundle,
           );
-          pushActivity(
-            "success",
-            `Exit landed on-chain · +${formatXlm(result.gain)}`,
-            `Ledger #${result.ledger}`,
-            result.txHash,
-          );
-          if (onChainPoolRef.current) {
-            await fetchOnChainPoolState(
-              onChainPoolRef.current.contractId,
-              activeWallet.address,
-            );
-          }
-        } else if (
-          result.status === "cancelled" ||
-          result.status === "expired" ||
-          result.status === "already_used"
-        ) {
-          const nextState: ExitState =
-            result.status === "already_used" ? "used" : result.status;
-          persistRows(
-            rowsRef.current.map((r) =>
+          if (result.status === "landed") {
+            const updated = rowsRef.current.map((r) =>
               r.bundle.terms.ticketHex === ticketHex
-                ? { ...r, state: nextState }
+                ? { ...r, state: "landed" as const, hash: result.txHash }
                 : r,
-            ),
-          );
-          setStatus(result.reason, true);
-        } else if (result.status === "preflight_rejected") {
-          if (!result.retryable) {
+            );
+            persistRows(updated);
+            setReadyProbes((prev) => {
+              const next = { ...prev };
+              delete next[ticketHex];
+              return next;
+            });
+            setStatus(
+              `Exit landed on ledger #${result.ledger}. Received ${formatXlm(result.gain)} directly into your wallet.`,
+            );
+            pushActivity(
+              "success",
+              `Exit landed on-chain · +${formatXlm(result.gain)}`,
+              `Ledger #${result.ledger}`,
+              result.txHash,
+            );
+            if (onChainPoolRef.current) {
+              await fetchOnChainPoolState(
+                onChainPoolRef.current.contractId,
+                activeWallet.address,
+              );
+            }
+          } else if (
+            result.status === "cancelled" ||
+            result.status === "expired" ||
+            result.status === "already_used"
+          ) {
+            const nextState: ExitState =
+              result.status === "already_used" ? "used" : result.status;
             persistRows(
               rowsRef.current.map((r) =>
                 r.bundle.terms.ticketHex === ticketHex
-                  ? { ...r, state: "refused" as const }
+                  ? { ...r, state: nextState }
                   : r,
               ),
             );
+            setStatus(result.reason, true);
+          } else if (result.status === "preflight_rejected") {
+            const friendly = friendlyPreflightReason(result.reason);
+            if (!result.retryable) {
+              persistRows(
+                rowsRef.current.map((r) =>
+                  r.bundle.terms.ticketHex === ticketHex
+                    ? { ...r, state: "refused" as const }
+                    : r,
+                ),
+              );
+            } else {
+              setReadyProbes((prev) => ({
+                ...prev,
+                [ticketHex]: {
+                  ready: false,
+                  reason: friendly,
+                  checkedLedger: latestLedger,
+                },
+              }));
+            }
+            setStatus(friendly, true);
+            pushActivity("warn", "Cannot land yet (0 gas spent)", friendly);
+          } else {
+            setStatus(result.reason, true);
           }
-          setStatus(`Preflight rejected: ${result.reason}`, true);
-          pushActivity("warn", "Exit preflight rejected (no fee spent)", result.reason);
-        } else {
-          setStatus(result.reason, true);
-        }
-      });
+        });
+      } finally {
+        setActiveTicketHex(null);
+      }
     },
-    [fetchOnChainPoolState, persistRows, pushActivity, runAction, server, setStatus],
+    [fetchOnChainPoolState, latestLedger, persistRows, pushActivity, runAction, server, setStatus],
   );
 
   // Disposable Demo Mode helpers (strictly disabled once wallet is connected)
@@ -1107,6 +1155,12 @@ export function PosternProvider({ children }: { children: ReactNode }) {
               built,
               createFreighterAuthSigner(signerAddr),
             );
+            const check = inspectBundleOffline(bundle);
+            if (!check.valid || !check.signatureVerified) {
+              throw new Error(
+                `Freighter signature verification failed: ${check.errors[0] ?? "invalid Ed25519 signature"}`,
+              );
+            }
             persistRows([
               { bundle, amount: amount.toString(), state: "open", createdAt: Date.now() },
               ...rowsRef.current,
@@ -1276,9 +1330,11 @@ export function PosternProvider({ children }: { children: ReactNode }) {
               ready: prep.ok,
               reason: prep.ok
                 ? undefined
-                : prep.errorName
-                  ? `#${prep.contractErrorCode} ${prep.errorName}`
-                  : prep.reason,
+                : friendlyPreflightReason(
+                    prep.errorName
+                      ? `#${prep.contractErrorCode} ${prep.errorName}: ${prep.reason}`
+                      : prep.reason,
+                  ),
               checkedLedger: ledger,
             };
           }
@@ -1386,6 +1442,7 @@ export function PosternProvider({ children }: { children: ReactNode }) {
       walletBorrow,
       walletRepay,
       submitExitOnChain,
+      activeTicketHex,
       readyProbes,
       demoSession,
       createDemoPosition,
@@ -1437,6 +1494,7 @@ export function PosternProvider({ children }: { children: ReactNode }) {
       walletBorrow,
       walletRepay,
       submitExitOnChain,
+      activeTicketHex,
       readyProbes,
       demoSession,
       createDemoPosition,

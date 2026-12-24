@@ -93,15 +93,33 @@ export function LiquidActionButton({
     my.set(0);
   };
 
+  const isFullWidth = Boolean(className?.includes("w-full"));
+  const isFlexGrow = Boolean(className?.includes("flex-1"));
+  const resolvedRadius = className?.includes("rounded-full")
+    ? 999
+    : className?.includes("rounded-2xl")
+      ? 16
+      : 14;
+  const radiusClass =
+    resolvedRadius === 999
+      ? "rounded-full"
+      : resolvedRadius === 16
+        ? "rounded-2xl"
+        : "rounded-[14px]";
+
   const variantClasses = {
-    primary:
-      "bg-primary text-primary-foreground border border-primary/80 shadow-[0_0_26px_-6px_rgba(201,249,119,0.65)] hover:brightness-105",
-    glass:
-      "bg-transparent text-foreground border border-primary/25 hover:border-primary/55 hover:bg-primary/10",
-    danger:
-      "bg-destructive/15 text-destructive border border-destructive/35 hover:bg-destructive/25",
-    subtle:
-      "bg-secondary/75 text-secondary-foreground border border-border hover:border-primary/35 hover:text-foreground",
+    primary: liquid
+      ? "bg-primary text-primary-foreground border-0 shadow-[0_8px_24px_-6px_rgba(31,107,53,0.55)] hover:brightness-105"
+      : "bg-primary text-primary-foreground border border-primary/80 shadow-[0_8px_24px_-6px_rgba(31,107,53,0.55)] hover:brightness-105",
+    glass: liquid
+      ? "bg-transparent text-foreground border-0 hover:bg-primary/10"
+      : "bg-transparent text-foreground border border-primary/25 hover:border-primary/55 hover:bg-primary/10",
+    danger: liquid
+      ? "bg-destructive/15 text-destructive border-0 hover:bg-destructive/25"
+      : "bg-destructive/15 text-destructive border border-destructive/35 hover:bg-destructive/25",
+    subtle: liquid
+      ? "bg-secondary/75 text-secondary-foreground border-0 hover:text-foreground"
+      : "bg-secondary/75 text-secondary-foreground border border-border hover:border-primary/35 hover:text-foreground",
   }[variant];
 
   const buttonNode = (
@@ -110,8 +128,11 @@ export function LiquidActionButton({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        "btn-shimmer inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-xl px-5 text-sm font-semibold tracking-tight transition-all active:scale-[0.985] disabled:pointer-events-none disabled:opacity-45",
+        "btn-shimmer inline-flex h-11 cursor-pointer items-center justify-center gap-2 px-5 text-sm font-semibold tracking-tight transition-all disabled:pointer-events-none",
+        radiusClass,
         variantClasses,
+        liquid && "w-full",
+        !liquid && "active:scale-[0.98] disabled:opacity-45",
         className,
       )}
       {...rest}
@@ -123,21 +144,27 @@ export function LiquidActionButton({
   return (
     <motion.div
       style={{ x: mx, y: my }}
+      whileTap={disabled ? undefined : { scale: 0.975 }}
       onMouseMove={onMove}
       onMouseLeave={onLeave}
-      className={cn("inline-flex", className?.includes("w-full") && "w-full")}
+      className={cn(
+        "inline-flex",
+        isFullWidth && "w-full",
+        isFlexGrow && "flex-1",
+      )}
     >
       {liquid ? (
         <LiquidGlass
-          radius={14}
-          bevelDepth={10}
-          scale={28}
+          radius={resolvedRadius}
+          bevelDepth={resolvedRadius === 999 ? 10 : 9}
+          scale={24}
           aberration={3}
-          frost={0.6}
-          tint={variant === "primary" ? 0.04 : 0.07}
+          frost={0.55}
+          tint={variant === "primary" ? 0.04 : 0.08}
           className={cn(
-            "border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.28)]",
-            className?.includes("w-full") && "w-full",
+            "w-full border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.28)]",
+            radiusClass,
+            disabled && "opacity-50",
           )}
         >
           {buttonNode}

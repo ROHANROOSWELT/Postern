@@ -80,6 +80,7 @@ export function ConsolePage() {
     walletBorrow,
     walletRepay,
     submitExitOnChain,
+    activeTicketHex,
     readyProbes,
     demoSession,
     createDemoPosition,
@@ -859,6 +860,12 @@ export function ConsolePage() {
                         </span>
                       </div>
 
+                      {row.state === "open" && probe && !probe.ready && probe.reason ? (
+                        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-snug text-amber-signal">
+                          {probe.reason}
+                        </div>
+                      ) : null}
+
                       <div className="flex items-center gap-2">
                         {isWalletMode &&
                         row.state === "open" &&
@@ -871,8 +878,14 @@ export function ConsolePage() {
                             }
                             className="rounded-full px-3 text-xs"
                           >
-                            <Send data-icon="inline-start" />
-                            Land
+                            {activeTicketHex === row.bundle.terms.ticketHex ? (
+                              <Loader2 data-icon="inline-start" className="animate-spin" />
+                            ) : (
+                              <Send data-icon="inline-start" />
+                            )}
+                            {activeTicketHex === row.bundle.terms.ticketHex
+                              ? "Checking…"
+                              : "Land"}
                           </Button>
                         ) : null}
                         {canCancel ? (

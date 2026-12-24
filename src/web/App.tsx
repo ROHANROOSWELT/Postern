@@ -61,7 +61,7 @@ function PosternShell() {
     <div className="relative flex min-h-dvh w-full flex-col text-foreground">
       <LiquidityBackdrop />
 
-      {/* Minimal Floating Apple Liquid Glass Top Bar (Single crisp row on mobile & desktop) */}
+      {/* Minimal Floating Apple Liquid Glass Top Bar + Sticky Dynamic Island */}
       <header className="sticky top-0 z-40 w-full px-3 pt-3 sm:px-6 sm:pt-4">
         <div className="mx-auto flex w-full max-w-[1380px] items-center justify-between gap-2.5">
           {/* Left: Brand Pill */}
@@ -231,10 +231,9 @@ function PosternShell() {
             </motion.button>
           </div>
         </div>
+        {/* Apple Dynamic Island Live Status Capsule — stays visible while scrolling */}
+        <DynamicStatusPill />
       </header>
-
-      {/* Apple Dynamic Island Live Status Capsule */}
-      <DynamicStatusPill />
 
       {/* Main Workspace — vertically balanced on fullscreen desktop, spacious on mobile */}
       <main className="relative z-10 flex w-full flex-1 flex-col justify-center px-3.5 pt-4 pb-28 sm:px-6 md:py-8">
