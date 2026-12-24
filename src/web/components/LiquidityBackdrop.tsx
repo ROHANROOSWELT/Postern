@@ -1,18 +1,10 @@
 import { useEffect, useRef } from "react";
 import { useTheme } from "@/lib/theme";
 
-interface NodeParticle {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  r: number;
-  phase: number;
-}
-
 /**
- * 60fps theme-adaptive Liquid Telemetry ambient canvas backdrop.
- * Gives LiquidGlass refraction surfaces living organic depth in both dark & light mode.
+ * Luminous, silky Apple-inspired atmospheric light canvas.
+ * Rich organic color orbs drift calmly behind curved LiquidGlass lenses so
+ * Snell's-law SVG refraction and chromatic edge bending are visibly alive.
  */
 export function LiquidityBackdrop() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -34,204 +26,126 @@ export function LiquidityBackdrop() {
     let height = 0;
     let dpr = 1;
     let rafId = 0;
-    let pointerX = -9999;
-    let pointerY = -9999;
-
-    const nodes: NodeParticle[] = [];
+    let px = 0.5;
+    let py = 0.35;
+    let tx = 0.5;
+    let ty = 0.35;
 
     const resize = () => {
-      dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       width = window.innerWidth;
       height = window.innerHeight;
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-      const targetCount = Math.min(
-        42,
-        Math.max(20, Math.floor((width * height) / 44000)),
-      );
-      nodes.length = 0;
-      for (let i = 0; i < targetCount; i++) {
-        nodes.push({
-          x: Math.random() * width,
-          y: Math.random() * height,
-          vx: (Math.random() - 0.5) * 0.28,
-          vy: (Math.random() - 0.5) * 0.24,
-          r: 1.2 + Math.random() * 1.8,
-          phase: Math.random() * Math.PI * 2,
-        });
-      }
     };
 
-    const drawFrame = (timeMs: number) => {
-      const t = timeMs * 0.00035;
+    const drawFrame = (ms: number) => {
+      const t = reducedMotion ? 0 : ms * 0.00028;
       const isDark = themeRef.current === "dark";
+
+      // Gentle pointer inertia for liquid atmosphere parallax
+      px += (tx - px) * 0.035;
+      py += (ty - py) * 0.035;
+
       ctx.clearRect(0, 0, width, height);
 
-      // 1. Ambient caustic blobs tuned per theme for LiquidGlass refraction
-      const blobs = isDark
+      // Rich luminous orbs that give LiquidGlass lenses real chromatic light to refract
+      const orbs = isDark
         ? [
             {
-              cx: width * (0.18 + Math.sin(t * 0.9) * 0.06),
-              cy: height * (0.16 + Math.cos(t * 0.7) * 0.05),
-              rad: Math.max(width, height) * 0.34,
-              color: "rgba(138, 224, 92, 0.085)",
-              end: "rgba(6, 10, 8, 0)",
+              x: width * (0.16 + Math.sin(t * 0.9) * 0.09 + (px - 0.5) * 0.06),
+              y: height * (0.18 + Math.cos(t * 0.7) * 0.08 + (py - 0.5) * 0.05),
+              r: Math.max(width, height) * 0.42,
+              c0: "rgba(134, 245, 118, 0.24)",
+              c1: "rgba(38, 178, 116, 0.09)",
+              c2: "rgba(6, 11, 9, 0)",
             },
             {
-              cx: width * (0.84 + Math.cos(t * 0.8) * 0.05),
-              cy: height * (0.28 + Math.sin(t * 0.6) * 0.07),
-              rad: Math.max(width, height) * 0.32,
-              color: "rgba(38, 178, 128, 0.08)",
-              end: "rgba(6, 10, 8, 0)",
+              x: width * (0.82 + Math.cos(t * 0.75) * 0.08 - (px - 0.5) * 0.05),
+              y: height * (0.24 + Math.sin(t * 0.85) * 0.09 + (py - 0.5) * 0.04),
+              r: Math.max(width, height) * 0.44,
+              c0: "rgba(45, 212, 191, 0.22)",
+              c1: "rgba(16, 132, 128, 0.08)",
+              c2: "rgba(6, 11, 9, 0)",
             },
             {
-              cx: width * (0.52 + Math.sin(t * 0.55) * 0.08),
-              cy: height * (0.86 + Math.cos(t * 0.65) * 0.05),
-              rad: Math.max(width, height) * 0.36,
-              color: "rgba(201, 249, 119, 0.055)",
-              end: "rgba(6, 10, 8, 0)",
+              x: width * (0.5 + Math.sin(t * 0.6 + 1.5) * 0.14),
+              y: height * (0.82 + Math.cos(t * 0.65) * 0.08),
+              r: Math.max(width, height) * 0.46,
+              c0: "rgba(195, 249, 108, 0.16)",
+              c1: "rgba(52, 211, 153, 0.06)",
+              c2: "rgba(6, 11, 9, 0)",
             },
           ]
         : [
             {
-              cx: width * (0.18 + Math.sin(t * 0.9) * 0.06),
-              cy: height * (0.16 + Math.cos(t * 0.7) * 0.05),
-              rad: Math.max(width, height) * 0.34,
-              color: "rgba(166, 228, 118, 0.24)",
-              end: "rgba(242, 245, 238, 0)",
+              x: width * (0.18 + Math.sin(t * 0.9) * 0.09 + (px - 0.5) * 0.05),
+              y: height * (0.16 + Math.cos(t * 0.7) * 0.08 + (py - 0.5) * 0.04),
+              r: Math.max(width, height) * 0.42,
+              c0: "rgba(150, 232, 122, 0.48)",
+              c1: "rgba(88, 206, 140, 0.18)",
+              c2: "rgba(244, 247, 241, 0)",
             },
             {
-              cx: width * (0.84 + Math.cos(t * 0.8) * 0.05),
-              cy: height * (0.28 + Math.sin(t * 0.6) * 0.07),
-              rad: Math.max(width, height) * 0.32,
-              color: "rgba(46, 168, 110, 0.14)",
-              end: "rgba(242, 245, 238, 0)",
+              x: width * (0.84 + Math.cos(t * 0.75) * 0.08 - (px - 0.5) * 0.05),
+              y: height * (0.26 + Math.sin(t * 0.85) * 0.08),
+              r: Math.max(width, height) * 0.42,
+              c0: "rgba(96, 214, 206, 0.36)",
+              c1: "rgba(130, 224, 178, 0.14)",
+              c2: "rgba(244, 247, 241, 0)",
             },
             {
-              cx: width * (0.52 + Math.sin(t * 0.55) * 0.08),
-              cy: height * (0.86 + Math.cos(t * 0.65) * 0.05),
-              rad: Math.max(width, height) * 0.36,
-              color: "rgba(182, 234, 130, 0.18)",
-              end: "rgba(242, 245, 238, 0)",
+              x: width * (0.48 + Math.sin(t * 0.55 + 1.2) * 0.14),
+              y: height * (0.84 + Math.cos(t * 0.6) * 0.07),
+              r: Math.max(width, height) * 0.46,
+              c0: "rgba(196, 242, 134, 0.34)",
+              c1: "rgba(128, 218, 160, 0.12)",
+              c2: "rgba(244, 247, 241, 0)",
             },
           ];
 
-      for (const blob of blobs) {
-        const g = ctx.createRadialGradient(
-          blob.cx,
-          blob.cy,
+      for (const orb of orbs) {
+        const grad = ctx.createRadialGradient(
+          orb.x,
+          orb.y,
           0,
-          blob.cx,
-          blob.cy,
-          blob.rad,
+          orb.x,
+          orb.y,
+          orb.r,
         );
-        g.addColorStop(0, blob.color);
-        g.addColorStop(1, blob.end);
-        ctx.fillStyle = g;
+        grad.addColorStop(0, orb.c0);
+        grad.addColorStop(0.5, orb.c1);
+        grad.addColorStop(1, orb.c2);
+        ctx.fillStyle = grad;
         ctx.fillRect(0, 0, width, height);
       }
 
-      // 2. Harmonic liquidity contour ribbons
+      // Silky floating light caustics (give moving refractions behind the navbar & cards)
       ctx.save();
-      for (let w = 0; w < 3; w++) {
+      for (let i = 0; i < 2; i++) {
         ctx.beginPath();
-        const baseY = height * (0.26 + w * 0.27);
-        const amp = 24 + w * 12;
-        for (let x = 0; x <= width; x += 28) {
+        const baseY = height * (0.12 + i * 0.48);
+        const amp = 34 + i * 18;
+        for (let x = 0; x <= width; x += 24) {
           const y =
             baseY +
-            Math.sin(x * 0.0032 + t * (1.2 + w * 0.35) + w * 1.4) * amp +
-            Math.cos(x * 0.0018 - t * 0.9) * (amp * 0.45);
+            Math.sin(x * 0.0026 + t * (1.4 + i * 0.4) + i * 2.1) * amp +
+            Math.cos(x * 0.0014 - t * 1.1) * (amp * 0.5);
           if (x === 0) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
         }
         ctx.strokeStyle = isDark
-          ? w === 1
-            ? "rgba(201, 249, 119, 0.09)"
-            : "rgba(74, 222, 128, 0.055)"
-          : w === 1
-            ? "rgba(31, 107, 53, 0.14)"
-            : "rgba(31, 107, 53, 0.08)";
-        ctx.lineWidth = w === 1 ? 1.25 : 1;
+          ? i === 0
+            ? "rgba(201, 249, 119, 0.18)"
+            : "rgba(94, 234, 212, 0.14)"
+          : i === 0
+            ? "rgba(31, 107, 53, 0.16)"
+            : "rgba(20, 148, 138, 0.14)";
+        ctx.lineWidth = 2;
         ctx.stroke();
       }
       ctx.restore();
-
-      // 3. Telemetry mesh nodes & links
-      for (const n of nodes) {
-        if (!reducedMotion) {
-          n.x += n.vx;
-          n.y += n.vy;
-          if (n.x < -20) n.x = width + 20;
-          if (n.x > width + 20) n.x = -20;
-          if (n.y < -20) n.y = height + 20;
-          if (n.y > height + 20) n.y = -20;
-        }
-      }
-
-      for (let i = 0; i < nodes.length; i++) {
-        const a = nodes[i];
-        if (!a) continue;
-        for (let j = i + 1; j < nodes.length; j++) {
-          const b = nodes[j];
-          if (!b) continue;
-          const dx = a.x - b.x;
-          const dy = a.y - b.y;
-          const distSq = dx * dx + dy * dy;
-          if (distSq < 25600) {
-            const alpha = (1 - Math.sqrt(distSq) / 160) * (isDark ? 0.12 : 0.15);
-            ctx.strokeStyle = isDark
-              ? `rgba(182, 245, 134, ${alpha.toFixed(3)})`
-              : `rgba(31, 107, 53, ${alpha.toFixed(3)})`;
-            ctx.lineWidth = 0.75;
-            ctx.beginPath();
-            ctx.moveTo(a.x, a.y);
-            ctx.lineTo(b.x, b.y);
-            ctx.stroke();
-          }
-        }
-      }
-
-      for (const n of nodes) {
-        const pdx = n.x - pointerX;
-        const pdy = n.y - pointerY;
-        const nearPointer = pdx * pdx + pdy * pdy < 32400;
-        const pulse = 0.45 + Math.sin(t * 4 + n.phase) * 0.25;
-        ctx.fillStyle = isDark
-          ? nearPointer
-            ? "rgba(201, 249, 119, 0.72)"
-            : `rgba(185, 244, 146, ${(pulse * 0.45).toFixed(3)})`
-          : nearPointer
-            ? "rgba(31, 107, 53, 0.72)"
-            : `rgba(31, 107, 53, ${(pulse * 0.35).toFixed(3)})`;
-        ctx.beginPath();
-        ctx.arc(n.x, n.y, nearPointer ? n.r * 1.45 : n.r, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // 4. Cursor ambient spotlight
-      if (pointerX > -1000 && pointerY > -1000) {
-        const sg = ctx.createRadialGradient(
-          pointerX,
-          pointerY,
-          0,
-          pointerX,
-          pointerY,
-          240,
-        );
-        sg.addColorStop(
-          0,
-          isDark ? "rgba(201, 249, 119, 0.08)" : "rgba(31, 107, 53, 0.09)",
-        );
-        sg.addColorStop(
-          1,
-          isDark ? "rgba(6, 10, 8, 0)" : "rgba(242, 245, 238, 0)",
-        );
-        ctx.fillStyle = sg;
-        ctx.fillRect(pointerX - 240, pointerY - 240, 480, 480);
-      }
 
       if (!reducedMotion && !document.hidden) {
         rafId = window.requestAnimationFrame(drawFrame);
@@ -239,8 +153,10 @@ export function LiquidityBackdrop() {
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      pointerX = e.clientX;
-      pointerY = e.clientY;
+      if (width > 0 && height > 0) {
+        tx = e.clientX / width;
+        ty = e.clientY / height;
+      }
     };
 
     const onVisibility = () => {
@@ -270,14 +186,12 @@ export function LiquidityBackdrop() {
       aria-hidden="true"
       className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
     >
-      <canvas ref={canvasRef} className="size-full opacity-95" />
-      <div className="texture-grid absolute inset-0 opacity-65" />
-      <div className="texture-noise absolute inset-0 opacity-60" />
+      <canvas ref={canvasRef} className="size-full" />
       <div
         className={
           theme === "dark"
-            ? "absolute inset-0 bg-[radial-gradient(ellipse_at_top,transparent_25%,rgba(4,7,5,0.72)_100%)]"
-            : "absolute inset-0 bg-[radial-gradient(ellipse_at_top,transparent_30%,rgba(220,230,214,0.45)_100%)]"
+            ? "absolute inset-0 bg-[radial-gradient(ellipse_at_top,transparent_25%,rgba(5,9,7,0.62)_100%)]"
+            : "absolute inset-0 bg-[radial-gradient(ellipse_at_top,transparent_30%,rgba(235,241,231,0.4)_100%)]"
         }
       />
     </div>
