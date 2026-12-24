@@ -164,12 +164,17 @@ async function ensureRelayerFunded(relayer: Keypair): Promise<void> {
   }
 }
 
+const inFlightTickets = new Set<string>();
+
 async function attemptExit(relayer: Keypair, item: StoredExit): Promise<StoredExit> {
   if (item.state !== "watching") return item;
+  if (inFlightTickets.has(item.ticketHex)) return item;
+  inFlightTickets.add(item.ticketHex);
   item.attempts += 1;
   item.updatedAt = Date.now();
   try {
     const result = await tryLand(server, relayer, item.bundle);
+    if (item.state !== "watching") return item;
     if (result.status === "landed") {
       item.state = "landed";
       item.txHash = result.txHash;
@@ -198,6 +203,8 @@ async function attemptExit(relayer: Keypair, item: StoredExit): Promise<StoredEx
   } catch (err) {
     item.lastReason =
       err instanceof Error ? err.message.split("\n")[0] : "Relayer RPC error";
+  } finally {
+    inFlightTickets.delete(item.ticketHex);
   }
   saveExits();
   return item;
