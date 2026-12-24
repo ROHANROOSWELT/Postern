@@ -26,17 +26,18 @@ export function LiquidTank({
   poolActive,
   tokenSymbol,
 }: LiquidTankProps) {
+  const hasPoolActivity = poolActive && (depositXlm > 0 || cashXlm > 0 || debtXlm > 0);
   const capacity = Math.max(1, cashXlm + debtXlm, depositXlm, floorXlm ?? 0, triggerXlm ?? 0);
   const fillPct = poolActive
     ? Math.max(0, Math.min(100, (cashXlm / capacity) * 100))
     : 0;
   const floorPct =
-    poolActive && floorXlm && floorXlm > 0
-      ? Math.max(4, Math.min(96, (floorXlm / capacity) * 100))
+    hasPoolActivity && floorXlm && floorXlm > 0
+      ? Math.max(12, Math.min(82, (floorXlm / capacity) * 100))
       : null;
   const triggerPct =
-    poolActive && triggerXlm && triggerXlm > 0
-      ? Math.max(4, Math.min(96, (triggerXlm / capacity) * 100))
+    hasPoolActivity && triggerXlm && triggerXlm > 0
+      ? Math.max(12, Math.min(82, (triggerXlm / capacity) * 100))
       : null;
 
   return (
@@ -90,7 +91,10 @@ export function LiquidTank({
         <motion.div
           className="absolute inset-x-0 bottom-0 z-10"
           initial={false}
-          animate={{ height: `${poolActive ? Math.max(fillPct, cashXlm > 0 ? 12 : 0) : 0}%` }}
+          animate={{
+            height: `${poolActive && cashXlm > 0 ? Math.max(fillPct, 12) : 0}%`,
+            opacity: poolActive && cashXlm > 0 ? 1 : 0,
+          }}
           transition={SPRING_LIQUID}
         >
           {/* Back slow wave */}
@@ -137,9 +141,13 @@ export function LiquidTank({
             initial={false}
             animate={{ bottom: `${floorPct}%` }}
             transition={SPRING_LIQUID}
-            className="pointer-events-none absolute inset-x-3 z-20 flex items-center justify-between border-t border-dashed border-primary/80 pt-1"
+            className="pointer-events-none absolute inset-x-3 z-20 h-0 border-t border-dashed border-primary/80"
           >
-            <span className="rounded-full bg-background/80 px-2 py-0.5 font-mono text-[10px] font-medium text-primary backdrop-blur-md">
+            <span
+              className={`absolute left-0 rounded-full bg-background/85 px-2 py-0.5 font-mono text-[10px] font-medium whitespace-nowrap text-primary backdrop-blur-md ${
+                floorPct >= 66 ? "top-1.5" : "bottom-1.5"
+              }`}
+            >
               Floor · {floorXlm?.toLocaleString()} {tokenSymbol}
             </span>
           </motion.div>
@@ -151,9 +159,13 @@ export function LiquidTank({
             initial={false}
             animate={{ bottom: `${triggerPct}%` }}
             transition={SPRING_LIQUID}
-            className="pointer-events-none absolute inset-x-3 z-20 flex items-center justify-end border-t border-dashed border-amber-500/80 pt-1"
+            className="pointer-events-none absolute inset-x-3 z-20 h-0 border-t border-dashed border-amber-500/80"
           >
-            <span className="rounded-full bg-background/80 px-2 py-0.5 font-mono text-[10px] font-medium text-amber-signal backdrop-blur-md">
+            <span
+              className={`absolute right-0 rounded-full bg-background/85 px-2 py-0.5 font-mono text-[10px] font-medium whitespace-nowrap text-amber-signal backdrop-blur-md ${
+                triggerPct >= 66 ? "top-1.5" : "bottom-1.5"
+              }`}
+            >
               Trigger &lt; {triggerXlm?.toLocaleString()} {tokenSymbol}
             </span>
           </motion.div>
