@@ -26,6 +26,7 @@ export function DynamicStatusPill() {
     activity,
     latestLedger,
     watching,
+    cloudRelayer,
   } = usePostern();
   const { theme } = useTheme();
 
@@ -129,7 +130,7 @@ export function DynamicStatusPill() {
                 ? busyLabel
                 : isInitialBoot
                   ? latestLedger > 0
-                    ? `Stellar Testnet live · Ledger #${latestLedger.toLocaleString()}`
+                    ? `Stellar Testnet live · Ledger #${latestLedger.toLocaleString()}${cloudRelayer ? " · Cloud Relayer Ready" : ""}`
                     : "Stellar Testnet connected"
                   : statusMessage}
             </span>

@@ -80,6 +80,8 @@ export function ConsolePage() {
     walletBorrow,
     walletRepay,
     submitExitOnChain,
+    relayExitViaCloud,
+    cloudRelayer,
     activeTicketHex,
     readyProbes,
     demoSession,
@@ -496,6 +498,14 @@ export function ConsolePage() {
                               { label: "Pinned Wasm", value: onChainPool.wasmHashHex },
                             ]
                           : []),
+                        ...(cloudRelayer
+                          ? [
+                              {
+                                label: "Cloud Relayer (Azure)",
+                                value: cloudRelayer.relayerPublicKey,
+                              },
+                            ]
+                          : []),
                       ].map((item) =>
                         item.value ? (
                           <div
@@ -866,15 +876,15 @@ export function ConsolePage() {
                         </div>
                       ) : null}
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         {isWalletMode &&
                         row.state === "open" &&
-                        wallet?.isTestnet ? (
+                        cloudRelayer ? (
                           <Button
                             size="xs"
                             disabled={busy}
                             onClick={() =>
-                              void submitExitOnChain(row.bundle.terms.ticketHex)
+                              void relayExitViaCloud(row.bundle.terms.ticketHex)
                             }
                             className="rounded-full px-3 text-xs"
                           >
@@ -884,6 +894,28 @@ export function ConsolePage() {
                               <Send data-icon="inline-start" />
                             )}
                             {activeTicketHex === row.bundle.terms.ticketHex
+                              ? "Relaying…"
+                              : "Relay (Agent)"}
+                          </Button>
+                        ) : null}
+                        {isWalletMode &&
+                        row.state === "open" &&
+                        wallet?.isTestnet ? (
+                          <Button
+                            variant={cloudRelayer ? "outline" : "default"}
+                            size="xs"
+                            disabled={busy}
+                            onClick={() =>
+                              void submitExitOnChain(row.bundle.terms.ticketHex)
+                            }
+                            className="rounded-full px-3 text-xs"
+                          >
+                            {activeTicketHex === row.bundle.terms.ticketHex && !cloudRelayer ? (
+                              <Loader2 data-icon="inline-start" className="animate-spin" />
+                            ) : (
+                              <Send data-icon="inline-start" />
+                            )}
+                            {activeTicketHex === row.bundle.terms.ticketHex && !cloudRelayer
                               ? "Checking…"
                               : "Land"}
                           </Button>

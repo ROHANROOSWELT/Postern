@@ -15,6 +15,7 @@
     "demo": "tsx src/cli/demo.ts",
     "verify": "tsx src/cli/verify.ts",
     "watch": "tsx src/cli/watch.ts",
+    "relayer": "tsx src/server/relayer-server.ts",
     "fixture": "tsx src/cli/fixture.ts",
     "blend:smoke": "tsx src/cli/blend-smoke.ts"
   },

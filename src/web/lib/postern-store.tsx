@@ -38,6 +38,13 @@ import {
   submitExitWithFreighter,
   type ConnectedWallet,
 } from "@/lib/wallet";
+import {
+  fetchCloudExitStatus,
+  fetchRelayerHealth,
+  registerExitWithCloudRelayer,
+  triggerCloudRelayerLand,
+  type CloudRelayerHealth,
+} from "@/lib/relayer-client";
 
 export const STROOPS = 10_000_000n;
 export const XLM_TOKEN_ID =
@@ -239,6 +246,8 @@ interface PosternContextValue {
   walletBorrow: (amountStr: string) => Promise<void>;
   walletRepay: (amountStr?: string) => Promise<void>;
   submitExitOnChain: (ticketHex: string) => Promise<void>;
+  relayExitViaCloud: (ticketHex: string) => Promise<void>;
+  cloudRelayer: CloudRelayerHealth | null;
   activeTicketHex: string | null;
   readyProbes: Record<string, PreflightProbe>;
 
@@ -297,6 +306,7 @@ export function PosternProvider({ children }: { children: ReactNode }) {
   const [onChainPool, setOnChainPool] = useState<OnChainPool | null>(null);
   const [readyProbes, setReadyProbes] = useState<Record<string, PreflightProbe>>({});
   const [activeTicketHex, setActiveTicketHex] = useState<string | null>(null);
+  const [cloudRelayer, setCloudRelayer] = useState<CloudRelayerHealth | null>(null);
 
   // Disposable Demo state (only when wallet === null)
   const [demoSession, setDemoSession] = useState<DemoSession | undefined>(undefined);
@@ -340,6 +350,8 @@ export function PosternProvider({ children }: { children: ReactNode }) {
   walletRef.current = wallet;
   const onChainPoolRef = useRef(onChainPool);
   onChainPoolRef.current = onChainPool;
+  const cloudRelayerRef = useRef(cloudRelayer);
+  cloudRelayerRef.current = cloudRelayer;
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
   const lastLedgerRef = useRef(0);
@@ -568,6 +580,24 @@ export function PosternProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void refreshWalletStatus();
   }, [refreshWalletStatus]);
+
+  // Silently probe optional Cloud Relayer (Azure backend via Vercel HTTPS proxy, or local npm run relayer)
+  useEffect(() => {
+    let active = true;
+    const probe = async () => {
+      const health = await fetchRelayerHealth();
+      if (active) {
+        setCloudRelayer(health);
+        cloudRelayerRef.current = health;
+      }
+    };
+    void probe();
+    const timer = window.setInterval(() => void probe(), 30_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
 
   const connectWallet = useCallback(async () => {
     setWalletConnecting(true);
@@ -960,6 +990,77 @@ export function PosternProvider({ children }: { children: ReactNode }) {
     [fetchOnChainPoolState, latestLedger, persistRows, pushActivity, runAction, server, setStatus],
   );
 
+  const relayExitViaCloud = useCallback(
+    async (ticketHex: string) => {
+      if (!cloudRelayerRef.current) return;
+      setActiveTicketHex(ticketHex);
+      try {
+        await runAction("Requesting Cloud Relayer to submit exit…", async () => {
+          const targetRow = rowsRef.current.find(
+            (r) => r.bundle.terms.ticketHex === ticketHex,
+          );
+          if (!targetRow) return;
+          const res = await triggerCloudRelayerLand(targetRow.bundle);
+          if (res.state === "landed" && res.txHash) {
+            persistRows(
+              rowsRef.current.map((r) =>
+                r.bundle.terms.ticketHex === ticketHex
+                  ? { ...r, state: "landed" as const, hash: res.txHash ?? undefined }
+                  : r,
+              ),
+            );
+            const gainBig = res.gain ? BigInt(res.gain) : 0n;
+            setStatus(
+              `Cloud Relayer landed your exit on ledger #${res.ledger ?? ""}! +${formatXlm(gainBig)} sent directly to your wallet.`,
+            );
+            pushActivity(
+              "success",
+              `Relayed on-chain by Cloud Agent · +${formatXlm(gainBig)}`,
+              `Fee paid by ${shortAddress(res.relayerPublicKey)}`,
+              res.txHash,
+            );
+            if (onChainPoolRef.current && walletRef.current) {
+              await fetchOnChainPoolState(
+                onChainPoolRef.current.contractId,
+                walletRef.current.address,
+              );
+            }
+          } else if (
+            res.state === "cancelled" ||
+            res.state === "expired" ||
+            res.state === "used" ||
+            res.state === "refused"
+          ) {
+            persistRows(
+              rowsRef.current.map((r) =>
+                r.bundle.terms.ticketHex === ticketHex
+                  ? { ...r, state: res.state as ExitState }
+                  : r,
+              ),
+            );
+            setStatus(friendlyPreflightReason(res.lastReason ?? res.state), true);
+          } else {
+            const friendly = friendlyPreflightReason(
+              res.lastReason ?? "Waiting for pool liquidity to meet your floor.",
+            );
+            setReadyProbes((prev) => ({
+              ...prev,
+              [ticketHex]: {
+                ready: false,
+                reason: friendly,
+                checkedLedger: latestLedger,
+              },
+            }));
+            setStatus(`Cloud Relayer holding (0 gas spent): ${friendly}`, true);
+          }
+        });
+      } finally {
+        setActiveTicketHex(null);
+      }
+    },
+    [fetchOnChainPoolState, latestLedger, persistRows, pushActivity, runAction, setStatus],
+  );
+
   // Disposable Demo Mode helpers (strictly disabled once wallet is connected)
   const refreshDemoPool = useCallback(
     async (current: DemoSession) => {
@@ -1165,6 +1266,46 @@ export function PosternProvider({ children }: { children: ReactNode }) {
               { bundle, amount: amount.toString(), state: "open", createdAt: Date.now() },
               ...rowsRef.current,
             ]);
+
+            // Auto-arm on the 24/7 Cloud Relayer when online & Watch is enabled
+            if (cloudRelayerRef.current && autoSubmitRef.current) {
+              try {
+                const relayed = await registerExitWithCloudRelayer(bundle);
+                if (relayed?.state === "landed" && relayed.txHash) {
+                  persistRows(
+                    rowsRef.current.map((r) =>
+                      r.bundle.terms.ticketHex === bundle.terms.ticketHex
+                        ? { ...r, state: "landed" as const, hash: relayed.txHash ?? undefined }
+                        : r,
+                    ),
+                  );
+                  const gainBig = relayed.gain ? BigInt(relayed.gain) : amount;
+                  setStatus(
+                    `Cloud Relayer landed your exit immediately! +${formatXlm(gainBig)} ${livePool.tokenSymbol} settled to your wallet.`,
+                  );
+                  pushActivity(
+                    "success",
+                    `Landed by Cloud Relayer · +${formatXlm(gainBig)} ${livePool.tokenSymbol}`,
+                    `Fee paid by ${shortAddress(relayed.relayerPublicKey)}`,
+                    relayed.txHash,
+                  );
+                  await fetchOnChainPoolState(livePool.contractId, signerAddr);
+                  return;
+                }
+                setStatus(
+                  "Exit signed with Freighter & armed on 24/7 Cloud Relayer! It will land automatically once pool cash returns.",
+                );
+                pushActivity(
+                  "success",
+                  `Signed & armed on Cloud Relayer · ${formatXlm(amount)} ${livePool.tokenSymbol}`,
+                  `Relayer ${shortAddress(cloudRelayerRef.current.relayerPublicKey)} watching every ledger`,
+                );
+                return;
+              } catch {
+                // Fall back seamlessly to local watcher if cloud relayer call fails
+              }
+            }
+
             setStatus(
               "Exit signed with Freighter! Watcher is probing on-chain preflight; submit on-chain when ready or relay via CLI.",
             );
@@ -1319,8 +1460,43 @@ export function PosternProvider({ children }: { children: ReactNode }) {
           lastLedgerRef.current = ledger;
 
           const nextProbes: Record<string, PreflightProbe> = {};
+          let changed = false;
+          const updatedRows = [...rowsRef.current];
+
           for (const row of openExits) {
             if (row.bundle.posternId !== posternId) continue;
+
+            // Sync with Cloud Relayer first if online (may have already landed autonomously!)
+            if (cloudRelayerRef.current) {
+              const cloud = await fetchCloudExitStatus(row.bundle.terms.ticketHex);
+              if (cloud && cloud.state !== "watching") {
+                const idx = updatedRows.findIndex(
+                  (r) => r.bundle.terms.ticketHex === row.bundle.terms.ticketHex,
+                );
+                if (idx >= 0 && updatedRows[idx]) {
+                  updatedRows[idx] = {
+                    ...updatedRows[idx],
+                    state: cloud.state as ExitState,
+                    hash: cloud.txHash ?? updatedRows[idx].hash,
+                  };
+                  changed = true;
+                  if (cloud.state === "landed" && cloud.txHash) {
+                    const gainBig = cloud.gain ? BigInt(cloud.gain) : BigInt(row.amount);
+                    setStatus(
+                      `Cloud Relayer landed your exit on ledger #${cloud.ledger ?? ledger}! +${formatXlm(gainBig)} settled to your wallet.`,
+                    );
+                    pushActivity(
+                      "success",
+                      `Auto-landed by Cloud Relayer · +${formatXlm(gainBig)}`,
+                      `Fee paid by ${shortAddress(cloud.relayerPublicKey)}`,
+                      cloud.txHash,
+                    );
+                  }
+                }
+                continue;
+              }
+            }
+
             const prep = await prepareExitTransaction(
               server,
               activeWallet.address,
@@ -1337,6 +1513,9 @@ export function PosternProvider({ children }: { children: ReactNode }) {
                   ),
               checkedLedger: ledger,
             };
+          }
+          if (changed) {
+            persistRows(updatedRows);
           }
           setReadyProbes(nextProbes);
           if (onChainPoolRef.current) {
@@ -1442,6 +1621,8 @@ export function PosternProvider({ children }: { children: ReactNode }) {
       walletBorrow,
       walletRepay,
       submitExitOnChain,
+      relayExitViaCloud,
+      cloudRelayer,
       activeTicketHex,
       readyProbes,
       demoSession,
@@ -1494,6 +1675,8 @@ export function PosternProvider({ children }: { children: ReactNode }) {
       walletBorrow,
       walletRepay,
       submitExitOnChain,
+      relayExitViaCloud,
+      cloudRelayer,
       activeTicketHex,
       readyProbes,
       demoSession,
