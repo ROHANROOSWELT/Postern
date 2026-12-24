@@ -1,0 +1,135 @@
+# `@postern/sdk`
+
+TypeScript / JavaScript SDK for **Postern** — immutable, adminless, pre-signed lending exits on **Stellar Soroban (Protocol 30)**.
+
+Sign a withdrawal **once** offline with a hard on-chain payout floor (`minGain`), optional Early-mode pool cash trigger (`cashBelow`), and CAP-85 pinned target Wasm hash. Any unrelated fee payer or hosted relayer can land it when your conditions are met—funds always settle directly to the lender's Stellar account.
+
+- **Live Testnet Web App:** https://postern-phi.vercel.app
+- **Live Testnet Contract:** `CBXSEN44U6VC7UXJWK46WWQQ7B5Z6DNUGS4AEGBDSYFK5H3MT5LWETQH`
+- **Public Cloud Relayer:** `https://postern-phi.vercel.app/api/relayer`
+- **GitHub Repository:** https://github.com/ROHANROOSWELT/Postern
+
+---
+
+## Install
+
+Install directly from GitHub Releases (no registry login required):
+
+```bash
+npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.0/postern-sdk-0.1.0.tgz @stellar/stellar-sdk
+```
+
+> **Peer dependency:** `@stellar/stellar-sdk` (`>=14.0.0`). Works in Node.js `>=20` and modern browsers (including Freighter / SEP-43 wallet signing callbacks).
+
+---
+
+## Quick Start (High-Level `PosternClient`)
+
+```ts
+import { Address, Keypair, nativeToScVal } from "@stellar/stellar-sdk";
+import { PosternClient, randomBytes32Hex } from "@postern/sdk";
+
+const client = new PosternClient(); // Defaults to Stellar Testnet + live Postern contract + Cloud Relayer
+const lender = Keypair.fromSecret(process.env.LENDER_SECRET!); // Or pass a Freighter SigningCallback!
+
+const poolId = "CAILPKDMECSGORBLI6NGWCP4G36POB32DFZOQ4UMTZOYAY43P4PJMTWT";
+const tokenId = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"; // Testnet XLM SAC
+
+// 1. Resolve the pool's exact executable Wasm hash (CAP-85 safe) and current ledger
+const [{ wasmHashHex: code }, ledger] = await Promise.all([
+  client.resolveTargetWasmHash(poolId),
+  client.getLatestLedger(),
+]);
+
+// 2. Build & sign a pre-signed exit 100% offline (zero custody)
+const built = client.buildExit({
+  signer: lender.publicKey(),
+  target: poolId,
+  func: "withdraw",
+  args: [
+    Address.fromString(lender.publicKey()).toScVal(),
+    nativeToScVal(100_0000000n, { type: "i128" }), // 100 XLM
+  ],
+  terms: {
+    token: tokenId,
+    minGain: 99_0000000n, // Hard on-chain floor: revert if < 99 XLM received
+    cashBelow: null,      // Wait mode (set e.g. 120_0000000n for Early-exit bank-run mode)
+    code,
+    validUntil: ledger + 720,
+    ticket: randomBytes32Hex(),
+  },
+});
+
+const bundle = await client.signExit(built, lender);
+
+// 3. Verify signature & terms 100% offline
+const check = client.inspectBundleOffline(bundle);
+if (!check.valid) throw new Error(check.errors.join("; "));
+
+// 4a. Hand off to the hosted Postern Cloud Relayer (unrelated fee payer)
+const relayed = await client.submitToRelayer(bundle);
+console.log("Relayer status:", relayed.state, relayed.txHash);
+
+// 4b. OR land directly on-chain from any unrelated fee payer keypair
+// const result = await client.tryLand(feePayerKeypair, bundle);
+```
+
+---
+
+## Protocol Adapters (`@postern/sdk/adapters`)
+
+Pre-built offline authorization tree builders for unmodified Stellar DeFi protocols:
+
+- **Blend V2 (`buildBlendExit`, `BlendRequestType`, `BLEND_V2_TESTNET_POOL_ID`):**
+  ```ts
+  import { buildBlendExit, BlendRequestType, BLEND_V2_TESTNET_POOL_ID, TESTNET_NATIVE_XLM_SAC_ID } from "@postern/sdk/adapters";
+
+  const built = buildBlendExit({
+    posternId: client.posternId,
+    poolId: BLEND_V2_TESTNET_POOL_ID,
+    signer: lender.publicKey(),
+    asset: TESTNET_NATIVE_XLM_SAC_ID,
+    amount: 500_0000000n,
+    minGain: 495_0000000n,
+    requestType: BlendRequestType.WithdrawCollateral,
+    code: blendWasmHash,
+    validUntil: ledger + 720,
+    ticket: randomBytes32Hex(),
+  });
+  ```
+- **SEP-56 Tokenized Vaults (`buildSep56WithdrawExit`, `buildSep56RedeemExit`):** works out of the box with OpenZeppelin Stellar SEP-56 vaults and DeFindex-style vaults.
+
+---
+
+## Autonomous Ledger Watcher (`@postern/sdk/watcher`)
+
+Run your own self-hosted ledger-close watcher with safe retries, Early-mode cash prechecks, and failure caps:
+
+```ts
+import { PosternLedgerWatcher } from "@postern/sdk/watcher";
+
+const watcher = new PosternLedgerWatcher({
+  server: client.server,
+  feePayer,
+  onEvent: (ev) => console.log(`[ledger ${ev.ledger}] ${ev.status}: ${ev.message}`),
+});
+
+watcher.addBundle(bundle);
+await watcher.start();
+```
+
+---
+
+## Subpath Exports
+
+| Entrypoint | Exports |
+| :--- | :--- |
+| `@postern/sdk` | `PosternClient`, `PosternRelayerClient`, `buildExit`, `signExit`, `tryLand`, `cancelExit`, `inspectBundleOffline`, `resolveTargetWasmHash`, adapters, watcher, constants |
+| `@postern/sdk/adapters` | Blend V2, OpenZeppelin SEP-56, and Fixture offline exit builders |
+| `@postern/sdk/watcher` | `PosternLedgerWatcher` ledger-close polling engine |
+
+---
+
+## License
+
+MIT

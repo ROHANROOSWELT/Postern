@@ -1,0 +1,303 @@
+import { Keypair, Networks, rpc } from "@stellar/stellar-sdk";
+import {
+  buildExit,
+  cancelExit,
+  inspectBundleOffline,
+  isTicketCancelled,
+  isTicketUsed,
+  signExit,
+  tryLand,
+} from "./postern.js";
+import {
+  DEFAULT_TESTNET_RPC,
+  createTestnetServer,
+  resolveTargetWasmHash,
+  type WaitTxResult,
+} from "./rpc.js";
+import type {
+  BuildExitInput,
+  BuiltExit,
+  BundleInspection,
+  ExitSigner,
+  SignExitOptions,
+  SignedExitBundle,
+  TryLandOptions,
+  TryLandResult,
+} from "./types.js";
+
+/** Live immutable, adminless Postern contract deployed on Stellar Testnet. */
+export const POSTERN_TESTNET_CONTRACT_ID =
+  "CBXSEN44U6VC7UXJWK46WWQQ7B5Z6DNUGS4AEGBDSYFK5H3MT5LWETQH";
+
+/** Verified Wasm hash of the immutable Postern contract on Stellar Testnet. */
+export const POSTERN_TESTNET_WASM_HASH =
+  "bafe36ffccf61e5f4c2227916231125f757b0f79eb22fbdf0dc49bd1d87300f6";
+
+/** Public Postern Testnet Cloud Relayer endpoint (Vercel HTTPS proxy -> Azure relayer). */
+export const POSTERN_CLOUD_RELAYER_URL =
+  "https://postern-phi.vercel.app/api/relayer";
+
+export interface RelayerHealthResponse {
+  ok: true;
+  service: string;
+  network: "testnet";
+  relayerPublicKey: string;
+  latestLedger: number;
+  watchedCount: number;
+  landedCount: number;
+  totalTracked?: number;
+  uptimeSeconds: number;
+}
+
+export interface RelayedExitRecord {
+  ticketHex: string;
+  state: "watching" | "landed" | "cancelled" | "expired" | "used" | "refused";
+  txHash: string | null;
+  ledger: number | null;
+  gain: string | null;
+  lastReason: string | null;
+  attempts: number;
+  updatedAt: number;
+  relayerPublicKey: string;
+}
+
+export interface RelayerClientOptions {
+  baseUrl?: string;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+}
+
+/**
+ * Lightweight HTTP client for submitting signed Postern exits to a hosted or self-hosted
+ * Postern Relayer (unrelated fee payer + ledger-close watcher).
+ */
+export class PosternRelayerClient {
+  public readonly baseUrl: string;
+  private readonly fetchImpl: typeof fetch;
+  private readonly timeoutMs: number;
+
+  constructor(options: RelayerClientOptions | string = {}) {
+    const resolved = typeof options === "string" ? { baseUrl: options } : options;
+    this.baseUrl = (resolved.baseUrl ?? POSTERN_CLOUD_RELAYER_URL).replace(/\/+$/u, "");
+    this.fetchImpl = resolved.fetchImpl ?? globalThis.fetch.bind(globalThis);
+    this.timeoutMs = resolved.timeoutMs ?? 25_000;
+  }
+
+  async health(): Promise<RelayerHealthResponse> {
+    const res = await this.fetchImpl(`${this.baseUrl}/health`, {
+      signal: AbortSignal.timeout(Math.min(this.timeoutMs, 10_000)),
+    });
+    const data = (await res.json()) as Partial<RelayerHealthResponse> & { error?: string };
+    if (!res.ok || !data.ok || typeof data.relayerPublicKey !== "string") {
+      throw new Error(data.error ?? `Relayer health check failed (HTTP ${res.status})`);
+    }
+    return data as RelayerHealthResponse;
+  }
+
+  async submitExit(bundle: SignedExitBundle): Promise<RelayedExitRecord> {
+    const res = await this.fetchImpl(`${this.baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ bundle }),
+      signal: AbortSignal.timeout(this.timeoutMs),
+    });
+    const data = (await res.json()) as {
+      ok?: boolean;
+      exit?: RelayedExitRecord;
+      error?: string;
+    };
+    if (!res.ok || !data.ok || !data.exit) {
+      throw new Error(data.error ?? `Relayer rejected exit (HTTP ${res.status})`);
+    }
+    return data.exit;
+  }
+
+  async getExitStatus(ticketHex: string): Promise<RelayedExitRecord | null> {
+    const res = await this.fetchImpl(`${this.baseUrl}/api/exits/${ticketHex}`, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(Math.min(this.timeoutMs, 10_000)),
+    });
+    if (res.status === 404) return null;
+    const data = (await res.json()) as {
+      ok?: boolean;
+      exit?: RelayedExitRecord;
+      error?: string;
+    };
+    if (!res.ok || !data.ok || !data.exit) {
+      throw new Error(data.error ?? `Relayer status lookup failed (HTTP ${res.status})`);
+    }
+    return data.exit;
+  }
+
+  async triggerLand(bundle: SignedExitBundle): Promise<RelayedExitRecord> {
+    const res = await this.fetchImpl(
+      `${this.baseUrl}/api/exits/${bundle.terms.ticketHex}/land`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ bundle }),
+        signal: AbortSignal.timeout(this.timeoutMs),
+      },
+    );
+    const data = (await res.json()) as {
+      ok?: boolean;
+      exit?: RelayedExitRecord;
+      error?: string;
+    };
+    if (!res.ok || !data.ok || !data.exit) {
+      throw new Error(data.error ?? `Relayer land attempt failed (HTTP ${res.status})`);
+    }
+    return data.exit;
+  }
+}
+
+export interface PosternClientOptions {
+  /** Soroban RPC URL (defaults to public Stellar Testnet RPC). */
+  rpcUrl?: string;
+  /** Optional pre-constructed `@stellar/stellar-sdk` `rpc.Server`. */
+  server?: rpc.Server;
+  /** Postern contract address (defaults to immutable Testnet deployment). */
+  posternId?: string;
+  /** Stellar network passphrase (defaults to `Networks.TESTNET`). */
+  networkPassphrase?: string;
+  /** Optional hosted or self-hosted Postern Relayer base URL. */
+  relayerUrl?: string;
+  /** Optional custom `fetch` implementation for relayer requests. */
+  fetchImpl?: typeof fetch;
+}
+
+/**
+ * High-level, ergonomic Postern SDK client for Stellar Soroban wallets,
+ * lending dashboards, curators, and bots.
+ */
+export class PosternClient {
+  public readonly server: rpc.Server;
+  public readonly posternId: string;
+  public readonly networkPassphrase: string;
+  public readonly relayer: PosternRelayerClient;
+
+  constructor(options: PosternClientOptions = {}) {
+    this.server = options.server ?? createTestnetServer(options.rpcUrl ?? DEFAULT_TESTNET_RPC);
+    this.posternId = options.posternId ?? POSTERN_TESTNET_CONTRACT_ID;
+    this.networkPassphrase = options.networkPassphrase ?? Networks.TESTNET;
+    this.relayer = new PosternRelayerClient({
+      baseUrl: options.relayerUrl ?? POSTERN_CLOUD_RELAYER_URL,
+      fetchImpl: options.fetchImpl,
+    });
+  }
+
+  async getLatestLedger(): Promise<number> {
+    return (await this.server.getLatestLedger()).sequence;
+  }
+
+  /**
+   * Resolves a target contract's executable Wasm hash on-chain (including CAP-85 ExternalRef beacons).
+   */
+  async resolveTargetWasmHash(
+    targetContractId: string,
+  ): ReturnType<typeof resolveTargetWasmHash> {
+    return resolveTargetWasmHash(this.server, targetContractId);
+  }
+
+  /**
+   * Builds a deterministic `postern.exit(...)` authorization tree 100% offline.
+   */
+  buildExit(input: Omit<BuildExitInput, "posternId"> & { posternId?: string }): BuiltExit {
+    return buildExit({
+      ...input,
+      posternId: input.posternId ?? this.posternId,
+    });
+  }
+
+  /**
+   * Signs a built exit into a portable, secret-free `SignedExitBundle`
+   * using either a Stellar `Keypair` or a browser wallet `SigningCallback` (e.g. Freighter).
+   */
+  async signExit(
+    built: BuiltExit,
+    signer: ExitSigner,
+    options: SignExitOptions = {},
+  ): Promise<SignedExitBundle> {
+    return signExit(built, signer, {
+      networkPassphrase: this.networkPassphrase,
+      ...options,
+    });
+  }
+
+  /**
+   * Verifies a `SignedExitBundle`'s structure, ExitTerms binding, and Ed25519 Soroban auth signature offline.
+   */
+  inspectBundleOffline(bundle: SignedExitBundle): BundleInspection {
+    return inspectBundleOffline(bundle);
+  }
+
+  /**
+   * Attempts to land a pre-signed exit on-chain directly using any unrelated `feePayer` keypair.
+   */
+  async tryLand(
+    feePayer: Keypair,
+    bundle: SignedExitBundle,
+    options: TryLandOptions = {},
+  ): Promise<TryLandResult> {
+    return tryLand(this.server, feePayer, bundle, options);
+  }
+
+  /**
+   * Durably cancels a ticket on-chain (persisted at max TTL) so the signed exit can never land.
+   */
+  async cancelExit(signer: Keypair, ticketHex: string): Promise<WaitTxResult> {
+    return cancelExit(
+      this.server,
+      signer,
+      this.posternId,
+      ticketHex,
+      this.networkPassphrase,
+    );
+  }
+
+  async isTicketCancelled(
+    signer: string,
+    ticketHex: string,
+    sourcePublicKey = signer,
+  ): Promise<boolean> {
+    return isTicketCancelled(
+      this.server,
+      this.posternId,
+      signer,
+      ticketHex,
+      sourcePublicKey,
+      this.networkPassphrase,
+    );
+  }
+
+  async isTicketUsed(
+    signer: string,
+    ticketHex: string,
+    sourcePublicKey = signer,
+  ): Promise<boolean> {
+    return isTicketUsed(
+      this.server,
+      this.posternId,
+      signer,
+      ticketHex,
+      sourcePublicKey,
+      this.networkPassphrase,
+    );
+  }
+
+  async relayerHealth(): Promise<RelayerHealthResponse> {
+    return this.relayer.health();
+  }
+
+  async submitToRelayer(bundle: SignedExitBundle): Promise<RelayedExitRecord> {
+    return this.relayer.submitExit(bundle);
+  }
+
+  async getRelayedExitStatus(ticketHex: string): Promise<RelayedExitRecord | null> {
+    return this.relayer.getExitStatus(ticketHex);
+  }
+
+  async triggerRelayerLand(bundle: SignedExitBundle): Promise<RelayedExitRecord> {
+    return this.relayer.triggerLand(bundle);
+  }
+}

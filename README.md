@@ -7,18 +7,23 @@
 *Sign a lending exit **once** with a minimum payout floor, optional cash trigger, and pinned target Wasm hash.*
 *Any unrelated fee payer can land it when the pool meets your terms — funds go **directly** to your Stellar account.*
 
+[![Live App](https://img.shields.io/badge/Live_App-postern--phi.vercel.app-A3E635?style=for-the-badge&logo=vercel&logoColor=black)](https://postern-phi.vercel.app)
+[![SDK Release](https://img.shields.io/badge/%40postern%2Fsdk-v0.1.0-3B82F6?style=for-the-badge&logo=typescript&logoColor=white)](https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.0)
 [![Stellar Protocol](https://img.shields.io/badge/Stellar_Protocol-30-7D00FF?style=for-the-badge&logo=stellar&logoColor=white)](https://stellar.org)
 [![Soroban SDK](https://img.shields.io/badge/Soroban_SDK-30.1.0-000000?style=for-the-badge&logo=rust&logoColor=white)](https://developers.stellar.org)
-[![Live Testnet Txs](https://img.shields.io/badge/Live_Testnet_Txs-49_Verified-0EA5E9?style=for-the-badge)](#-verified-public-stellar-testnet-proofs)
+[![Live Testnet Txs](https://img.shields.io/badge/Live_Testnet_Txs-50_Verified-0EA5E9?style=for-the-badge)](#-verified-public-stellar-testnet-proofs)
 [![Security Model](https://img.shields.io/badge/Custody_%26_Admin-Zero-10B981?style=for-the-badge)](#security-model--invariants)
-[![Tests](https://img.shields.io/badge/Tests-12_Rust_%2B_10_TS_Passing-22C55E?style=for-the-badge)](#quick-start--all-commands)
+[![Tests](https://img.shields.io/badge/Tests-12_Rust_%2B_11_TS_Passing-22C55E?style=for-the-badge)](#quick-start--all-commands)
 [![Offline Verify](https://img.shields.io/badge/XDR_Proofs-Offline_Verifiable-F59E0B?style=for-the-badge)](#90-second-judge-verification)
+
+**[🚀 Launch Live Web App (Stellar Testnet)](https://postern-phi.vercel.app)** •
+**[📦 Download `@postern/sdk` v0.1.0](https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.0)**
 
 [Why Postern](#-why-lenders-use-postern) •
 [What Makes It Unique](#-what-makes-postern-uniquely-possible-on-stellar-soroban) •
 [How It Works](#-how-postern-works) •
-[49 Live Testnet Proofs](#-verified-public-stellar-testnet-proofs) •
-[Ecosystem](#-how-the-stellar-ecosystem-can-use-postern) •
+[Live Testnet Proofs](#-verified-public-stellar-testnet-proofs) •
+[SDK & Ecosystem](#-how-the-stellar-ecosystem-can-use-postern) •
 [Quick Start](#-quick-start--all-commands) •
 [Honest Scope](#-honest-scope-counterevidence--roadmap)
 
@@ -265,28 +270,38 @@ Postern is designed as a **zero-permission, composable Soroban primitive**—no 
 | **Stellar Wallets** *(e.g. Varial / SEP-43)* | Let users sign detached `SorobanAuthorizationEntry` exits via `signAuthEntry` with clear floor & expiry display | Pass `signAuthEntry` callback directly into `signExit(built, signingCallback)` |
 | **Vault Curators & Aggregators** *(e.g. DeFindex / SEP-56)* | Add fail-closed payout floors and CAP-85 code-hash guardrails to automated strategy unwinds | Use `buildBlendExit`, `buildSep56WithdrawExit`, or `buildSep56RedeemExit` with `PosternLedgerWatcher` |
 
-### 10-Line TypeScript SDK Integration (Blend V2 Offline Pre-Sign → Any Relayer Lands)
+### Standalone TypeScript SDK (`@postern/sdk`) — Install from GitHub Releases
+
+Install the packaged ESM + TypeScript SDK directly from **[GitHub Releases (`v0.1.0`)](https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.0)** (full `.d.ts` types, Blend V2 & SEP-56 adapters, `PosternLedgerWatcher`, and `PosternRelayerClient` included — see [packages/sdk/README.md](packages/sdk/README.md)):
+
+```sh
+npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.0/postern-sdk-0.1.0.tgz @stellar/stellar-sdk
+```
 
 ```ts
+import { PosternClient, randomBytes32Hex } from "@postern/sdk";
 import {
   BLEND_V2_TESTNET_POOL_ID, TESTNET_NATIVE_XLM_SAC_ID,
-  buildBlendExit, createTestnetServer, randomBytes32Hex,
-  resolveTargetWasmHash, signExit, tryLand,
-} from "./src/index.js";
+  buildBlendExit,
+} from "@postern/sdk/adapters";
 
-const server = createTestnetServer();
-const { wasmHashHex } = await resolveTargetWasmHash(server, BLEND_V2_TESTNET_POOL_ID);
+const client = new PosternClient(); // Defaults to Stellar Testnet + live Postern contract + Cloud Relayer
+const [{ wasmHashHex }, latestLedger] = await Promise.all([
+  client.resolveTargetWasmHash(BLEND_V2_TESTNET_POOL_ID),
+  client.getLatestLedger(),
+]);
 
-// 1. Lender builds & signs 100% OFFLINE (works even when pool is empty or untriggered!)
+// 1. Lender builds & signs 100% OFFLINE (works with Keypair or Freighter SigningCallback)
 const built = buildBlendExit({
-  posternId, signer: lender.publicKey(), asset: TESTNET_NATIVE_XLM_SAC_ID,
+  posternId: client.posternId, signer: lender.publicKey(), asset: TESTNET_NATIVE_XLM_SAC_ID,
   amount: 40_000_000n, minGain: 40_000_000n, cashBelow: null, // set cashBelow for Early mode
   code: wasmHashHex, validUntil: latestLedger + 500, ticket: randomBytes32Hex(),
 });
-const bundle = await signExit(built, lender); // Portable JSON — ZERO secrets
+const bundle = await client.signExit(built, lender); // Portable JSON — ZERO secrets
 
-// 2. ANY unrelated Stellar account can watch and land the byte-identical authorization
-const result = await tryLand(server, unrelatedFeePayer, bundle);
+// 2. Submit to the hosted Cloud Relayer OR land directly from any unrelated fee payer
+const relayed = await client.submitToRelayer(bundle);
+// Or self-hosted: const result = await client.tryLand(unrelatedFeePayer, bundle);
 ```
 
 ---
@@ -310,7 +325,9 @@ npm run demo
 ```
 Automatically builds any missing Wasm artifacts (requires Stellar CLI 30.1.0+ on `PATH`), funds 5 disposable Testnet accounts via Friendbot, deploys fresh contracts, executes every validation live on public Stellar Testnet, and refreshes `evidence/`.
 
-### Option C — Interactive Multipage Web App (Freighter Wallet + Offline Verifier)
+### Option C — Live Cloud Web App or Local Interactive Dashboard
+- **Live Cloud Deployment (Vercel + Azure Testnet Relayer):** **[https://postern-phi.vercel.app](https://postern-phi.vercel.app)** *(zero setup — connect Freighter on Testnet or try the 1-click sandbox immediately; signed exits can be landed autonomously by the live Azure unrelated relayer `GCENJU…U5MC`)*.
+- **Run Locally (100% standalone, zero cloud dependency):**
 ```sh
 npm run dev:web
 ```
@@ -335,7 +352,9 @@ npm run dev:web
 | `npm run watch -- <bundle.json> [--once]` | Run the ledger-close watcher with safe retry, Early-mode cash precheck, and failure cap. |
 | `npm run build:contracts` | Build spec-shaken optimized Soroban Wasm binaries (`stellar contract build`). |
 | `npm run test:contracts` | Run all **12 Rust contract unit tests** (CAP-85, durable cancel, floor rollback, replay, early mode). |
-| `npm run build:ts && npm run test:ts` | Strict TypeScript typecheck + **10 offline Vitest SDK/adapter/watcher tests**. |
+| `npm run build:ts && npm run test:ts` | Strict TypeScript typecheck + **11 offline Vitest SDK/adapter/watcher tests**. |
+| `npm run build:sdk && npm run pack:sdk` | Compile standalone `@postern/sdk` (`dist-sdk/`) and pack `.tgz` / `.zip` + `SHA256SUMS.txt` release artifacts. |
+| `npm run relayer` | Start the lightweight self-hosted Testnet unrelated relayer & ledger-close HTTP backend. |
 | `npm run fixture -- <deploy\|redeploy\|ttl\|status>` | Manage Testnet fixture deployments and extend contract instance/code TTLs. |
 
 ---

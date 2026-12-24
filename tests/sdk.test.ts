@@ -4,6 +4,9 @@ import retryEvidence from "../docs/evidence/public-rpc-retry.json";
 import {
   BLEND_V2_TESTNET_POOL_ID,
   BlendRequestType,
+  POSTERN_TESTNET_CONTRACT_ID,
+  PosternClient,
+  PosternRelayerClient,
   TESTNET_NATIVE_XLM_SAC_ID,
   buildBlendExit,
   buildExit,
@@ -257,5 +260,81 @@ describe("Protocol adapters (Blend V2 and SEP-56)", () => {
       lender.publicKey(),
       lender.publicKey(),
     ]);
+  });
+
+  it("builds, signs, verifies, and relays exits through PosternClient & PosternRelayerClient", async () => {
+    const lender = Keypair.random();
+    const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/health")) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            service: "postern-relayer",
+            network: "testnet",
+            relayerPublicKey: lender.publicKey(),
+            latestLedger: 6_500_000,
+            watchedCount: 0,
+            landedCount: 1,
+            uptimeSeconds: 42,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.endsWith("/api/exits")) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            exit: {
+              ticketHex: "11".repeat(32),
+              state: "watching",
+              txHash: null,
+              ledger: null,
+              gain: null,
+              lastReason: null,
+              attempts: 1,
+              updatedAt: Date.now(),
+              relayerPublicKey: lender.publicKey(),
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({ ok: false, error: "Not found" }), { status: 404 });
+    });
+
+    const client = new PosternClient({
+      relayerUrl: "https://example.test/api/relayer",
+      fetchImpl: mockFetch as unknown as typeof fetch,
+    });
+    expect(client.posternId).toBe(POSTERN_TESTNET_CONTRACT_ID);
+    expect(client.relayer).toBeInstanceOf(PosternRelayerClient);
+
+    const built = client.buildExit({
+      signer: lender.publicKey(),
+      target: SAMPLE_POOL,
+      func: "withdraw",
+      args: [Address.fromString(lender.publicKey()).toScVal()],
+      terms: {
+        token: SAMPLE_TOKEN,
+        minGain: 50_0000000n,
+        code: SAMPLE_CODE,
+        validUntil: 6_500_000,
+        ticket: "11".repeat(32),
+      },
+    });
+    const bundle = await client.signExit(built, lender);
+    expect(client.inspectBundleOffline(bundle).valid).toBe(true);
+
+    const health = await client.relayerHealth();
+    expect(health.ok).toBe(true);
+    expect(health.service).toBe("postern-relayer");
+
+    const relayed = await client.submitToRelayer(bundle);
+    expect(relayed.state).toBe("watching");
+    expect(relayed.ticketHex).toBe("11".repeat(32));
+
+    const missing = await client.getRelayedExitStatus("22".repeat(32));
+    expect(missing).toBeNull();
   });
 });
