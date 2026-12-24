@@ -1,74 +1,24 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="dark">
   <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#141d18">
-    <title>Postern · Lending exits</title>
-    <link rel="stylesheet" href="/src/web/style.css">
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#060a08" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23060a08'/%3E%3Cpath d='M9 25V14a7 7 0 0 1 14 0v11' fill='none' stroke='%23c9f977' stroke-width='2.5'/%3E%3Cpath d='M13 25v-9a3 3 0 0 1 6 0v9z' fill='%23c9f977'/%3E%3C/svg%3E"
+    />
+    <title>POSTERN · Immutable Soroban Exit Cockpit</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
   </head>
-  <body>
-    <main class="shell">
-      <header class="masthead">
-        <a class="brand" href="./" aria-label="Postern home"><span class="mark" aria-hidden="true"></span>POSTERN</a>
-        <span class="network"><span></span> Stellar Testnet</span>
-      </header>
-
-      <section class="intro" aria-labelledby="page-title">
-        <h1 id="page-title">Set your lending exit.</h1>
-        <p>Sign once with a minimum payout. Your exit can land whenever the pool can meet your terms.</p>
-      </section>
-
-      <section class="workspace" aria-label="Lending exit dashboard">
-        <article class="card position">
-          <header class="card-header">
-            <div><h2>Demo pool</h2><p>One disposable lender and an isolated testnet fixture.</p></div>
-            <a id="pool-link" hidden target="_blank" rel="noopener noreferrer">View pool ↗</a>
-          </header>
-          <dl class="balances">
-            <div><dt>Your position</dt><dd><span id="position">—</span> <small>XLM</small></dd></div>
-            <div><dt>Pool cash</dt><dd><span id="cash">—</span> <small>XLM</small></dd></div>
-          </dl>
-          <div class="controls">
-            <button id="start" class="button">Create demo position</button>
-            <button id="drain" class="button secondary" hidden>Borrow from pool</button>
-            <button id="repay" class="button secondary" hidden>Repay pool</button>
-          </div>
-          <p class="note">The browser generates throwaway testnet keys for this session. Download a signed exit to keep a portable copy.</p>
-        </article>
-
-        <article class="card">
-          <header class="card-header"><div><h2>Sign an exit</h2><p>Funds always settle to the lender’s account.</p></div></header>
-          <form id="exit-form">
-            <fieldset id="terms" disabled>
-              <legend class="sr-only">Exit terms</legend>
-              <div class="mode-switch">
-                <label><input type="radio" name="mode" value="wait" checked><span>Wait for cash</span></label>
-                <label><input type="radio" name="mode" value="early"><span>Exit early</span></label>
-              </div>
-              <div class="fields">
-                <label>Withdrawal <span>XLM</span><input name="amount" inputmode="decimal" value="1000" required></label>
-                <label>Minimum payout <span>XLM</span><input name="floor" inputmode="decimal" value="990" required></label>
-                <label id="trigger-field" hidden>Trigger below <span>XLM</span><input name="trigger" inputmode="decimal" value="1200"></label>
-                <label>Expires after <span>ledgers</span><input name="expiry" type="number" value="720" min="5" max="17280" required></label>
-              </div>
-              <p class="note" id="mode-note">The exit can land as soon as the pool can pay the minimum.</p>
-              <button type="submit" class="button" id="sign">Sign exit</button>
-            </fieldset>
-          </form>
-        </article>
-      </section>
-
-      <div id="status" class="status" role="status" aria-live="polite">Create a demo position to get started.</div>
-      <section class="card exits" aria-labelledby="exits-title">
-        <header class="card-header">
-          <div><h2 id="exits-title">Your exits</h2><p id="open-count">0 open in this browser</p></div>
-          <label class="watch"><input id="watch" type="checkbox" checked> Auto-submit</label>
-        </header>
-        <div id="exit-list" class="exit-list"><p class="empty">Signed exits will appear here.</p></div>
-      </section>
-      <footer><a href="https://stellar.expert/explorer/testnet" target="_blank" rel="noopener noreferrer">Testnet explorer ↗</a></footer>
-    </main>
-    <script type="module" src="/src/web/app.ts"></script>
+  <body class="bg-background text-foreground antialiased selection:bg-primary/30 selection:text-primary">
+    <div id="root"></div>
+    <script type="module" src="/src/web/main.tsx"></script>
   </body>
 </html>
