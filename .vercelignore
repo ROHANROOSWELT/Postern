@@ -10,5 +10,3 @@
 /tests
 /.postern-relayer
 /.env*
-evidence/testnet-demo.json
-evidence/testnet-demo-summary.json
