@@ -478,7 +478,7 @@ export function ConsolePage() {
                             <motion.span
                               layoutId="pool-action-lens"
                               transition={SPRING_LIQUID}
-                              className="absolute inset-0 rounded-xl bg-primary shadow-[0_6px_18px_-6px_rgba(31,107,53,0.65)]"
+                              className="absolute inset-0 rounded-xl bg-primary shadow-[0_6px_18px_-6px_rgba(20,24,22,0.45)]"
                             />
                           ) : null}
                           <span className="relative">{tab.label}</span>
@@ -722,7 +722,7 @@ export function ConsolePage() {
                       <motion.span
                         layoutId="exit-mode-glass-thumb"
                         transition={SPRING_LIQUID}
-                        className="apple-glass-card absolute inset-0 rounded-xl border border-primary/35 shadow-[0_8px_24px_-10px_rgba(31,107,53,0.45)]"
+                        className="apple-glass-card absolute inset-0 rounded-xl border border-primary/35 shadow-[0_8px_24px_-10px_rgba(20,24,22,0.35)]"
                       />
                     ) : null}
                     <span className="relative block text-sm font-semibold">

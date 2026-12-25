@@ -50,32 +50,32 @@ export function LiquidityBackdrop() {
 
       ctx.clearRect(0, 0, width, height);
 
-      // Rich luminous orbs that give LiquidGlass lenses real chromatic light to refract
+      // Luminous RAL 7035 / platinum orbs giving LiquidGlass lenses crisp monochrome light to refract
       const orbs = isDark
         ? [
             {
               x: width * (0.16 + Math.sin(t * 0.9) * 0.09 + (px - 0.5) * 0.06),
               y: height * (0.18 + Math.cos(t * 0.7) * 0.08 + (py - 0.5) * 0.05),
               r: Math.max(width, height) * 0.42,
-              c0: "rgba(134, 245, 118, 0.24)",
-              c1: "rgba(38, 178, 116, 0.09)",
-              c2: "rgba(6, 11, 9, 0)",
+              c0: "rgba(203, 208, 204, 0.16)",
+              c1: "rgba(155, 163, 158, 0.07)",
+              c2: "rgba(11, 13, 12, 0)",
             },
             {
               x: width * (0.82 + Math.cos(t * 0.75) * 0.08 - (px - 0.5) * 0.05),
               y: height * (0.24 + Math.sin(t * 0.85) * 0.09 + (py - 0.5) * 0.04),
               r: Math.max(width, height) * 0.44,
-              c0: "rgba(45, 212, 191, 0.22)",
-              c1: "rgba(16, 132, 128, 0.08)",
-              c2: "rgba(6, 11, 9, 0)",
+              c0: "rgba(229, 232, 230, 0.13)",
+              c1: "rgba(146, 154, 149, 0.05)",
+              c2: "rgba(11, 13, 12, 0)",
             },
             {
               x: width * (0.5 + Math.sin(t * 0.6 + 1.5) * 0.14),
               y: height * (0.82 + Math.cos(t * 0.65) * 0.08),
               r: Math.max(width, height) * 0.46,
-              c0: "rgba(195, 249, 108, 0.16)",
-              c1: "rgba(52, 211, 153, 0.06)",
-              c2: "rgba(6, 11, 9, 0)",
+              c0: "rgba(180, 187, 182, 0.12)",
+              c1: "rgba(120, 128, 123, 0.04)",
+              c2: "rgba(11, 13, 12, 0)",
             },
           ]
         : [
@@ -83,25 +83,25 @@ export function LiquidityBackdrop() {
               x: width * (0.18 + Math.sin(t * 0.9) * 0.09 + (px - 0.5) * 0.05),
               y: height * (0.16 + Math.cos(t * 0.7) * 0.08 + (py - 0.5) * 0.04),
               r: Math.max(width, height) * 0.42,
-              c0: "rgba(150, 232, 122, 0.48)",
-              c1: "rgba(88, 206, 140, 0.18)",
-              c2: "rgba(244, 247, 241, 0)",
+              c0: "rgba(203, 208, 204, 0.62)",
+              c1: "rgba(180, 187, 182, 0.24)",
+              c2: "rgba(236, 239, 237, 0)",
             },
             {
               x: width * (0.84 + Math.cos(t * 0.75) * 0.08 - (px - 0.5) * 0.05),
               y: height * (0.26 + Math.sin(t * 0.85) * 0.08),
               r: Math.max(width, height) * 0.42,
-              c0: "rgba(96, 214, 206, 0.36)",
-              c1: "rgba(130, 224, 178, 0.14)",
-              c2: "rgba(244, 247, 241, 0)",
+              c0: "rgba(255, 255, 255, 0.7)",
+              c1: "rgba(203, 208, 204, 0.22)",
+              c2: "rgba(236, 239, 237, 0)",
             },
             {
               x: width * (0.48 + Math.sin(t * 0.55 + 1.2) * 0.14),
               y: height * (0.84 + Math.cos(t * 0.6) * 0.07),
               r: Math.max(width, height) * 0.46,
-              c0: "rgba(196, 242, 134, 0.34)",
-              c1: "rgba(128, 218, 160, 0.12)",
-              c2: "rgba(244, 247, 241, 0)",
+              c0: "rgba(180, 187, 182, 0.42)",
+              c1: "rgba(223, 227, 224, 0.18)",
+              c2: "rgba(236, 239, 237, 0)",
             },
           ];
 
@@ -137,11 +137,11 @@ export function LiquidityBackdrop() {
         }
         ctx.strokeStyle = isDark
           ? i === 0
-            ? "rgba(201, 249, 119, 0.18)"
-            : "rgba(94, 234, 212, 0.14)"
+            ? "rgba(203, 208, 204, 0.15)"
+            : "rgba(229, 232, 230, 0.1)"
           : i === 0
-            ? "rgba(31, 107, 53, 0.16)"
-            : "rgba(20, 148, 138, 0.14)";
+            ? "rgba(91, 100, 95, 0.16)"
+            : "rgba(155, 163, 158, 0.18)";
         ctx.lineWidth = 2;
         ctx.stroke();
       }
@@ -190,8 +190,8 @@ export function LiquidityBackdrop() {
       <div
         className={
           theme === "dark"
-            ? "absolute inset-0 bg-[radial-gradient(ellipse_at_top,transparent_25%,rgba(5,9,7,0.62)_100%)]"
-            : "absolute inset-0 bg-[radial-gradient(ellipse_at_top,transparent_30%,rgba(235,241,231,0.4)_100%)]"
+            ? "absolute inset-0 bg-[radial-gradient(ellipse_at_top,transparent_25%,rgba(11,13,12,0.65)_100%)]"
+            : "absolute inset-0 bg-[radial-gradient(ellipse_at_top,transparent_30%,rgba(203,208,204,0.38)_100%)]"
         }
       />
     </div>

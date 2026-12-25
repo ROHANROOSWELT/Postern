@@ -145,7 +145,7 @@ export function ProtocolPage() {
                   <motion.span
                     layoutId="protocol-step-lens"
                     transition={SPRING_LIQUID}
-                    className="absolute inset-0 rounded-xl bg-primary shadow-[0_6px_20px_-6px_rgba(31,107,53,0.65)]"
+                    className="absolute inset-0 rounded-xl bg-primary shadow-[0_6px_20px_-6px_rgba(20,24,22,0.45)]"
                   />
                 ) : null}
                 <span className="relative">{item.label}</span>

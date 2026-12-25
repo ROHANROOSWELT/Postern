@@ -109,8 +109,8 @@ export function LiquidActionButton({
 
   const variantClasses = {
     primary: liquid
-      ? "bg-primary text-primary-foreground border-0 shadow-[0_8px_24px_-6px_rgba(31,107,53,0.55)] hover:brightness-105"
-      : "bg-primary text-primary-foreground border border-primary/80 shadow-[0_8px_24px_-6px_rgba(31,107,53,0.55)] hover:brightness-105",
+      ? "bg-primary text-primary-foreground border-0 shadow-[0_8px_24px_-6px_rgba(20,24,22,0.42)] hover:brightness-105"
+      : "bg-primary text-primary-foreground border border-primary/80 shadow-[0_8px_24px_-6px_rgba(20,24,22,0.42)] hover:brightness-105",
     glass: liquid
       ? "bg-transparent text-foreground border-0 hover:bg-primary/10"
       : "bg-transparent text-foreground border border-primary/25 hover:border-primary/55 hover:bg-primary/10",
