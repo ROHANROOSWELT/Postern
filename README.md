@@ -113,7 +113,7 @@ const relayed = await client.submitToRelayer(bundle);
 | :--- | :--- |
 | `npm ci && npm run verify` | **3-second offline** cryptographic & XDR verification of all saved Testnet receipts. |
 | `npm run dev:web` | Launch interactive Testnet app locally (`http://localhost:5173`). |
-| `cargo build --target wasm32v1-none --release -p lending-fixture -p test-token && cargo test --workspace` | Build Wasm fixtures and run all **16 Rust contract & adversarial security tests**. |
+| `stellar contract build && cargo test --workspace` | Build Protocol 30 Wasm contracts and run all **16 Rust adversarial security tests**. |
 | `npm run build:ts && npm run test:ts` | Strict TypeScript typecheck + **15 Vitest SDK, watcher & security tests**. |
 | `python3 scripts/market/backtest-blend.py` | Reproduce the 5,487-hour Mainnet Blend V2.1 exit backtest & chart. |
 | `npx tsx scripts/benchmark/relayer-benchmark.ts` | Reproduce the synthetic `100` / `1,000` / `10,000` relayer benchmark (local mock RPC). |

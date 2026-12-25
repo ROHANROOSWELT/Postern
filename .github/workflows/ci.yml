@@ -19,8 +19,12 @@ jobs:
         with:
           targets: wasm32v1-none
       - uses: Swatinem/rust-cache@v2
-      - name: Build Soroban Wasm fixtures for contractimport! tests
-        run: cargo build --target wasm32v1-none --release -p lending-fixture -p test-token
+      - name: Install Stellar CLI v30.1.0
+        run: |
+          curl -sSL https://github.com/stellar/stellar-cli/releases/download/v30.1.0/stellar-cli-30.1.0-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C /usr/local/bin stellar
+          stellar --version
+      - name: Build Soroban Wasm contracts (Protocol 30)
+        run: stellar contract build
       - name: Run Soroban workspace & adversarial contract tests
         run: cargo test --workspace
 
