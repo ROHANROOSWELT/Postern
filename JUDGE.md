@@ -29,12 +29,12 @@ Recomputes every transaction hash, verifies Ed25519 Soroban auth signatures, con
 
 ---
 
-## Path 1 — Live Wallet-Free Testnet Sandbox (~60–90s End-to-End)
+## Path 1 — Live Wallet-Free Testnet Sandbox (~43–60s Measured End-to-End)
 
 1. Open **https://postern-phi.vercel.app**.
-2. Click **Launch Testnet Sandbox** — funds 3 disposable Testnet accounts via Friendbot, deploys an isolated pool, deposits `1,000 XLM`, and borrows it down to **`0 XLM` cash** *(takes ~25–40s depending on Stellar Friendbot latency)*.
+2. Click **Launch Testnet Sandbox** — funds 3 disposable Testnet accounts via Friendbot, deploys an isolated pool, deposits `1,000 XLM`, and borrows it down to **`0 XLM` cash** *(measured `26.0s` on Dec 25; varies with Stellar Friendbot latency)*.
 3. Click **Sign Exit** (Wait mode, `990 XLM` floor) — watch the live watcher probe `0 XLM` cash and hold safely with **0 gas spent** (preserving your signed auth).
-4. Click **Repay** — watch the independent disposable browser relayer land your exit automatically.
+4. Click **Repay** — watch the independent disposable browser relayer land your exit automatically *(total click-to-landed payout measured at **`42.6s`** end-to-end)*.
 5. Click **Payout Receipt ↗** (Stellar.Expert) or **Verify Offline** — edit 1 character in the JSON to watch Ed25519 verification fail closed locally.
 
 > **Transparency note:** The wallet-free sandbox uses a disposable browser-generated relayer keypair so judges can run isolated end-to-end tests without sharing state. Live hosted Azure relaying (`GCENJU…U5MC`) is exercised in Freighter Wallet mode and verified in Proof #5 above.
