@@ -4,12 +4,12 @@
 
 ### **Sign once. Get at least your minimum payout straight to your wallet, or nothing happens.**
 
-*Zero-custody, pre-signed exit orders for **unmodified Stellar Blend V2 & SEP-56 pools** — 1 immutable 6.2 KB contract, zero vault, zero migration, zero admin keys.*
+*Pre-signed exit orders for unmodified Stellar Blend V2 and SEP-56 pools — one immutable 6.2 KB contract, zero vault, zero custody, zero admin keys.*
 
 [![Live App](https://img.shields.io/badge/Live_App-postern--phi.vercel.app-CBD0CC?style=for-the-badge&logo=vercel&logoColor=black)](https://postern-phi.vercel.app)
 [![Judge Guide](https://img.shields.io/badge/Judge_Guide-30s_Zero--Wait-94D2BD?style=for-the-badge)](JUDGE.md)
 [![SDK Release](https://img.shields.io/badge/%40postern%2Fsdk-v0.1.0-3B82F6?style=for-the-badge&logo=typescript&logoColor=white)](https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.0)
-[![Tests](https://img.shields.io/badge/Tests-31_Passing-22C5E9?style=for-the-badge)](docs/security-model.md)
+[![Tests](https://img.shields.io/badge/Tests-36_Passing-22C55E?style=for-the-badge)](docs/security-model.md)
 
 **[🚀 Live App](https://postern-phi.vercel.app)** •
 **[⚡ 30s Judge Guide](JUDGE.md)** •
@@ -60,11 +60,11 @@ When borrowers spike utilization on Stellar lending pools, lenders must babysit 
 - **Observed Mainnet Data (Oct 9 – Dec 24, 2026):** Blend Pools V2 holds **$94.93M TVL** (`51.87%` of Stellar DeFi TVL). Fixed v2.1 USDC held `$41.4k–$77.6k` during `7` Oct–Nov `>=95%` crunch episodes (`43h`, including `2h 31m` at `53.88 USDC` on Nov 2; grew to `$1.49M` by Dec 24); EURC spent `262h >= 90%` (`14.3%`); XLM spent `0h >= 90%`.
 - **Simulated Postern Outcomes *(Modeled, Not Live Mainnet — hourly starts overlap and are not independent events)*:** Over a 24h window, Wait mode filled **100.0% (`n=16`, median `2.5h`)** for `$1k USDC`, **52.17% (`n=345`, median `10.0h`)** for `$5k USDC`, **100.0% (`n=9`, median `4.0h`)** for `2k EURC`, **10.17% (`n=472`, median `12.5h`)** for `5k EURC`, and **8.60% (`n=814`, median `13.0h`)** for `10k EURC`. Early mode simulated with contract `cash_below` thresholds (`1.5×–3×` withdrawal, zero-lookahead 24h window) escaped **30.49%–46.67%** of USDC `$5k` crunch windows (`n=82`–`45`; `4/7`–`3/4` distinct armed onsets) with **51.9%–78.6%** of triggers being false alarms (`27`–`77` premature exits), and **0.00%** on EURC `2k` (`n=24`, `0/1` onset, `24`–`77` false alarms) where cash gapped down in one hour.
 - **Choosing Expiry (`24h` Default, Revocable Anytime):** Default expiry is **`17,280` ledgers (`~24h`, exported as `DEFAULT_EXIT_EXPIRY_LEDGERS`)** across the SDK, UI, and examples—long enough to outlast observed `2.5h–4h` median waits. The web UI caps expiry at `24h` (`17,280` ledgers); direct SDK callers may specify any `valid_until <= max_live_until_ledger()` permitted by the network's Soroban TTL settings, and lenders can revoke early on-chain anytime via `cancel()` (Protocol 26 TTL-bounded).
-- **Relayer Incentives (`0%` Core Fee):** Postern core stays `0%`-fee & adminless so 100% of withdrawn funds settle straight to the lender with zero fee-skim attack surface. Execution works via: (1) **1-command self-hosted watcher** (`npm run watch` / GitHub Action, paying your own `0.00619 XLM`), (2) **dashboard/wallet-sponsored relayer** (`10,000` Blend exits cost just **`61.86 XLM` / ~$9.28**; deduplicated watcher evaluates `10,000` synthetic bundles in `7.1 ms`, `-99.94%` RPC), or (3) an optional **v2 outer fee-bounty wrapper** without modifying Postern core.
+- **Relayer Incentives & Scale (`0%` Core Fee):** Postern core stays `0%`-fee and adminless so 100% of withdrawn funds settle straight to the lender. Execution works via: (1) **1-command self-hosted watcher** (`npm run watch`, paying your own `0.00619 XLM`), (2) **dashboard/wallet-sponsored relayer** (`10,000` Blend exits cost **`61.86 XLM` / ~$9.28**; the synthetic `10k`-bundle benchmark measures **in-memory filtering only**—`7.1 ms`, `-99.94%` RPC—**not on-chain landing**, and actionable submissions are **sequential**), or (3) a future **outer fee-bounty wrapper (not built)** without modifying Postern core.
 
 ---
 
-## 🏆 What Makes Postern Uniquely Native to Stellar Protocol 30
+## 🛠️ Built on Stellar Protocol 30
 
 Postern builds on Soroban's native host authorization model (where a reverted contract call does not consume the lender's signed auth entry) and adds **four protocol-native safety guarantees on unmodified pools**:
 
@@ -118,17 +118,17 @@ const relayed = await client.submitToRelayer(bundle);
 | `npm ci && npm run verify` | **3-second offline** cryptographic & XDR verification of all saved Testnet receipts. |
 | `npm run dev:web` | Launch interactive Testnet app locally (`http://localhost:5173`). |
 | `stellar contract build && cargo test --workspace` | Build Protocol 30 Wasm contracts and run all **16 Rust adversarial security tests**. |
-| `npm run build:ts && npm run test:ts` | Strict TypeScript typecheck + **15 Vitest SDK, watcher & security tests**. |
+| `npm run build:ts && npm run test:ts` | Strict TypeScript typecheck + **20 Vitest SDK, relayer, watcher & security tests**. |
 | `python3 scripts/market/backtest-blend.py` | Reproduce the 5,487-hour Mainnet Blend V2.1 exit backtest & chart. |
-| `npx tsx scripts/benchmark/relayer-benchmark.ts` | Reproduce the synthetic `100` / `1,000` / `10,000` relayer benchmark (local mock RPC). |
+| `npx tsx scripts/benchmark/relayer-benchmark.ts` | Reproduce the synthetic `100` / `1,000` / `10,000` in-memory filtering benchmark (local mock RPC). |
 
 ---
 
 ## 🔍 Honest Scope & Limitations
 
-- **Unaudited Testnet Prototype:** `16` Rust + `15` TS tests pass, but no independent third-party audit exists yet ([`docs/security-model.md`](docs/security-model.md)).
+- **Unaudited Testnet Prototype:** `16` Rust + `20` TS tests pass, but no independent third-party audit exists yet ([`docs/security-model.md`](docs/security-model.md)).
 - **Unvalidated External Interviews:** External lender and maintainer interviews stand at **`0`** logged sessions; Smoothie is a proposed integration ([`docs/market-field-notes.md`](docs/market-field-notes.md)).
-- **Observed vs. Simulated:** Historical backtest fill rates and `10k` relayer benchmarks are simulated over observed data / local mock RPC, strictly separated from live Testnet proofs.
+- **Observed vs. Simulated:** Historical backtest fill rates (overlapping hourly starts) and the `10k` in-memory filtering benchmark (sequential submission, not live landing) are strictly separated from live Testnet proofs.
 - **Early-Mode Limit:** Ledger-close watching cannot front-run a single-transaction atomic flash drain.
 
 <div align="center">
