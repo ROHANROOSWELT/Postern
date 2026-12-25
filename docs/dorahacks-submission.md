@@ -20,21 +20,23 @@
 
 ## Ready-to-Paste DoraHacks Description
 
-> **Auto-exit limit orders with a guaranteed payout floor for Stellar lenders — zero custody, works on unmodified Blend V2 pools.**
+**Suggested Title / Tagline:** *Postern — Zero-Custody Pre-Signed Exit Orders for Unmodified Stellar Blend V2 Pools (Zero Vault · Zero Migration)*
+
+> **Sign once. Get at least your minimum payout straight to your wallet, or nothing happens.**
 >
 > When borrowers spike utilization on a Stellar lending pool—like Blend Fixed v2.1 USDC holding only **~53.88 USDC for 2½ hours** on November 2—lenders are stuck refreshing the UI, or worse, a plain pre-signed withdrawal silently eats a bad-debt haircut because Blend V2 clamps payouts instead of reverting.
 >
-> **Postern** lets a lender sign an exit **once** offline with a minimum payout floor (`min_gain`), optional early-exit cash trigger (`cash_below`), and **Protocol 28/30 CAP-85** pinned Wasm hash. Any unrelated account or relayer can submit it when liquidity returns—funds settle directly to the lender's Stellar wallet, and any shortfall rolls back atomically while keeping the signed authorization valid for retry.
+> Unlike wrapper-vault architectures that force users to migrate into custodial contracts, **Postern** is a single immutable `6.2 KB` adminless contract (**zero vault, zero custody, zero migration**). A lender signs an exit **once** offline with a minimum payout floor (`min_gain`), a `24h` default expiry (`17,280` ledgers, revocable anytime on-chain via `cancel()`), optional early-exit cash trigger (`cash_below`), and **Protocol 28/30 CAP-85** pinned Wasm hash. Building on Soroban's native host authorization model, any relayer can submit the signed exit when liquidity returns—funds settle directly to the lender's wallet, and any shortfall rolls back atomically while keeping the signed authorization valid for retry.
 >
 > **Verified Public Stellar Testnet Proofs (re-check offline in 3s via `npm ci && npm run verify`):**
-> - **Fail → Byte-Identical Retry (`CBXSEN44…WETQH`):** Relayer A failed at `0` cash (`602ea9…`, `#10`); after repayment, unrelated Relayer B submitted the **byte-identical** signed authorization and delivered **`+1,000 PUSD`** to the lender (`284213…`).
+> - **Fail → Byte-Identical Retry (`CBXSEN44…WETQH`):** Relayer A reverted at `0` cash (`602ea9…`, `#10`); after repayment, unrelated Relayer B landed the **byte-identical** signed authorization and delivered **`+1,000 PUSD`** to the lender (`284213…`).
 > - **Bad-Debt Shield (600 vs. 990 PUSD):** After a 400 PUSD fixture write-off, a plain pre-signed exit silently paid `600 PUSD` and closed the position (`014220…`); Postern refused `< 990 PUSD` on preflight and preserved the full deposit.
 > - **Unmodified Blend V2 & SEP-56 + Hosted Azure Relayer:** Unrelated relayers landed `+4 XLM` directly on unmodified **Blend V2** (`a0a357…` saved / `e58503…` live, **`0.00619 XLM` fee**), OpenZeppelin **SEP-56** (`ddb232…`), CAP-85 beacon tag-swap refusal (`55d2f9…` → `cdfdaf…`), and a live **Azure Cloud Relayer** payout (`133f2a…`, `GCENJU…U5MC`).
 >
-> **Market Fit & Distribution Wedge:**
-> Across 5,487 observed Stellar Mainnet hours on Blend Fixed v2.1 (`USDC`, `EURC`, `XLM`), stablecoin reserves spent **11.8%–14.3% of hours `>=90%` utilized** (USDC held `$41.4k–$77.6k` during the 7 `>=95%` Oct–Nov runs and `$1.49M` by Dec 24; Blend Pools V2 totals `$94.93M` = `51.87%` of Stellar DeFi TVL). Our primary wedge is embedding a `<50-line` **"Arm Protected Exit"** button (`@postern/sdk` v0.1.0, `examples/smoothie-arm-exit-button.tsx`) inside Blend dashboards like Smoothie, where sponsoring 10,000 Blend exits costs just **`61.86 XLM`** (`~$9`) and our deduplicated relayer evaluates 10,000 synthetic bundles in `7.1 ms` (`-99.94%` RPC).
+> **Market Fit, Distribution & Relayer Economics:**
+> Across 5,487 observed Stellar Mainnet hours on Blend Fixed v2.1 (`USDC`, `EURC`, `XLM`), stablecoin reserves spent **11.8%–14.3% of hours `>=90%` utilized** (USDC held `$41.4k–$77.6k` during the 7 `>=95%` Oct–Nov runs and `$1.49M` by Dec 24; Blend Pools V2 totals `$94.93M` = `51.87%` of Stellar DeFi TVL). Our primary wedge is embedding a `<50-line` **"Arm Protected Exit"** button (`@postern/sdk` v0.1.0, `examples/smoothie-arm-exit-button.tsx`) inside Blend dashboards like Smoothie. Postern core stays `0%`-fee & adminless (zero fee-skim surface): lenders can self-relay in 1 command (`npm run watch`), dashboards can sponsor `10,000` Blend exits for just **`61.86 XLM`** (`~$9.28`; deduplicated relayer evaluates `10k` synthetic bundles in `7.1 ms`, `-99.94%` RPC), and an optional v2 fee-bounty wrapper can sit outside Postern core without adding custody.
 >
-> **Honest Status:** Postern is an unaudited Testnet prototype (`16` Rust + `15` TS tests passing). The wallet-free browser sandbox uses a disposable browser relayer separate from the hosted Azure relayer. Simulated backtests and synthetic 10k benchmarks are clearly separated from live Testnet receipts; Smoothie is a proposed integration with `0` logged external interviews yet.
+> **Honest Status:** Postern is an unaudited Testnet prototype (`16` Rust + `15` TS tests passing). The wallet-free browser sandbox (`42.6s` measured live) uses a disposable browser relayer separate from the hosted Azure relayer. Simulated backtests and synthetic 10k benchmarks are clearly separated from live Testnet receipts; Smoothie is a proposed integration with `0` logged external interviews yet.
 
 ---
 

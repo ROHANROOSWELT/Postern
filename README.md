@@ -2,21 +2,18 @@
 
 # 🚪 Postern
 
-### **Auto-exit limit orders with a guaranteed payout floor for Stellar lenders.**
+### **Sign once. Get at least your minimum payout straight to your wallet, or nothing happens.**
 
-*Sign a withdrawal **once** offline with a minimum payout floor, optional early-exit cash trigger, and CAP-85 pinned Wasm hash.*
-*Any unrelated relayer can land it on **unmodified Blend V2 & SEP-56 pools** when liquidity returns — funds settle straight to your wallet, or revert atomically.*
+*Zero-custody, pre-signed exit orders for **unmodified Stellar Blend V2 & SEP-56 pools** — 1 immutable 6.2 KB contract, zero vault, zero migration, zero admin keys.*
 
 [![Live App](https://img.shields.io/badge/Live_App-postern--phi.vercel.app-CBD0CC?style=for-the-badge&logo=vercel&logoColor=black)](https://postern-phi.vercel.app)
 [![Judge Guide](https://img.shields.io/badge/Judge_Guide-30s_Zero--Wait-94D2BD?style=for-the-badge)](JUDGE.md)
 [![SDK Release](https://img.shields.io/badge/%40postern%2Fsdk-v0.1.0-3B82F6?style=for-the-badge&logo=typescript&logoColor=white)](https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.0)
-[![Stellar Protocol](https://img.shields.io/badge/Stellar_Protocol-30-7D00FF?style=for-the-badge&logo=stellar&logoColor=white)](https://stellar.org)
-[![Core Proofs](https://img.shields.io/badge/On--Chain_Proofs-5_Verified-0EA5E9?style=for-the-badge)](#-verified-public-stellar-testnet-proofs)
-[![Tests](https://img.shields.io/badge/Tests-16_Rust_%2B_15_TS_Passing-22C55E?style=for-the-badge)](docs/security-model.md)
+[![Tests](https://img.shields.io/badge/Tests-31_Passing-22C5E9?style=for-the-badge)](docs/security-model.md)
 
-**[🚀 Launch Live App](https://postern-phi.vercel.app)** •
-**[⚡ 30-Second Judge Guide](JUDGE.md)** •
-**[📦 Install `@postern/sdk` v0.1.0](https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.0)** •
+**[🚀 Live App](https://postern-phi.vercel.app)** •
+**[⚡ 30s Judge Guide](JUDGE.md)** •
+**[📦 `@postern/sdk` v0.1.0](https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.0)** •
 **[📊 Mainnet Backtest](docs/backtest-report.md)** •
 **[🛡️ Security Model](docs/security-model.md)**
 
@@ -28,11 +25,11 @@
 
 ## 🔗 Verified Public Stellar Testnet Proofs (0-Wait Judge Audit)
 
-**Immutable, Adminless Contract:** [`CBXSEN44U6VC7UXJWK46WWQQ7B5Z6DNUGS4AEGBDSYFK5H3MT5LWETQH`](https://stellar.expert/explorer/testnet/contract/CBXSEN44U6VC7UXJWK46WWQQ7B5Z6DNUGS4AEGBDSYFK5H3MT5LWETQH) (`6.2 KB`, Wasm `bafe36ff…87300f6`, zero custody, zero admin keys) · **3-second offline verifier:** `npm ci && npm run verify`
+**Immutable, Adminless Contract:** [`CBXSEN44U6VC7UXJWK46WWQQ7B5Z6DNUGS4AEGBDSYFK5H3MT5LWETQH`](https://stellar.expert/explorer/testnet/contract/CBXSEN44U6VC7UXJWK46WWQQ7B5Z6DNUGS4AEGBDSYFK5H3MT5LWETQH) (`6.2 KB`, zero custody, zero vault, zero admin keys) · **3-second offline verifier:** `npm ci && npm run verify`
 
 | Proof | Confirmed On-Chain Outcome | Direct Explorer Link |
 | :--- | :--- | :--- |
-| **1. Fail @ 0 Cash → Byte-Identical Retry** | Relayer A fails at `0` cash (`#10`, auth preserved); after repayment, different Relayer B submits **byte-identical XDR** → **`+1,000 PUSD`** to lender | [Fail `602ea9…` ↗](https://stellar.expert/explorer/testnet/tx/602ea90683441f129cfc9d85cffb5b7c87cf43c6c7eef1fcdebcf327967a0b26) · [Retry `284213…` ↗](https://stellar.expert/explorer/testnet/tx/284213191e240242def8c5eb273b7c938c8c788b39783f0a6c4a781b9af7cb03) |
+| **1. Fail @ 0 Cash → Byte-Identical Retry** | Relayer A reverts at `0` cash (`#10`, Soroban auth preserved); after repayment, different Relayer B lands **byte-identical XDR** → **`+1,000 PUSD`** to lender | [Fail `602ea9…` ↗](https://stellar.expert/explorer/testnet/tx/602ea90683441f129cfc9d85cffb5b7c87cf43c6c7eef1fcdebcf327967a0b26) · [Retry `284213…` ↗](https://stellar.expert/explorer/testnet/tx/284213191e240242def8c5eb273b7c938c8c788b39783f0a6c4a781b9af7cb03) |
 | **2. Bad-Debt 400 PUSD Write-Off Shield** | Plain pre-signed withdrawal silently takes `600 PUSD` (`-400` loss); Postern refuses `< 990 PUSD` on preflight and preserves full deposit | [Plain Loss `014220…` ↗](https://stellar.expert/explorer/testnet/tx/0142201d832e9c83f04d3221b1ab5113c780311e3a0da11fb5837e757e84011b) · [`npm run verify`](evidence/testnet-demo.json) |
 | **3. Unmodified Blend V2 Exit** | Unrelated fee payer lands **`+4 XLM`** directly from the live Blend V2 Testnet pool (`0.00619 XLM` fee) | [Saved XDR `a0a357…` ↗](https://stellar.expert/explorer/testnet/tx/a0a35757ebf04f5022f4858658dcbd94156f91b2ee370cec6dfe48dd62dbb94b) · [Live Run `e58503…` ↗](https://stellar.expert/explorer/testnet/tx/e58503306e408c2fc296969c1e9ed403864fb75241ca016ade54669c7d38b4aa) |
 | **4. Hosted Azure Cloud Relayer** | Live Azure relayer (`GCENJU…U5MC`) receives signed exit via Vercel HTTPS proxy and lands **`+25 XLM`** (`0.00367 XLM` fee) | [Azure Relay `133f2a…` ↗](https://stellar.expert/explorer/testnet/tx/133f2aded92738a32b2117a6ca6897dafe35d948670f28a9d093a4033811f6ca) |
@@ -42,62 +39,46 @@
 
 ---
 
-## ⏱️ Try Postern Live (3 Judge Paths — Full Details in [`JUDGE.md`](JUDGE.md))
+## ⏱️ Try Postern Live (Full Details in [`JUDGE.md`](JUDGE.md))
 
 - **Path 0 — 30s Zero-Wait Check:** Click the 5 verified receipts above (or inside the app's **0-Wait Verified Receipts** strip), then run `npm ci && npm run verify` (3s offline).
-- **Path 1 — Wallet-Free Testnet Sandbox:** Open **[postern-phi.vercel.app](https://postern-phi.vercel.app)** → click **Launch Testnet Sandbox** (uses a disposable browser relayer to deploy a `0 XLM` pool, show safe refusal at `0` cash, repay, land automatically, and verify Ed25519 offline).
-- **Path 2 — Real Unmodified Blend V2 (Freighter Testnet):** Connect Freighter on Testnet → Postern **auto-discovers all 4 live Blend V2 reserves** (`XLM`, `USDC`, `wETH`, `wBTC`) via `get_reserve_list()` + `get_positions()` with zero manual contract IDs. Select **XLM** (instant via Friendbot), supply, sign an exit, and let the **Azure Cloud Relayer** (`GCENJU…U5MC`) land it back to your wallet.
+- **Path 1 — Wallet-Free Testnet Sandbox (`~43s` measured):** Open **[postern-phi.vercel.app](https://postern-phi.vercel.app)** → click **Launch Testnet Sandbox** (disposable browser relayer deploys a `0 XLM` pool, shows safe refusal at `0` cash, repays, lands automatically, and verifies Ed25519 offline).
+- **Path 2 — Real Unmodified Blend V2 (Freighter Testnet):** Connect Freighter on Testnet → Postern **auto-discovers all 4 live Blend V2 reserves** (`XLM`, `USDC`, `wETH`, `wBTC`) with zero manual contract IDs. Select **XLM** (instant via Friendbot), supply, sign a `24h` exit, and let the **Azure Cloud Relayer** (`GCENJU…U5MC`) land it back to your wallet.
 
 ---
 
-## 📈 Market Fit, Mainnet Backtest & Distribution Wedge
+## 📈 Market Fit, Mainnet Backtest & Design Decisions
 
-### Primary Wedge: Active Blend Stablecoin Lenders (Embedded via Dashboards & Wallets)
+### Primary Wedge: Active Blend Stablecoin Lenders (Zero Vault, Zero Migration)
 
-When borrowers spike utilization on Stellar lending pools, ordinary lenders must babysit the UI for hours—or risk a silent payout haircut if bad debt writes down `b_rate` (Blend V2's [`apply_withdraw`](https://github.com/blend-capital/blend-contracts-v2/blob/main/pool/src/pool/actions.rs#L312) clamps withdrawals down instead of reverting). Postern embeds directly inside existing Blend frontends (like **Smoothie**) or wallets (like **Meru** / **Varial**) via a `<50-line` drop-in button ([`examples/smoothie-arm-exit-button.tsx`](examples/smoothie-arm-exit-button.tsx)) — **zero migration, zero custody, `0.00619 XLM` per Blend exit**.
+When borrowers spike utilization on Stellar lending pools, lenders must babysit the UI for hours—or risk a silent payout haircut after bad debt (Blend V2's [`apply_withdraw`](https://github.com/blend-capital/blend-contracts-v2/blob/main/pool/src/pool/actions.rs#L312) clamps withdrawals instead of reverting). Unlike wrapper-vault architectures that force users to migrate funds into custodial contracts, Postern embeds directly inside existing Blend frontends (like **Smoothie**) or wallets (like **Meru** / **Varial**) via a `<50-line` button ([`examples/smoothie-arm-exit-button.tsx`](examples/smoothie-arm-exit-button.tsx)) on **unmodified pools**.
 
-*(Expansion path beyond the primary wedge: unmodified SEP-56 vault curators like DeFindex and zero-custody AI risk agents — runnable example in [`examples/ai-agent-risk-monitor.mjs`](examples/ai-agent-risk-monitor.mjs).)*
-
-### Reproducible Stellar Mainnet Backtest (`5,487` Observed Hourly Readings)
-
-*Observed Mainnet data is strictly separated from simulated exit outcomes. Full methodology, CSVs, and limitations in **[docs/backtest-report.md](docs/backtest-report.md)**.*
+*(Full 5,487-hour Mainnet backtest CSVs, methodology, and limitations: **[docs/backtest-report.md](docs/backtest-report.md)** · Relayer 10k benchmark: **[docs/relayer-benchmark.md](docs/relayer-benchmark.md)**.)*
 
 ![Historical Stellar Mainnet Blend Fixed v2.1 Analysis & Simulated Exit Backtest](docs/evidence/blend-backtest-summary.png)
 
-- **Observed Mainnet Ecosystem & Reserve Facts (Oct 9 – Dec 24, 2026):**
-  - *Ecosystem context (`node scripts/market/stellar-tam.mjs`):* **Blend Pools V2** holds **$94.93M TVL** (`51.87%` of Stellar's `$183.02M` DeFi TVL). Fixed v2.1 USDC held `$41.4k–$77.6k` during the Oct–Nov crunch episodes below and grew to `$1.49M` (`6.58% APY`) by Dec 24.
-  - **Fixed v2.1 USDC (`1,829h`):** Peak **`100.00%`**, **`216h >= 90%`**, **`43h >= 95%`** across `7` episodes, min cash **`0.00 USDC`** (4,320-ledger archive scan on Nov 2 confirmed `53.88 USDC` cash for `2h 31m 45s`, followed by a self-funded `3,730 USDC` collateral unwind).
-  - **Fixed v2.1 EURC (`1,829h`):** Peak **`95.70%`**, **`262h >= 90%`** (`14.3%` of observed hours), min cash **`1,773.87 EURC`**.
-  - **Fixed v2.1 XLM (`1,829h` control):** Peak `63.26%`, `0h >= 90%` — showing liquidity lockups concentrate in stablecoin reserves.
-- **Simulated Postern Outcomes *(Modeled Over Observed Cash — Not Live Mainnet Executions)*:**
-  - **Wait Mode (`$1,000` USDC / `2,000 EURC` blocked starts):** **`100.0%` 24h fill** (median `2.5h` / `4.0h`), holding `100%` even under **50% rival capture**.
-  - **Wait Mode (`$5,000` USDC, `345h` blocked):** **`52.17%`** 24h fill (`30.72%` under 50% rival capture); monolithic `$100k` Wait exits filled `0%`, proving large lenders benefit from **tranched tickets** or **Early mode**.
-  - **Early-Mode Calibration (`$5,000` USDC, `12` crunch onsets):** Triggering at **`85%` utilization** escaped **`83.33%` (`10/12`)** of crunches before cash fell below `$5,000` (vs. `8.33%` at `90%`).
-
-### Measured Relayer Fees & Synthetic 10,000-Bundle Scalability
-
-- **Live Measured Testnet Fees:** **`0.00619 XLM`** (`61,863` stroops) on live Blend V2 (`e58503…`) · **`0.00367 XLM`** on Azure (`133f2a…`) → **10,000 Blend exits cost `61.86 XLM`** (~`$9.28` @ `$0.15/XLM`).
-- **Synthetic Local-RPC Scale Benchmark ([docs/relayer-benchmark.md](docs/relayer-benchmark.md)):** Per-`(pool, token)` pool-cash deduplication (`src/server/relayer-engine.ts`) evaluates **`10,000` pending exit bundles in `7.10 ms`** (`57.9 MB` heap) at **`72 RPC/min`** vs. `120,012` naive (**`-99.94%` RPC reduction**).
-- **Contract Fee Policy:** On-chain contract stays **0% fee & adminless**; relayer hosting is either free self-hosted (`npm run watch` / `npm run relayer`) or dashboard/curator-sponsored off-chain ([`docs/market-field-notes.md`](docs/market-field-notes.md)).
+- **Observed Mainnet Data (Oct 9 – Dec 24, 2026):** Blend Pools V2 holds **$94.93M TVL** (`51.87%` of Stellar DeFi TVL). Fixed v2.1 USDC held `$41.4k–$77.6k` during `7` Oct–Nov `>=95%` crunch episodes (`43h`, including `2h 31m` at `53.88 USDC` on Nov 2; grew to `$1.49M` by Dec 24); EURC spent `262h >= 90%` (`14.3%`); XLM spent `0h >= 90%`.
+- **Simulated Postern Outcomes *(Modeled, Not Live Mainnet)*:** Wait mode over 24h filled **`100.0%`** for `$1k USDC` / `2k EURC` (median **`2.5h` / `4.0h`**) and **`52.17%`** for `$5k USDC`; Early mode at `85%` utilization escaped **`83.33%` (`10/12`)** of crunch onsets.
+- **Choosing Expiry (`24h` Default, Revocable Anytime):** Default expiry is **`17,280` ledgers (`~24h`)** in both the UI and SDK—long enough to outlast observed `2.5h–4h` median waits (contract supports up to `max_live_until_ledger`, ~30d). Tradeoff: longer windows survive extended crunches, while lenders can revoke early on-chain anytime via `cancel()` (Protocol 26 TTL-bounded).
+- **Relayer Incentives (`0%` Core Fee):** Postern core stays `0%`-fee & adminless so 100% of withdrawn funds settle straight to the lender with zero fee-skim attack surface. Execution works via: (1) **1-command self-hosted watcher** (`npm run watch` / GitHub Action, paying your own `0.00619 XLM`), (2) **dashboard/wallet-sponsored relayer** (`10,000` Blend exits cost just **`61.86 XLM` / ~$9.28**; deduplicated watcher evaluates `10,000` synthetic bundles in `7.1 ms`, `-99.94%` RPC), or (3) an optional **v2 outer fee-bounty wrapper** without modifying Postern core.
 
 ---
 
-## 🏆 Why Postern Is Uniquely Native to Stellar Protocol 30
+## 🏆 What Makes Postern Uniquely Native to Stellar Protocol 30
 
-| Capability | Plain Stellar Pre-Signed Auth | EVM Intent / Keeper Vaults | **Postern (Stellar Protocol 30 Native)** |
+Postern builds on Soroban's native host authorization model (where a reverted contract call does not consume the lender's signed auth entry) and adds **four protocol-native safety guarantees on unmodified pools**:
+
+| Capability | Plain Pre-Signed Auth | Wrapper Vaults / EVM Keepers | **Postern (Stellar Protocol 30)** |
 | :--- | :---: | :---: | :---: |
-| Works on **unmodified** third-party pools (Blend V2 / SEP-56) | ✅ | ⚠️ Usually requires wrapper vault or token approvals | ✅ **Zero migration, zero token approvals, zero custody** |
-| Enforces **on-chain minimum payout floor** (`min_gain`) | ❌ Silently takes 600 vs 990 | ✅ Possible via custom router/intent contract | ✅ **Atomic rollback preserves deposit & nested auth** |
-| **Nested Soroban auth** preserved across failed on-chain tx | ✅ | ⚠️ Contract-level EIP-712/Permit2 intents only | ✅ **Native host auth tree, byte-identical retry proven live** |
-| **Protocol 28/30 CAP-85 Wasm code pinning** (`target.executable()`) | ❌ | ❌ Vulnerable to proxy upgrades | ✅ **Double-checked on-chain before `invoke_contract`** |
-| **Protocol 26 TTL-bounded durable cancellation** | ❌ | ⚠️ Persistent storage nonce | ✅ **Extended to `max_ttl`; `valid_until <= max_live_until`** |
-| **Zero admin keys, zero upgrade path, 0% fee** | ✅ | ❌ Often admin/fee-governed | ✅ **Immutable 6.2 KB Wasm** |
+| Works on **unmodified** pools (no vault migration or approvals) | ✅ | ❌ Requires vault custody or approvals | ✅ **Zero vault, zero custody, zero approvals** |
+| **On-chain minimum payout floor** (`min_gain`) | ❌ Silently takes 600 vs 990 | ✅ Custom router/vault | ✅ **Atomic rollback preserves deposit & auth** |
+| **Protocol 28/30 CAP-85 Wasm code pinning** | ❌ | ❌ Proxy upgrade risk | ✅ **Double-checked on-chain before `invoke_contract`** |
+| **Protocol 26 TTL-bounded durable `cancel()`** | ❌ | ⚠️ Persistent nonce | ✅ **Extended to `max_ttl`; `valid_until <= max_live_until`** |
+| **Zero admin keys, zero upgrade path, 0% fee** | ✅ | ❌ Often admin/fee-governed | ✅ **1 immutable 6.2 KB Wasm contract** |
 
 ---
 
 ## 📦 Standalone TypeScript SDK (`@postern/sdk` v0.1.0)
-
-Install directly from **[GitHub Releases (`v0.1.0`)](https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.0)** (compiled ESM + `.d.ts` types, `PosternClient`, `PosternRelayerClient`, `discoverBlendV2Reserves`, Blend V2 & SEP-56 adapters, `PosternLedgerWatcher`):
 
 ```sh
 npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.0/postern-sdk-0.1.0.tgz @stellar/stellar-sdk
@@ -114,40 +95,36 @@ const ledger = await client.getLatestLedger();
 const built = buildBlendExit({
   posternId: client.posternId, poolId: target!.poolId, signer: lender.publicKey(),
   asset: target!.assetId, amount: 40_000_000n, minGain: 39_600_000n,
-  code: target!.wasmHashHex, validUntil: ledger + 720, ticket: randomBytes32Hex(),
+  code: target!.wasmHashHex,
+  validUntil: ledger + 17_280, // ~24h window (cancelable on-chain anytime)
+  ticket: randomBytes32Hex(),
 });
 const bundle = await client.signExit(built, lender); // Keypair or Freighter SigningCallback
 const relayed = await client.submitToRelayer(bundle);
 ```
 
-- **Drop-in Smoothie / Meru React Button:** [`examples/smoothie-arm-exit-button.tsx`](examples/smoothie-arm-exit-button.tsx)
-- **Zero-Custody AI Risk Agent Monitor:** [`examples/ai-agent-risk-monitor.mjs`](examples/ai-agent-risk-monitor.mjs)
-- **SDK Reference:** [`packages/sdk/README.md`](packages/sdk/README.md)
+- **Smoothie / Meru `<50`-line React Button:** [`examples/smoothie-arm-exit-button.tsx`](examples/smoothie-arm-exit-button.tsx) · **AI Risk Monitor:** [`examples/ai-agent-risk-monitor.mjs`](examples/ai-agent-risk-monitor.mjs) · **SDK Docs:** [`packages/sdk/README.md`](packages/sdk/README.md)
 
 ---
 
-## 🚀 Local Quick Start & All Commands
-
-100% workable locally with zero cloud dependencies (`npm run dev:web` degrades cleanly with zero errors when no cloud relayer is configured).
+## 🚀 Local Quick Start & Commands
 
 | Command | Description |
 | :--- | :--- |
 | `npm ci && npm run verify` | **3-second offline** cryptographic & XDR verification of all saved Testnet receipts. |
 | `npm run dev:web` | Launch interactive Testnet app locally (`http://localhost:5173`). |
 | `cargo test --workspace` | Run all **16 Rust contract & adversarial security tests**. |
-| `npm run build:ts && npm run test:ts` | Strict TypeScript typecheck + **15 Vitest SDK, watcher & adversarial security tests**. |
-| `npm run build:sdk && npm run pack:sdk` | Compile standalone `@postern/sdk` and build `.tgz` / `.zip` + `SHA256SUMS.txt`. |
+| `npm run build:ts && npm run test:ts` | Strict TypeScript typecheck + **15 Vitest SDK, watcher & security tests**. |
 | `python3 scripts/market/backtest-blend.py` | Reproduce the 5,487-hour Mainnet Blend V2.1 exit backtest & chart. |
-| `npx tsx scripts/benchmark/relayer-benchmark.ts` | Reproduce the synthetic `100` / `1,000` / `10,000` relayer scalability benchmark (local mock RPC). |
-| `npm run relayer` | Run the self-hosted Testnet relayer HTTP backend locally. |
+| `npx tsx scripts/benchmark/relayer-benchmark.ts` | Reproduce the synthetic `100` / `1,000` / `10,000` relayer benchmark (local mock RPC). |
 
 ---
 
-## 🔍 Honest Scope, Limitations & Documentation Index
+## 🔍 Honest Scope & Limitations
 
-- **Testnet Prototype · Not Audited Yet:** `contracts/postern` passed 16 Rust + 15 TS automated tests and live Testnet proofs, but has **not** had an independent third-party security audit ([`docs/security-model.md`](docs/security-model.md)).
-- **Unvalidated Primary Interviews:** External Blend lender and dashboard maintainer interviews currently stand at **`0` logged sessions**; Smoothie is a proposed integration ([`docs/market-field-notes.md`](docs/market-field-notes.md)).
-- **Observed vs. Simulated:** Historical backtest fill rates (`docs/backtest-report.md`) and `100/1,000/10,000` scalability tests (`docs/relayer-benchmark.md`) are simulated over real data / local mock RPC and are kept strictly separate from live Testnet receipts.
+- **Unaudited Testnet Prototype:** `16` Rust + `15` TS tests pass, but no independent third-party audit exists yet ([`docs/security-model.md`](docs/security-model.md)).
+- **Unvalidated External Interviews:** External lender and maintainer interviews stand at **`0`** logged sessions; Smoothie is a proposed integration ([`docs/market-field-notes.md`](docs/market-field-notes.md)).
+- **Observed vs. Simulated:** Historical backtest fill rates and `10k` relayer benchmarks are simulated over observed data / local mock RPC, strictly separated from live Testnet proofs.
 - **Early-Mode Limit:** Ledger-close watching cannot front-run a single-transaction atomic flash drain.
 
 <div align="center">

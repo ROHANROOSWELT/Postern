@@ -109,12 +109,12 @@ export function ConsolePage() {
     setRoute,
   } = usePostern();
 
-  // Sign Exit form state
+  // Sign Exit form state (default 17,280 ledgers = ~24h to survive multi-hour crunches)
   const [mode, setMode] = useState<"wait" | "early">("wait");
   const [amount, setAmount] = useState("100");
   const [floor, setFloor] = useState("99");
   const [trigger, setTrigger] = useState("120");
-  const [expiry, setExpiry] = useState("720");
+  const [expiry, setExpiry] = useState("17280");
 
   // Clean progressive disclosures (collapsed by default!)
   const [showPoolDetails, setShowPoolDetails] = useState(false);
@@ -148,7 +148,11 @@ export function ConsolePage() {
   const parsedExpiry = Number(expiry);
   const approxMinutes = Number.isFinite(parsedExpiry)
     ? Math.max(1, Math.round((parsedExpiry * 5) / 60))
-    : 60;
+    : 1440;
+  const approxExpiryLabel =
+    approxMinutes >= 120
+      ? `~${Math.round(approxMinutes / 60)}h`
+      : `~${approxMinutes} min`;
 
   const canSign =
     !busy &&
@@ -853,7 +857,7 @@ export function ConsolePage() {
               >
                 <span className="inline-flex items-center gap-1.5">
                   <ShieldCheck className="size-3.5 text-primary" />
-                  Valid for ~{approxMinutes} min · CAP-85 code pinned
+                  Valid for {approxExpiryLabel} · CAP-85 code pinned
                 </span>
                 <ChevronDown
                   className={cn(
@@ -871,24 +875,54 @@ export function ConsolePage() {
                     transition={SPRING_CRISP}
                     className="overflow-hidden"
                   >
-                    <div className="mt-3 flex items-center justify-between gap-3">
-                      <label
-                        htmlFor="exit-expiry"
-                        className="text-xs text-muted-foreground"
-                      >
-                        Expiry window (ledgers)
-                      </label>
-                      <Input
-                        id="exit-expiry"
-                        type="number"
-                        min={5}
-                        max={17280}
-                        disabled={!canSign}
-                        value={expiry}
-                        onChange={(e) => setExpiry(e.target.value)}
-                        className="surface-inset h-9 w-32 rounded-xl font-mono text-xs tabular-nums"
-                        required
-                      />
+                    <div className="mt-3 flex flex-col gap-2">
+                      <div className="flex items-center justify-between gap-3">
+                        <label
+                          htmlFor="exit-expiry"
+                          className="text-xs text-muted-foreground"
+                        >
+                          Expiry window (ledgers)
+                        </label>
+                        <div className="flex items-center gap-1.5">
+                          {(
+                            [
+                              { label: "1h", val: "720" },
+                              { label: "6h", val: "4320" },
+                              { label: "12h", val: "8640" },
+                              { label: "24h", val: "17280" },
+                            ] as const
+                          ).map((preset) => (
+                            <button
+                              key={preset.val}
+                              type="button"
+                              disabled={!canSign}
+                              onClick={() => setExpiry(preset.val)}
+                              className={cn(
+                                "cursor-pointer rounded-full border px-2 py-0.5 font-mono text-[10px] transition active:scale-95 disabled:opacity-40",
+                                expiry === preset.val
+                                  ? "border-primary bg-primary/15 text-primary"
+                                  : "border-border/80 bg-secondary/60 text-muted-foreground hover:text-foreground",
+                              )}
+                            >
+                              {preset.label}
+                            </button>
+                          ))}
+                          <Input
+                            id="exit-expiry"
+                            type="number"
+                            min={5}
+                            max={17280}
+                            disabled={!canSign}
+                            value={expiry}
+                            onChange={(e) => setExpiry(e.target.value)}
+                            className="surface-inset h-8 w-24 rounded-xl font-mono text-xs tabular-nums"
+                            required
+                          />
+                        </div>
+                      </div>
+                      <p className="text-[11px] text-muted-foreground/80">
+                        Longer windows survive multi-hour crunches (backtest medians: 2.5h–4h). Revoke anytime on-chain via Cancel.
+                      </p>
                     </div>
                   </motion.div>
                 ) : null}
