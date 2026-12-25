@@ -1,0 +1,671 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import http, { type IncomingMessage, type ServerResponse } from "node:http";
+import path from "node:path";
+import {
+  inspectBundleOffline,
+  type SignedExitBundle,
+  type TryLandResult,
+} from "../sdk/index.js";
+import {
+  runDeduplicatedLedgerTick,
+  type TrackedExitItem as StoredExit,
+} from "./relayer-engine.js";
+
+export type { StoredExit };
+
+export interface RelayerAppOptions {
+  dataDir: string;
+  relayerPublicKey: string;
+  getLatestLedger: () => Promise<number>;
+  readPoolCash: (target: string, token: string) => Promise<bigint | null>;
+  executeLand: (bundle: SignedExitBundle) => Promise<TryLandResult>;
+  maxBodyBytes?: number;
+  maxWatchingExits?: number;
+  maxWatchingPerSigner?: number;
+  maxCompletedHistory?: number;
+  rateLimitWindowMs?: number;
+  rateLimitMaxReads?: number;
+  rateLimitMaxWrites?: number;
+  rateLimitMaxWritesPerSigner?: number;
+  trustProxy?: boolean;
+  proxySecret?: string;
+}
+
+export interface RelayerSummary {
+  ticketHex: string;
+  signer: string;
+  state: StoredExit["state"];
+  txHash: string | null;
+  ledger: number | null;
+  gain: string | null;
+  lastReason: string | null;
+  attempts: number;
+  updatedAt: number;
+  relayerPublicKey: string;
+}
+
+export interface RelayerApp {
+  server: http.Server;
+  exits: Map<string, StoredExit>;
+  loadExits: () => void;
+  saveExits: () => void;
+  pollOnce: () => Promise<void>;
+  attemptExit: (item: StoredExit) => Promise<StoredExit>;
+  getLatestLedgerCached: () => number;
+}
+
+export function exitStoreKey(signer: string, ticketHex: string): string {
+  return `${signer}:${ticketHex.toLowerCase()}`;
+}
+
+function timingSafeMatch(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+class SlidingWindowLimiter {
+  private readonly buckets = new Map<string, number[]>();
+
+  check(
+    key: string,
+    maxRequests: number,
+    windowMs: number,
+    now = Date.now(),
+  ): { allowed: boolean; retryAfterSec: number } {
+    if (maxRequests <= 0) return { allowed: true, retryAfterSec: 0 };
+    const cutoff = now - windowMs;
+    const prev = this.buckets.get(key) ?? [];
+    const recent = prev.filter((ts) => ts > cutoff);
+    if (recent.length >= maxRequests) {
+      const oldest = recent[0] ?? now;
+      const retryAfterSec = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
+      this.buckets.set(key, recent);
+      return { allowed: false, retryAfterSec };
+    }
+    recent.push(now);
+    this.buckets.set(key, recent);
+    // Keep bucket map bounded against IP spray
+    if (this.buckets.size > 10_000) {
+      for (const [k, stamps] of this.buckets) {
+        if (stamps.every((ts) => ts <= cutoff)) {
+          this.buckets.delete(k);
+        }
+      }
+    }
+    return { allowed: true, retryAfterSec: 0 };
+  }
+}
+
+function extractHeaderString(
+  header: string | string[] | undefined,
+): string | undefined {
+  if (Array.isArray(header)) return header[0]?.trim() || undefined;
+  return typeof header === "string" && header.trim().length > 0
+    ? header.trim()
+    : undefined;
+}
+
+export function resolveClientIp(
+  req: IncomingMessage,
+  options: { trustProxy: boolean; proxySecret?: string },
+): string {
+  const secretHeader = extractHeaderString(req.headers["x-postern-proxy-secret"]);
+  const hasValidProxySecret =
+    Boolean(options.proxySecret) &&
+    Boolean(secretHeader) &&
+    timingSafeMatch(secretHeader!, options.proxySecret!);
+
+  // Only trust forwarded IP headers when explicitly behind a trusted proxy
+  // (e.g. Vercel serverless proxy with matching secret, or trustProxy=true).
+  // On untrusted direct requests, ignore X-Forwarded-For to prevent IP spoofing.
+  if (hasValidProxySecret || options.trustProxy) {
+    const xff = extractHeaderString(req.headers["x-forwarded-for"]);
+    if (xff) {
+      const firstIp = xff.split(",")[0]?.trim();
+      if (firstIp) return firstIp;
+    }
+    const realIp = extractHeaderString(req.headers["x-real-ip"]);
+    if (realIp) return realIp;
+  }
+
+  return req.socket?.remoteAddress ?? "unknown";
+}
+
+function sendJson(
+  res: ServerResponse,
+  status: number,
+  body: unknown,
+  extraHeaders?: Record<string, string>,
+) {
+  const payload = JSON.stringify(body);
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+    "Cache-Control": "no-store",
+    ...extraHeaders,
+  });
+  res.end(payload);
+}
+
+async function readJsonBody(
+  req: IncomingMessage,
+  maxBodyBytes: number,
+): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > maxBodyBytes) {
+        const err = new Error("Payload too large.");
+        (err as Error & { statusCode?: number }).statusCode = 413;
+        reject(err);
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      try {
+        const text = Buffer.concat(chunks).toString("utf8").trim();
+        resolve(text ? JSON.parse(text) : {});
+      } catch {
+        const err = new Error("Invalid JSON body.");
+        (err as Error & { statusCode?: number }).statusCode = 400;
+        reject(err);
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
+  const maxBodyBytes = options.maxBodyBytes ?? 32 * 1024;
+  const maxWatchingExits = Math.max(1, options.maxWatchingExits ?? 250);
+  const maxWatchingPerSigner = Math.max(1, options.maxWatchingPerSigner ?? 25);
+  const maxCompletedHistory = Math.max(1, options.maxCompletedHistory ?? 250);
+  const rateLimitWindowMs = Math.max(1000, options.rateLimitWindowMs ?? 60_000);
+  const rateLimitMaxReads = options.rateLimitMaxReads ?? 120;
+  const rateLimitMaxWrites = options.rateLimitMaxWrites ?? 30;
+  const rateLimitMaxWritesPerSigner = options.rateLimitMaxWritesPerSigner ?? 20;
+  const trustProxy = options.trustProxy ?? false;
+  const proxySecret = options.proxySecret?.trim() || undefined;
+
+  const startedAt = Date.now();
+  const exitsFile = path.join(options.dataDir, "exits.json");
+  const exits = new Map<string, StoredExit>();
+  const inFlightKeys = new Set<string>();
+  const readLimiter = new SlidingWindowLimiter();
+  const writeIpLimiter = new SlidingWindowLimiter();
+  const writeSignerLimiter = new SlidingWindowLimiter();
+
+  let latestLedger = 0;
+  let polling = false;
+
+  function ensureDataDir() {
+    fs.mkdirSync(options.dataDir, { recursive: true, mode: 0o700 });
+  }
+
+  function loadExits() {
+    exits.clear();
+    try {
+      if (!fs.existsSync(exitsFile)) return;
+      const raw = JSON.parse(fs.readFileSync(exitsFile, "utf8")) as StoredExit[];
+      if (!Array.isArray(raw)) return;
+      for (const item of raw) {
+        if (item?.ticketHex && item.bundle?.authEntryXdr && item.bundle?.signer) {
+          const normalizedTicket = item.ticketHex.toLowerCase();
+          const key = exitStoreKey(item.bundle.signer, normalizedTicket);
+          exits.set(key, { ...item, ticketHex: normalizedTicket });
+        }
+      }
+    } catch {
+      // Start fresh if state file is unreadable.
+    }
+  }
+
+  /**
+   * Persists EVERY active ("watching") exit without ever dropping or truncating them,
+   * plus up to `maxCompletedHistory` of the newest terminal exits.
+   * Uses atomic temp-file write + rename to prevent corrupt state files.
+   */
+  function saveExits() {
+    ensureDataDir();
+    const watching: StoredExit[] = [];
+    const terminal: StoredExit[] = [];
+
+    for (const item of exits.values()) {
+      if (item.state === "watching") {
+        watching.push(item);
+      } else {
+        terminal.push(item);
+      }
+    }
+
+    watching.sort((a, b) => a.addedAt - b.addedAt);
+    terminal.sort((a, b) => b.updatedAt - a.updatedAt);
+
+    // Prune ONLY oldest terminal records beyond maxCompletedHistory; NEVER drop active exits.
+    const keptTerminal = terminal.slice(0, maxCompletedHistory);
+    const prunedTerminal = terminal.slice(maxCompletedHistory);
+    for (const old of prunedTerminal) {
+      exits.delete(exitStoreKey(old.bundle.signer, old.ticketHex));
+    }
+
+    const toPersist = [...watching, ...keptTerminal];
+    const tmpFile = `${exitsFile}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(toPersist, null, 2), { mode: 0o600 });
+    fs.renameSync(tmpFile, exitsFile);
+  }
+
+  function countWatching(): number {
+    let n = 0;
+    for (const item of exits.values()) {
+      if (item.state === "watching") n += 1;
+    }
+    return n;
+  }
+
+  function countWatchingForSigner(signer: string): number {
+    let n = 0;
+    for (const item of exits.values()) {
+      if (item.state === "watching" && item.bundle.signer === signer) n += 1;
+    }
+    return n;
+  }
+
+  function findByTicket(ticketHex: string, signer?: string): StoredExit[] {
+    const norm = ticketHex.toLowerCase();
+    if (signer) {
+      const exact = exits.get(exitStoreKey(signer, norm));
+      return exact ? [exact] : [];
+    }
+    const matches: StoredExit[] = [];
+    for (const item of exits.values()) {
+      if (item.ticketHex === norm) {
+        matches.push(item);
+      }
+    }
+    return matches;
+  }
+
+  function summarize(item: StoredExit): RelayerSummary {
+    return {
+      ticketHex: item.ticketHex,
+      signer: item.bundle.signer,
+      state: item.state,
+      txHash: item.txHash ?? null,
+      ledger: item.ledger ?? null,
+      gain: item.gain ?? null,
+      lastReason: item.lastReason ?? null,
+      attempts: item.attempts,
+      updatedAt: item.updatedAt,
+      relayerPublicKey: options.relayerPublicKey,
+    };
+  }
+
+  function checkCapacityForNewExit(
+    signer: string,
+  ): { ok: true } | { ok: false; status: number; error: string } {
+    if (countWatching() >= maxWatchingExits) {
+      return {
+        ok: false,
+        status: 503,
+        error: `Relayer queue is full (${maxWatchingExits} active exits). Try again later.`,
+      };
+    }
+    if (countWatchingForSigner(signer) >= maxWatchingPerSigner) {
+      return {
+        ok: false,
+        status: 429,
+        error: `Signer active exit limit reached (${maxWatchingPerSigner} watching exits).`,
+      };
+    }
+    return { ok: true };
+  }
+
+  async function attemptExit(item: StoredExit): Promise<StoredExit> {
+    if (item.state !== "watching") return item;
+    const key = exitStoreKey(item.bundle.signer, item.ticketHex);
+    if (inFlightKeys.has(key)) return item;
+    inFlightKeys.add(key);
+    item.attempts += 1;
+    item.updatedAt = Date.now();
+    try {
+      const result = await options.executeLand(item.bundle);
+      if (item.state !== "watching") return item;
+      if (result.status === "landed") {
+        item.state = "landed";
+        item.txHash = result.txHash;
+        item.ledger = result.ledger;
+        item.gain = result.gain.toString();
+        item.lastReason = undefined;
+      } else if (result.status === "cancelled" || result.status === "expired") {
+        item.state = result.status;
+        item.lastReason = result.reason;
+      } else if (result.status === "already_used") {
+        item.state = "used";
+        item.lastReason = result.reason;
+      } else if (result.status === "preflight_rejected") {
+        item.lastReason = result.errorName
+          ? `#${result.contractErrorCode} ${result.errorName}: ${result.reason}`
+          : result.reason;
+        if (!result.retryable) {
+          item.state = "refused";
+        }
+      } else if (result.status === "failed_onchain") {
+        item.lastReason = result.error;
+      }
+    } catch (err) {
+      item.lastReason =
+        err instanceof Error ? err.message.split("\n")[0] : "Relayer RPC error";
+    } finally {
+      inFlightKeys.delete(key);
+    }
+    saveExits();
+    return item;
+  }
+
+  async function pollOnce(): Promise<void> {
+    if (polling) return;
+    const watchingItems = Array.from(exits.values()).filter(
+      (e) => e.state === "watching",
+    );
+    if (watchingItems.length === 0) return;
+
+    polling = true;
+    try {
+      const ledger = await options.getLatestLedger();
+      if (ledger <= latestLedger) return;
+      latestLedger = ledger;
+
+      await runDeduplicatedLedgerTick({
+        ledger,
+        items: watchingItems,
+        readPoolCash: options.readPoolCash,
+        onActionable: async (item) => {
+          await attemptExit(item);
+        },
+      });
+      saveExits();
+    } catch {
+      // Retry next interval.
+    } finally {
+      polling = false;
+    }
+  }
+
+  const httpServer = http.createServer((req, res) => {
+    void (async () => {
+      if (req.method === "OPTIONS") {
+        res.writeHead(204, {
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+          "Access-Control-Allow-Headers": "Content-Type",
+        });
+        res.end();
+        return;
+      }
+
+      const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
+      const pathname = url.pathname.replace(/\/+$/u, "") || "/";
+      const clientIp = resolveClientIp(req, { trustProxy, proxySecret });
+
+      // Apply per-IP sliding-window rate limits (separate buckets for reads vs writes)
+      const isWrite = req.method === "POST";
+      const ipLimit = isWrite
+        ? writeIpLimiter.check(clientIp, rateLimitMaxWrites, rateLimitWindowMs)
+        : readLimiter.check(clientIp, rateLimitMaxReads, rateLimitWindowMs);
+      if (!ipLimit.allowed) {
+        sendJson(
+          res,
+          429,
+          { ok: false, error: "Rate limit exceeded. Try again shortly." },
+          { "Retry-After": String(ipLimit.retryAfterSec) },
+        );
+        return;
+      }
+
+      try {
+        if (req.method === "GET" && (pathname === "/" || pathname === "/health")) {
+          try {
+            latestLedger = await options.getLatestLedger();
+          } catch {
+            // Use cached ledger.
+          }
+          const all = Array.from(exits.values());
+          sendJson(res, 200, {
+            ok: true,
+            service: "postern-relayer",
+            network: "testnet",
+            relayerPublicKey: options.relayerPublicKey,
+            latestLedger,
+            watchedCount: all.filter((e) => e.state === "watching").length,
+            maxWatchingExits,
+            landedCount: all.filter((e) => e.state === "landed").length,
+            totalTracked: all.length,
+            uptimeSeconds: Math.floor((Date.now() - startedAt) / 1000),
+          });
+          return;
+        }
+
+        if (req.method === "POST" && pathname === "/api/exits") {
+          const body = (await readJsonBody(req, maxBodyBytes)) as {
+            bundle?: SignedExitBundle;
+          };
+          const bundle = body?.bundle ?? (body as unknown as SignedExitBundle);
+          if (
+            !bundle ||
+            typeof bundle !== "object" ||
+            typeof bundle.authEntryXdr !== "string"
+          ) {
+            sendJson(res, 400, { ok: false, error: "Missing SignedExitBundle payload." });
+            return;
+          }
+          if (bundle.network !== "testnet") {
+            sendJson(res, 400, { ok: false, error: "Testnet bundles only." });
+            return;
+          }
+          const inspection = inspectBundleOffline(bundle);
+          if (!inspection.valid || !inspection.signatureVerified) {
+            sendJson(res, 400, {
+              ok: false,
+              error:
+                inspection.errors[0] ?? "Invalid Ed25519 Soroban authorization entry.",
+            });
+            return;
+          }
+
+          const signerLimit = writeSignerLimiter.check(
+            bundle.signer,
+            rateLimitMaxWritesPerSigner,
+            rateLimitWindowMs,
+          );
+          if (!signerLimit.allowed) {
+            sendJson(
+              res,
+              429,
+              { ok: false, error: "Signer rate limit exceeded. Try again shortly." },
+              { "Retry-After": String(signerLimit.retryAfterSec) },
+            );
+            return;
+          }
+
+          const ticketHex = bundle.terms.ticketHex.toLowerCase();
+          const key = exitStoreKey(bundle.signer, ticketHex);
+          let item = exits.get(key);
+          if (!item) {
+            const cap = checkCapacityForNewExit(bundle.signer);
+            if (!cap.ok) {
+              sendJson(res, cap.status, { ok: false, error: cap.error });
+              return;
+            }
+            item = {
+              ticketHex,
+              bundle,
+              state: "watching",
+              addedAt: Date.now(),
+              updatedAt: Date.now(),
+              attempts: 0,
+            };
+            exits.set(key, item);
+            saveExits();
+          }
+
+          await attemptExit(item);
+          sendJson(res, 200, {
+            ok: true,
+            exit: summarize(item),
+          });
+          return;
+        }
+
+        const statusMatch = pathname.match(/^\/api\/exits\/([0-9a-fA-F]{64})$/u);
+        if (req.method === "GET" && statusMatch?.[1]) {
+          const signerParam = url.searchParams.get("signer")?.trim() || undefined;
+          const matches = findByTicket(statusMatch[1], signerParam);
+          if (matches.length === 0) {
+            sendJson(res, 404, { ok: false, error: "Exit ticket not registered." });
+            return;
+          }
+          if (matches.length > 1) {
+            sendJson(res, 409, {
+              ok: false,
+              error: "Multiple signers registered this ticket; specify ?signer=<G...>.",
+            });
+            return;
+          }
+          sendJson(res, 200, {
+            ok: true,
+            exit: summarize(matches[0]!),
+          });
+          return;
+        }
+
+        const landMatch = pathname.match(/^\/api\/exits\/([0-9a-fA-F]{64})\/land$/u);
+        if (req.method === "POST" && landMatch?.[1]) {
+          const urlTicketHex = landMatch[1].toLowerCase();
+          const body = (await readJsonBody(req, maxBodyBytes)) as {
+            bundle?: SignedExitBundle;
+            signer?: string;
+          };
+
+          let item: StoredExit | undefined;
+
+          if (body?.bundle !== undefined) {
+            const bundle = body.bundle;
+            if (!bundle || typeof bundle !== "object" || typeof bundle.authEntryXdr !== "string") {
+              sendJson(res, 400, { ok: false, error: "Invalid SignedExitBundle payload." });
+              return;
+            }
+            if (bundle.network !== "testnet") {
+              sendJson(res, 400, { ok: false, error: "Testnet bundles only." });
+              return;
+            }
+            // Enforce exact match between URL ticket and bundle ticket BEFORE inspecting or registering
+            if (
+              typeof bundle.terms?.ticketHex !== "string" ||
+              bundle.terms.ticketHex.toLowerCase() !== urlTicketHex
+            ) {
+              sendJson(res, 400, {
+                ok: false,
+                error: "Bundle ticket does not match URL ticket.",
+              });
+              return;
+            }
+            const check = inspectBundleOffline(bundle);
+            if (!check.valid || !check.signatureVerified) {
+              sendJson(res, 400, {
+                ok: false,
+                error: check.errors[0] ?? "Invalid Ed25519 Soroban authorization entry.",
+              });
+              return;
+            }
+
+            const signerLimit = writeSignerLimiter.check(
+              bundle.signer,
+              rateLimitMaxWritesPerSigner,
+              rateLimitWindowMs,
+            );
+            if (!signerLimit.allowed) {
+              sendJson(
+                res,
+                429,
+                { ok: false, error: "Signer rate limit exceeded. Try again shortly." },
+                { "Retry-After": String(signerLimit.retryAfterSec) },
+              );
+              return;
+            }
+
+            const key = exitStoreKey(bundle.signer, urlTicketHex);
+            item = exits.get(key);
+            if (!item) {
+              const cap = checkCapacityForNewExit(bundle.signer);
+              if (!cap.ok) {
+                sendJson(res, cap.status, { ok: false, error: cap.error });
+                return;
+              }
+              item = {
+                ticketHex: urlTicketHex,
+                bundle,
+                state: "watching",
+                addedAt: Date.now(),
+                updatedAt: Date.now(),
+                attempts: 0,
+              };
+              exits.set(key, item);
+              saveExits();
+            }
+          } else {
+            const signerParam =
+              url.searchParams.get("signer")?.trim() ||
+              (typeof body?.signer === "string" ? body.signer.trim() : undefined);
+            const matches = findByTicket(urlTicketHex, signerParam);
+            if (matches.length === 0) {
+              sendJson(res, 404, { ok: false, error: "Exit ticket not found on relayer." });
+              return;
+            }
+            if (matches.length > 1) {
+              sendJson(res, 409, {
+                ok: false,
+                error:
+                  "Multiple signers registered this ticket; provide the bundle or ?signer=<G...>.",
+              });
+              return;
+            }
+            item = matches[0];
+          }
+
+          await attemptExit(item!);
+          sendJson(res, 200, {
+            ok: true,
+            exit: summarize(item!),
+          });
+          return;
+        }
+
+        sendJson(res, 404, { ok: false, error: "Not found." });
+      } catch (err) {
+        const statusCode =
+          (err as Error & { statusCode?: number })?.statusCode ?? 500;
+        const msg = err instanceof Error ? err.message : "Internal server error.";
+        sendJson(res, statusCode, { ok: false, error: msg });
+      }
+    })();
+  });
+
+  return {
+    server: httpServer,
+    exits,
+    loadExits,
+    saveExits,
+    pollOnce,
+    attemptExit,
+    getLatestLedgerCached: () => latestLedger,
+  };
+}

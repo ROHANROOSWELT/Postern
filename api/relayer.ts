@@ -5,10 +5,21 @@ type VercelReq = IncomingMessage & {
   body?: unknown;
 };
 
+function firstHeader(value: string | string[] | undefined): string | undefined {
+  if (Array.isArray(value)) return value[0]?.trim() || undefined;
+  return typeof value === "string" && value.trim().length > 0
+    ? value.trim()
+    : undefined;
+}
+
 /**
  * Same-origin HTTPS proxy on Vercel -> Azure VM Postern Relayer backend.
  * Reads `POSTERN_RELAYER_URL` strictly from Vercel environment variables
  * (zero hardcoded IPs in git; falls back cleanly to 503 when unset).
+ *
+ * Forwards real client IP via `X-Forwarded-For` (plus optional `X-Postern-Proxy-Secret`)
+ * and optional `?signer=<G...>` query parameter so upstream per-IP rate limiting and
+ * signer-scoped ticket lookups work accurately behind Vercel.
  */
 export default async function handler(req: VercelReq, res: ServerResponse) {
   const upstreamBase = process.env.POSTERN_RELAYER_URL?.replace(/\/+$/u, "");
@@ -40,7 +51,15 @@ export default async function handler(req: VercelReq, res: ServerResponse) {
     return;
   }
 
-  const targetUrl = `${upstreamBase}${targetPath}`;
+  // Forward optional `?signer=G...` query parameter for signer-scoped lookups
+  const rawSigner = req.query?.signer;
+  const signerParam = Array.isArray(rawSigner) ? rawSigner[0] : rawSigner;
+  const querySuffix =
+    typeof signerParam === "string" && /^G[A-Z2-7]{55}$/u.test(signerParam.trim())
+      ? `?signer=${encodeURIComponent(signerParam.trim())}`
+      : "";
+
+  const targetUrl = `${upstreamBase}${targetPath}${querySuffix}`;
 
   try {
     let bodyText: string | undefined;
@@ -57,12 +76,27 @@ export default async function handler(req: VercelReq, res: ServerResponse) {
       }
     }
 
+    const upstreamHeaders: Record<string, string> = {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    };
+
+    const clientIp =
+      firstHeader(req.headers["x-forwarded-for"])?.split(",")[0]?.trim() ||
+      firstHeader(req.headers["x-real-ip"]) ||
+      req.socket?.remoteAddress;
+    if (clientIp) {
+      upstreamHeaders["X-Forwarded-For"] = clientIp;
+    }
+
+    const proxySecret = process.env.POSTERN_PROXY_SECRET?.trim();
+    if (proxySecret) {
+      upstreamHeaders["X-Postern-Proxy-Secret"] = proxySecret;
+    }
+
     const upstream = await fetch(targetUrl, {
       method: req.method ?? "GET",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
+      headers: upstreamHeaders,
       body: bodyText && bodyText.length > 0 ? bodyText : undefined,
       signal: AbortSignal.timeout(25_000),
     });
@@ -73,6 +107,10 @@ export default async function handler(req: VercelReq, res: ServerResponse) {
       "Content-Type",
       upstream.headers.get("content-type") ?? "application/json; charset=utf-8",
     );
+    const retryAfter = upstream.headers.get("retry-after");
+    if (retryAfter) {
+      res.setHeader("Retry-After", retryAfter);
+    }
     res.setHeader("Cache-Control", "no-store");
     res.end(text);
   } catch (err) {

@@ -1646,7 +1646,10 @@ export function PosternProvider({ children }: { children: ReactNode }) {
 
             // Sync with Cloud Relayer first if online (may have already landed autonomously!)
             if (cloudRelayerRef.current) {
-              const cloud = await fetchCloudExitStatus(row.bundle.terms.ticketHex);
+              const cloud = await fetchCloudExitStatus(
+                row.bundle.terms.ticketHex,
+                row.bundle.signer,
+              );
               if (cloud && cloud.state !== "watching") {
                 const idx = updatedRows.findIndex(
                   (r) => r.bundle.terms.ticketHex === row.bundle.terms.ticketHex,

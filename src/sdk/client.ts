@@ -54,6 +54,7 @@ export interface RelayerHealthResponse {
 
 export interface RelayedExitRecord {
   ticketHex: string;
+  signer?: string;
   state: "watching" | "landed" | "cancelled" | "expired" | "used" | "refused";
   txHash: string | null;
   ledger: number | null;
@@ -115,8 +116,12 @@ export class PosternRelayerClient {
     return data.exit;
   }
 
-  async getExitStatus(ticketHex: string): Promise<RelayedExitRecord | null> {
-    const res = await this.fetchImpl(`${this.baseUrl}/api/exits/${ticketHex}`, {
+  async getExitStatus(
+    ticketHex: string,
+    signer?: string,
+  ): Promise<RelayedExitRecord | null> {
+    const query = signer ? `?signer=${encodeURIComponent(signer)}` : "";
+    const res = await this.fetchImpl(`${this.baseUrl}/api/exits/${ticketHex}${query}`, {
       headers: { Accept: "application/json" },
       signal: AbortSignal.timeout(Math.min(this.timeoutMs, 10_000)),
     });
@@ -296,8 +301,11 @@ export class PosternClient {
     return this.relayer.submitExit(bundle);
   }
 
-  async getRelayedExitStatus(ticketHex: string): Promise<RelayedExitRecord | null> {
-    return this.relayer.getExitStatus(ticketHex);
+  async getRelayedExitStatus(
+    ticketHex: string,
+    signer?: string,
+  ): Promise<RelayedExitRecord | null> {
+    return this.relayer.getExitStatus(ticketHex, signer);
   }
 
   async triggerRelayerLand(bundle: SignedExitBundle): Promise<RelayedExitRecord> {

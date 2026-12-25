@@ -73,9 +73,11 @@ export async function registerExitWithCloudRelayer(
 
 export async function fetchCloudExitStatus(
   ticketHex: string,
+  signer?: string,
 ): Promise<RelayedExitStatus | null> {
   try {
-    const res = await fetch(`${getRelayerBase()}/api/exits/${ticketHex}`, {
+    const query = signer ? `?signer=${encodeURIComponent(signer)}` : "";
+    const res = await fetch(`${getRelayerBase()}/api/exits/${ticketHex}${query}`, {
       signal: AbortSignal.timeout(4000),
     });
     if (!res.ok) return null;
