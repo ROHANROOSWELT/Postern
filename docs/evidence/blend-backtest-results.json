@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2026-12-25T16:48:22.868369+00:00",
+  "generated_at_utc": "2026-12-25T17:21:43.889497+00:00",
   "methodology_note": "Observed reserve utilization and available cash are derived directly from Lendwise Stellar Mainnet Blend Fixed v2.1 hourly series. Wait-mode fill rates, median wait times, Early-mode escape rates, competing-withdrawal sensitivity, and bad-debt floor outcomes are SIMULATED over that historical data and must not be conflated with live Mainnet usage.",
   "observed_mainnet_reserves": {
     "USDC": {
@@ -185,10 +185,10 @@
         "competing_capture_pct": 0,
         "relayer_delay_hours": 1,
         "blocked_start_hours": 16,
-        "landed_exits": 15,
-        "expired_exits": 1,
-        "success_rate_pct": 93.75,
-        "median_wait_hours": 2.0,
+        "landed_exits": 14,
+        "expired_exits": 2,
+        "success_rate_pct": 87.5,
+        "median_wait_hours": 3.0,
         "p90_wait_hours": 5.0
       },
       {
@@ -227,8 +227,8 @@
         "landed_exits": 16,
         "expired_exits": 0,
         "success_rate_pct": 100.0,
-        "median_wait_hours": 2.5,
-        "p90_wait_hours": 5.0
+        "median_wait_hours": 3.5,
+        "p90_wait_hours": 6.0
       },
       {
         "withdraw_amount": 5000,
@@ -289,10 +289,10 @@
         "competing_capture_pct": 0,
         "relayer_delay_hours": 1,
         "blocked_start_hours": 345,
-        "landed_exits": 63,
-        "expired_exits": 282,
-        "success_rate_pct": 18.26,
-        "median_wait_hours": 3.0,
+        "landed_exits": 53,
+        "expired_exits": 292,
+        "success_rate_pct": 15.36,
+        "median_wait_hours": 4.0,
         "p90_wait_hours": 6.0
       },
       {
@@ -328,9 +328,9 @@
         "competing_capture_pct": 0,
         "relayer_delay_hours": 1,
         "blocked_start_hours": 345,
-        "landed_exits": 180,
-        "expired_exits": 165,
-        "success_rate_pct": 52.17,
+        "landed_exits": 174,
+        "expired_exits": 171,
+        "success_rate_pct": 50.43,
         "median_wait_hours": 10.0,
         "p90_wait_hours": 21.0
       },
@@ -393,10 +393,10 @@
         "competing_capture_pct": 0,
         "relayer_delay_hours": 1,
         "blocked_start_hours": 355,
-        "landed_exits": 42,
-        "expired_exits": 313,
-        "success_rate_pct": 11.83,
-        "median_wait_hours": 3.0,
+        "landed_exits": 28,
+        "expired_exits": 327,
+        "success_rate_pct": 7.89,
+        "median_wait_hours": 4.0,
         "p90_wait_hours": 6.0
       },
       {
@@ -432,9 +432,9 @@
         "competing_capture_pct": 0,
         "relayer_delay_hours": 1,
         "blocked_start_hours": 355,
-        "landed_exits": 128,
-        "expired_exits": 227,
-        "success_rate_pct": 36.06,
+        "landed_exits": 98,
+        "expired_exits": 257,
+        "success_rate_pct": 27.61,
         "median_wait_hours": 11.0,
         "p90_wait_hours": 21.0
       },
@@ -707,10 +707,10 @@
         "competing_capture_pct": 0,
         "relayer_delay_hours": 1,
         "blocked_start_hours": 9,
-        "landed_exits": 7,
-        "expired_exits": 2,
-        "success_rate_pct": 77.78,
-        "median_wait_hours": 3.0,
+        "landed_exits": 6,
+        "expired_exits": 3,
+        "success_rate_pct": 66.67,
+        "median_wait_hours": 3.5,
         "p90_wait_hours": 5.0
       },
       {
@@ -749,8 +749,8 @@
         "landed_exits": 9,
         "expired_exits": 0,
         "success_rate_pct": 100.0,
-        "median_wait_hours": 4.0,
-        "p90_wait_hours": 7.0
+        "median_wait_hours": 5.0,
+        "p90_wait_hours": 8.0
       },
       {
         "withdraw_amount": 5000,
@@ -811,11 +811,11 @@
         "competing_capture_pct": 0,
         "relayer_delay_hours": 1,
         "blocked_start_hours": 472,
-        "landed_exits": 12,
-        "expired_exits": 460,
-        "success_rate_pct": 2.54,
-        "median_wait_hours": 3.5,
-        "p90_wait_hours": 5.0
+        "landed_exits": 10,
+        "expired_exits": 462,
+        "success_rate_pct": 2.12,
+        "median_wait_hours": 4.0,
+        "p90_wait_hours": 6.0
       },
       {
         "withdraw_amount": 5000,
@@ -850,10 +850,10 @@
         "competing_capture_pct": 0,
         "relayer_delay_hours": 1,
         "blocked_start_hours": 472,
-        "landed_exits": 48,
-        "expired_exits": 424,
-        "success_rate_pct": 10.17,
-        "median_wait_hours": 12.5,
+        "landed_exits": 46,
+        "expired_exits": 426,
+        "success_rate_pct": 9.75,
+        "median_wait_hours": 13.0,
         "p90_wait_hours": 22.0
       },
       {
@@ -915,9 +915,9 @@
         "competing_capture_pct": 0,
         "relayer_delay_hours": 1,
         "blocked_start_hours": 832,
-        "landed_exits": 16,
-        "expired_exits": 816,
-        "success_rate_pct": 1.92,
+        "landed_exits": 13,
+        "expired_exits": 819,
+        "success_rate_pct": 1.56,
         "median_wait_hours": 4.0,
         "p90_wait_hours": 6.0
       },
@@ -954,9 +954,9 @@
         "competing_capture_pct": 0,
         "relayer_delay_hours": 1,
         "blocked_start_hours": 814,
-        "landed_exits": 70,
-        "expired_exits": 744,
-        "success_rate_pct": 8.6,
+        "landed_exits": 67,
+        "expired_exits": 747,
+        "success_rate_pct": 8.23,
         "median_wait_hours": 13.0,
         "p90_wait_hours": 22.0
       }

@@ -5,7 +5,7 @@
 - **Live Cloud App:** https://postern-phi.vercel.app
 - **Immutable Testnet Contract:** [`CBXSEN44U6VC7UXJWK46WWQQ7B5Z6DNUGS4AEGBDSYFK5H3MT5LWETQH`](https://stellar.expert/explorer/testnet/contract/CBXSEN44U6VC7UXJWK46WWQQ7B5Z6DNUGS4AEGBDSYFK5H3MT5LWETQH) (`6.2 KB`, zero admin keys, zero upgrade path)
 - **Live Cloud Relayer Health (Azure VM):** https://postern-phi.vercel.app/api/relayer/health (`GCENJUKUZNZGVKVAP46LVSDPGDY32G3KJS2TB3MJWFSLDSR5HGXTU5MC`)
-- **Standalone SDK Release:** https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.1
+- **Standalone SDK Release:** https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.2
 
 ---
 
@@ -15,10 +15,10 @@ Inspect the 5 core verified public Stellar Testnet receipts directly on Stellar.
 
 | # | Proof | Confirmed On-Chain Result | Direct Explorer Link |
 | :-: | :--- | :--- | :--- |
-| **1** | **Failed Exit at 0 Cash (Auth Preserved)** | `FAILED` at Ledger `6,406,644` (`#10 GainBelowFloor`) · Relayer A `GBFLNE…KLA3` | [View Fail Tx ↗](https://stellar.expert/explorer/testnet/tx/602ea90683441f129cfc9d85cffb5b7c87cf43c6c7eef1fcdebcf327967a0b26) |
+| **1** | **Failed Exit at 500 PUSD Partial Cash (Auth Preserved)** | `FAILED` at Ledger `6,406,644` (`#10 GainBelowFloor`, 500 vs 1,000 floor) · Relayer A `GBFLNE…KLA3` | [View Fail Tx ↗](https://stellar.expert/explorer/testnet/tx/602ea90683441f129cfc9d85cffb5b7c87cf43c6c7eef1fcdebcf327967a0b26) |
 | **2** | **Byte-Identical Retry by Different Relayer** | `SUCCESS` at Ledger `6,406,649` · Relayer B `GCA2QR…BWP4` submits identical XDR → **`+1,000 PUSD`** to lender | [View Retry Tx ↗](https://stellar.expert/explorer/testnet/tx/284213191e240242def8c5eb273b7c938c8c788b39783f0a6c4a781b9af7cb03) |
 | **3** | **Bad-Debt Shield (600 vs. 990 PUSD)** | After 400 PUSD write-off, plain pre-signed tx silently pays `600 PUSD` (position closed); Postern preflight refuses `< 990 PUSD` (deposit intact) | [View Plain Loss Tx ↗](https://stellar.expert/explorer/testnet/tx/0142201d832e9c83f04d3221b1ab5113c780311e3a0da11fb5837e757e84011b) |
-| **4** | **Unmodified Blend V2 Exit** | `SUCCESS` · Unrelated relayer lands **`+4 XLM`** on unmodified Blend V2 (`0.00619 XLM` fee) | [Saved Offline-Checked Tx ↗](https://stellar.expert/explorer/testnet/tx/a0a35757ebf04f5022f4858658dcbd94156f91b2ee370cec6dfe48dd62dbb94b) · [Live Smoke Tx ↗](https://stellar.expert/explorer/testnet/tx/e58503306e408c2fc296969c1e9ed403864fb75241ca016ade54669c7d38b4aa) |
+| **4** | **Unmodified Blend V2 Exit** | `SUCCESS` · Unrelated relayer lands **`+4 XLM`** on unmodified Blend V2 (`e58503…` steady-state fee **`0.00619 XLM`**; saved offline-checked `a0a357…` paid `72.06 XLM` including TTL/footprint restore) | [Live Run `e58503…` ↗](https://stellar.expert/explorer/testnet/tx/e58503306e408c2fc296969c1e9ed403864fb75241ca016ade54669c7d38b4aa) · [Saved XDR `a0a357…` ↗](https://stellar.expert/explorer/testnet/tx/a0a35757ebf04f5022f4858658dcbd94156f91b2ee370cec6dfe48dd62dbb94b) |
 | **5** | **Hosted Azure Cloud Relayer** | `SUCCESS` at Ledger `6,420,913` · Azure relayer `GCENJU…U5MC` lands **`+25 XLM`** (`0.00367 XLM` fee) | [View Azure Relay Tx ↗](https://stellar.expert/explorer/testnet/tx/133f2aded92738a32b2117a6ca6897dafe35d948670f28a9d093a4033811f6ca) |
 
 **3-Second Offline Cryptographic Re-Verification (Zero RPC Calls):**

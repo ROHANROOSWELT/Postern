@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 
 const ZERO_WAIT_RECEIPTS = [
   {
-    label: "Fail @ 0 cash",
+    label: "Fail @ 500 cash",
     tx: "602ea90683441f129cfc9d85cffb5b7c87cf43c6c7eef1fcdebcf327967a0b26",
   },
   {

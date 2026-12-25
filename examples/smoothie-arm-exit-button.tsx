@@ -1,13 +1,13 @@
 /**
- * Drop-in B2B2C integration example for Stellar Blend dashboards (e.g. Smoothie)
+ * Drop-in React integration example for Stellar Blend dashboards (e.g. Smoothie)
  * or consumer wallets (e.g. Meru / Varial).
  *
- * Adds a zero-custody "Arm Protected Exit" button next to any Blend V2 position in <50 lines:
+ * Adds a zero-custody "Arm Protected Exit" button next to any Blend V2 position:
  * - Zero custody & zero smart-contract migration on Blend V2.
- * - Frontend sponsors only ~0.00619 XLM per landed exit via PosternRelayerClient.
+ * - Frontend sponsors ~0.00619 XLM per landed exit via PosternRelayerClient.
  *
  * Install:
- *   npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.1/postern-sdk-0.1.1.tgz @stellar/stellar-sdk @stellar/freighter-api
+ *   npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.2/postern-sdk-0.1.2.tgz @stellar/stellar-sdk @stellar/freighter-api
  */
 import { useState } from "react";
 import { signAuthEntry } from "@stellar/freighter-api";
@@ -25,6 +25,15 @@ import {
 } from "@postern/sdk/adapters";
 
 const postern = new PosternClient(); // Uses immutable Testnet Postern + live Cloud Relayer
+
+function decodeSignatureBytes(raw: unknown): Uint8Array {
+  if (raw instanceof Uint8Array) return raw;
+  if (typeof raw === "string") {
+    const bin = globalThis.atob(raw.trim());
+    return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  }
+  throw new Error("Unsupported Freighter signature format");
+}
 
 export interface ArmBlendExitButtonProps {
   /** Connected user's Stellar public key (G...) */
@@ -61,7 +70,7 @@ export function ArmBlendExitButton({
         postern.getLatestLedger(),
       ]);
 
-      // 1. Build Blend V2 exit offline (works even when pool cash is 0!)
+      // 1. Build Blend V2 exit offline (works even when pool cash is 0)
       const built = buildBlendExit({
         posternId: postern.posternId,
         poolId,
@@ -71,22 +80,25 @@ export function ArmBlendExitButton({
         minGain: minPayoutFloor,
         cashBelow: earlyCashTrigger,
         code: wasmHashHex,
-        validUntil: latestLedger + DEFAULT_EXIT_EXPIRY_LEDGERS, // 17,280 ledgers (~24 hours)
+        validUntil: latestLedger + DEFAULT_EXIT_EXPIRY_LEDGERS, // 17,280 ledgers (~24h)
         ticket: randomBytes32Hex(),
         requestType: BlendRequestType.Withdraw,
       });
 
       // 2. Ask user's wallet (Freighter / SEP-43) to sign detached SorobanAuthorizationEntry
       setStatus("Approve minimum payout floor in Freighter…");
-      const bundle = await postern.signExit(built, async (preimageXdr) => {
-        const res = await signAuthEntry(preimageXdr, {
+      const bundle = await postern.signExit(built, async (preimage) => {
+        const res = await signAuthEntry(preimage.toXDR("base64"), {
           address: userAddress,
           networkPassphrase: Networks.TESTNET,
         });
         if (res.error || !res.signedAuthEntry) {
           throw new Error(res.error?.message ?? "Wallet rejected authorization");
         }
-        return Buffer.from(res.signedAuthEntry, "base64");
+        return {
+          signature: decodeSignatureBytes(res.signedAuthEntry),
+          publicKey: res.signerAddress || userAddress,
+        };
       });
 
       // 3. Hand off secret-free bundle to the dashboard's sponsored Postern Relayer

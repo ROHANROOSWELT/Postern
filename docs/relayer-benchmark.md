@@ -1,11 +1,11 @@
 # Postern · Azure Relayer Scalability Benchmark & Unit Economics
 
-*Reproducible synthetic load benchmark at **100**, **1,000**, and **10,000** pending Ed25519-signed exit bundles (`scripts/benchmark/relayer-benchmark.ts` → `docs/evidence/relayer-benchmark.json`), paired with **measured live Stellar Testnet & Azure VM** baselines.*
+*Reproducible synthetic load benchmark at **100**, **1,000**, and **10,000** pending exit bundles (`scripts/benchmark/relayer-benchmark.ts` → `docs/evidence/relayer-benchmark.json`, using 20 real Ed25519-signed templates cloned across tickets to isolate filtering throughput), paired with **measured live Stellar Testnet** baselines.*
 
 > [!IMPORTANT]
 > **Synthetic Load vs. Live Testnet Distinction:**
-> - **Synthetic Load Benchmark (Local Mock RPC):** Memory, CPU time, ledger-tick latency, and RPC-rate scaling for `100`, `1,000`, and `10,000` pending exit bundles were measured in-process against a local mock RPC stub (`Node v24.18.0`) exercising the exact production engine ([`src/server/relayer-engine.ts`](../src/server/relayer-engine.ts)). **Zero synthetic load was sent to public Stellar RPC endpoints.**
-> - **Measured Live Execution (Azure VM + Stellar Testnet):** Idle RAM (`~93 MB`), idle RPC rate (`0 req/min`), and real per-exit network fees (`0.0061863 XLM` Blend V2 · `0.0036745 XLM` Azure-relayed) were measured directly on live Stellar Testnet and our live Azure VM (`4.193.252.160`).
+> - **Synthetic Load Benchmark (Local Mock RPC):** Memory, CPU time, ledger-tick latency, and RPC-rate scaling for `100`, `1,000`, and `10,000` pending exit bundles were measured in-process against a local mock RPC stub (`Node v24.18.0`) exercising the in-memory filtering engine ([`src/server/relayer-engine.ts`](../src/server/relayer-engine.ts)). **Zero synthetic load was sent to public Stellar RPC endpoints.** Disk persistence (`exits.json`), HTTP handling, live RPC landing, and the hosted relayer's `250`-exit active cap (`MAX_WATCHING_EXITS = 250`) are excluded from this in-memory benchmark.
+> - **Measured Live Execution (Azure VM + Stellar Testnet):** Idle RPC rate (`0 req/min`) and real per-exit network fees (`0.0061863 XLM` Blend V2 · `0.0036745 XLM` Azure-relayed) were measured directly on live Stellar Testnet via our Vercel → Azure proxy (`https://postern-phi.vercel.app/api/relayer/health`).
 
 ---
 
@@ -38,7 +38,7 @@ Reproduce locally: `npx tsx scripts/benchmark/relayer-benchmark.ts`
 | Metric | Measured / Projected Value | Source |
 | :--- | :--- | :--- |
 | **Preflight Rejection Cost** *(illiquid / trigger unmet / cancelled / expired)* | **`0 XLM`** | Preflight simulation fails before outer submission |
-| **On-Chain Failure Cap** *(if pool liquidity races mid-block)* | Capped at `maxOnChainFailures = 3` per bundle (~`0.018 XLM` max worst-case) | `PosternLedgerWatcher` safety cap |
+| **On-Chain Failure Cap** *(if pool liquidity races mid-block)* | Capped at `maxOnChainFailures = 3` per bundle + `maxResourceFeeStroops = 0.2 XLM` ceiling | Enforced in both `PosternLedgerWatcher` and hosted `relayer-http.ts` |
 | **Measured Live Blend V2 Exit Fee** | **`0.0061863 XLM`** (`61,863` stroops) | Live Testnet Tx [`e58503…8b4aa`](https://stellar.expert/explorer/testnet/tx/e58503306e408c2fc296969c1e9ed403864fb75241ca016ade54669c7d38b4aa) |
 | **Measured Live Azure Relayer Exit Fee** | **`0.0036745 XLM`** (`36,745` stroops) | Live Testnet Tx [`133f2a…1f6ca`](https://stellar.expert/explorer/testnet/tx/133f2aded92738a32b2117a6ca6897dafe35d948670f28a9d093a4033811f6ca) |
 | **1,000 Blend V2 Exits / Month** | `6.19 XLM` (~`$0.93` @ `$0.15/XLM`) + Azure B1s (`~$8–$10/mo`) | **~$10/mo total** |

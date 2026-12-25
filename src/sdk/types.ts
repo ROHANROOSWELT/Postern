@@ -115,6 +115,8 @@ export interface TryLandOptions {
   pollIntervalMs?: number;
   maxPollAttempts?: number;
   skipStatusPrecheck?: boolean;
+  /** Optional safety ceiling on simulated Soroban resource fee (in stroops). */
+  maxResourceFeeStroops?: bigint;
 }
 
 export type TryLandResult =

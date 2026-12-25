@@ -2,6 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { Address, Keypair } from "@stellar/stellar-sdk";
 import {
+  DEFAULT_EXIT_EXPIRY_LEDGERS,
+  POSTERN_TESTNET_CONTRACT_ID,
   createTestnetServer,
   fundTestnetAccount,
   readContract,
@@ -18,8 +20,18 @@ const POLL_MS = Math.max(4000, Number(process.env.POSTERN_POLL_MS ?? 5000));
 const MAX_WATCHING_EXITS = Number(process.env.POSTERN_MAX_WATCHING_EXITS ?? 250);
 const MAX_WATCHING_PER_SIGNER = Number(process.env.POSTERN_MAX_WATCHING_PER_SIGNER ?? 25);
 const MAX_COMPLETED_HISTORY = Number(process.env.POSTERN_MAX_COMPLETED_HISTORY ?? 250);
+const MAX_EXPIRY_LEDGERS = Number(
+  process.env.POSTERN_MAX_EXPIRY_LEDGERS ?? DEFAULT_EXIT_EXPIRY_LEDGERS,
+);
+const MAX_ONCHAIN_FAILURES = Number(process.env.POSTERN_MAX_ONCHAIN_FAILURES ?? 3);
+const MAX_RESOURCE_FEE_STROOPS = BigInt(
+  process.env.POSTERN_MAX_RESOURCE_FEE_STROOPS ?? "2000000", // 0.2 XLM ceiling per tx
+);
+const ALLOWED_POSTERN_ID =
+  process.env.POSTERN_CONTRACT_ID?.trim() || POSTERN_TESTNET_CONTRACT_ID;
 const TRUST_PROXY = process.env.POSTERN_TRUST_PROXY === "true";
 const PROXY_SECRET = process.env.POSTERN_PROXY_SECRET;
+const REQUIRE_PROXY_SECRET = process.env.POSTERN_REQUIRE_PROXY_SECRET === "true";
 
 const rpcServer = createTestnetServer(process.env.STELLAR_RPC_URL);
 
@@ -68,11 +80,15 @@ async function main() {
   const app = createRelayerApp({
     dataDir: DATA_DIR,
     relayerPublicKey: relayer.publicKey(),
+    allowedPosternId: ALLOWED_POSTERN_ID,
+    maxExpiryLedgers: MAX_EXPIRY_LEDGERS,
+    maxOnChainFailures: MAX_ONCHAIN_FAILURES,
     maxWatchingExits: MAX_WATCHING_EXITS,
     maxWatchingPerSigner: MAX_WATCHING_PER_SIGNER,
     maxCompletedHistory: MAX_COMPLETED_HISTORY,
     trustProxy: TRUST_PROXY,
     proxySecret: PROXY_SECRET,
+    requireProxySecret: REQUIRE_PROXY_SECRET,
     getLatestLedger: async () => (await rpcServer.getLatestLedger()).sequence,
     readPoolCash: async (target, token) =>
       readContract<bigint>(
@@ -83,7 +99,9 @@ async function main() {
         relayer.publicKey(),
       ),
     executeLand: async (bundle) => {
-      const result = await tryLand(rpcServer, relayer, bundle);
+      const result = await tryLand(rpcServer, relayer, bundle, {
+        maxResourceFeeStroops: MAX_RESOURCE_FEE_STROOPS,
+      });
       if (result.status === "landed") {
         console.log(
           `[postern-relayer] Landed signer=${bundle.signer.slice(0, 8)} ticket=${bundle.terms.ticketHex.slice(0, 12)} tx=${result.txHash} gain=${result.gain}`,

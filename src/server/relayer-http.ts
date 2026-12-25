@@ -20,6 +20,12 @@ export interface RelayerAppOptions {
   getLatestLedger: () => Promise<number>;
   readPoolCash: (target: string, token: string) => Promise<bigint | null>;
   executeLand: (bundle: SignedExitBundle) => Promise<TryLandResult>;
+  /** Pin hosted relayer to a single Postern contract ID (prevents fee-draining custom contracts). */
+  allowedPosternId?: string;
+  /** Cap accepted bundle expiry horizon (ledgers ahead of latestLedger; default 17,280 = ~24h). */
+  maxExpiryLedgers?: number;
+  /** Cap consecutive failed on-chain submissions per exit before refusing (default 3). */
+  maxOnChainFailures?: number;
   maxBodyBytes?: number;
   maxWatchingExits?: number;
   maxWatchingPerSigner?: number;
@@ -28,8 +34,11 @@ export interface RelayerAppOptions {
   rateLimitMaxReads?: number;
   rateLimitMaxWrites?: number;
   rateLimitMaxWritesPerSigner?: number;
+  landCooldownMs?: number;
   trustProxy?: boolean;
   proxySecret?: string;
+  /** When true (and proxySecret is configured), reject direct /api/* requests missing the proxy secret with 403. */
+  requireProxySecret?: boolean;
 }
 
 export interface RelayerSummary {
@@ -87,12 +96,17 @@ class SlidingWindowLimiter {
     }
     recent.push(now);
     this.buckets.set(key, recent);
-    // Keep bucket map bounded against IP spray
+    // Keep bucket map strictly bounded even under IP spray within a single window
     if (this.buckets.size > 10_000) {
       for (const [k, stamps] of this.buckets) {
         if (stamps.every((ts) => ts <= cutoff)) {
           this.buckets.delete(k);
         }
+      }
+      while (this.buckets.size > 10_000) {
+        const oldestKey = this.buckets.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.buckets.delete(oldestKey);
       }
     }
     return { allowed: true, retryAfterSec: 0 };
@@ -122,13 +136,19 @@ export function resolveClientIp(
   // (e.g. Vercel serverless proxy with matching secret, or trustProxy=true).
   // On untrusted direct requests, ignore X-Forwarded-For to prevent IP spoofing.
   if (hasValidProxySecret || options.trustProxy) {
-    const xff = extractHeaderString(req.headers["x-forwarded-for"]);
-    if (xff) {
-      const firstIp = xff.split(",")[0]?.trim();
-      if (firstIp) return firstIp;
+    const vercelIp = extractHeaderString(req.headers["x-vercel-forwarded-for"]);
+    if (vercelIp) {
+      const ip = vercelIp.split(",")[0]?.trim();
+      if (ip) return ip;
     }
     const realIp = extractHeaderString(req.headers["x-real-ip"]);
     if (realIp) return realIp;
+    const xff = extractHeaderString(req.headers["x-forwarded-for"]);
+    if (xff) {
+      const parts = xff.split(",").map((s) => s.trim()).filter(Boolean);
+      const trustedClient = parts[parts.length - 1];
+      if (trustedClient) return trustedClient;
+    }
   }
 
   return req.socket?.remoteAddress ?? "unknown";
@@ -185,6 +205,9 @@ async function readJsonBody(
 }
 
 export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
+  const allowedPosternId = options.allowedPosternId?.trim() || undefined;
+  const maxExpiryLedgers = Math.max(5, options.maxExpiryLedgers ?? 17_280);
+  const maxOnChainFailures = Math.max(1, options.maxOnChainFailures ?? 3);
   const maxBodyBytes = options.maxBodyBytes ?? 32 * 1024;
   const maxWatchingExits = Math.max(1, options.maxWatchingExits ?? 250);
   const maxWatchingPerSigner = Math.max(1, options.maxWatchingPerSigner ?? 25);
@@ -193,13 +216,16 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
   const rateLimitMaxReads = options.rateLimitMaxReads ?? 120;
   const rateLimitMaxWrites = options.rateLimitMaxWrites ?? 30;
   const rateLimitMaxWritesPerSigner = options.rateLimitMaxWritesPerSigner ?? 20;
+  const landCooldownMs = Math.max(0, options.landCooldownMs ?? 5_000);
   const trustProxy = options.trustProxy ?? false;
   const proxySecret = options.proxySecret?.trim() || undefined;
+  const requireProxySecret = Boolean(options.requireProxySecret && proxySecret);
 
   const startedAt = Date.now();
   const exitsFile = path.join(options.dataDir, "exits.json");
   const exits = new Map<string, StoredExit>();
   const inFlightKeys = new Set<string>();
+  const lastManualLandAt = new Map<string, number>();
   const readLimiter = new SlidingWindowLimiter();
   const writeIpLimiter = new SlidingWindowLimiter();
   const writeSignerLimiter = new SlidingWindowLimiter();
@@ -329,7 +355,46 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     return { ok: true };
   }
 
-  async function attemptExit(item: StoredExit): Promise<StoredExit> {
+  async function validateBundlePolicy(
+    bundle: SignedExitBundle,
+  ): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+    if (allowedPosternId && bundle.posternId !== allowedPosternId) {
+      return {
+        ok: false,
+        status: 400,
+        error: `Unsupported Postern contract ID. Expected ${allowedPosternId}.`,
+      };
+    }
+    let currentLedger = latestLedger;
+    try {
+      currentLedger = await options.getLatestLedger();
+      latestLedger = currentLedger;
+    } catch {
+      // Fall back to cached latestLedger if RPC is briefly unavailable.
+    }
+    if (currentLedger > 0) {
+      if (bundle.terms.validUntil < currentLedger) {
+        return {
+          ok: false,
+          status: 400,
+          error: `Bundle already expired (validUntil ${bundle.terms.validUntil} < current ledger ${currentLedger}).`,
+        };
+      }
+      if (bundle.terms.validUntil > currentLedger + maxExpiryLedgers) {
+        return {
+          ok: false,
+          status: 400,
+          error: `Expiry exceeds hosted relayer maximum (${maxExpiryLedgers.toLocaleString()} ledgers).`,
+        };
+      }
+    }
+    return { ok: true };
+  }
+
+  async function attemptExit(
+    item: StoredExit,
+    persist = true,
+  ): Promise<StoredExit> {
     if (item.state !== "watching") return item;
     const key = exitStoreKey(item.bundle.signer, item.ticketHex);
     if (inFlightKeys.has(key)) return item;
@@ -359,7 +424,12 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
           item.state = "refused";
         }
       } else if (result.status === "failed_onchain") {
+        item.onChainFailures = (item.onChainFailures ?? 0) + 1;
         item.lastReason = result.error;
+        if (item.onChainFailures >= maxOnChainFailures) {
+          item.state = "refused";
+          item.lastReason = `Refused after ${item.onChainFailures} on-chain failures: ${result.error}`;
+        }
       }
     } catch (err) {
       item.lastReason =
@@ -367,7 +437,9 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     } finally {
       inFlightKeys.delete(key);
     }
-    saveExits();
+    if (persist) {
+      saveExits();
+    }
     return item;
   }
 
@@ -389,7 +461,7 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
         items: watchingItems,
         readPoolCash: options.readPoolCash,
         onActionable: async (item) => {
-          await attemptExit(item);
+          await attemptExit(item, false);
         },
       });
       saveExits();
@@ -414,6 +486,16 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
 
       const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
       const pathname = url.pathname.replace(/\/+$/u, "") || "/";
+
+      // Optional proxy-only lockdown for /api/* (blocks direct unauthenticated access to Azure port 80)
+      if (requireProxySecret && pathname.startsWith("/api/")) {
+        const secretHeader = extractHeaderString(req.headers["x-postern-proxy-secret"]);
+        if (!secretHeader || !timingSafeMatch(secretHeader, proxySecret!)) {
+          sendJson(res, 403, { ok: false, error: "Direct access forbidden; use HTTPS proxy." });
+          return;
+        }
+      }
+
       const clientIp = resolveClientIp(req, { trustProxy, proxySecret });
 
       // Apply per-IP sliding-window rate limits (separate buckets for reads vs writes)
@@ -478,6 +560,11 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
               error:
                 inspection.errors[0] ?? "Invalid Ed25519 Soroban authorization entry.",
             });
+            return;
+          }
+          const policy = await validateBundlePolicy(bundle);
+          if (!policy.ok) {
+            sendJson(res, policy.status, { ok: false, error: policy.error });
             return;
           }
 
@@ -586,6 +673,11 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
               });
               return;
             }
+            const policy = await validateBundlePolicy(bundle);
+            if (!policy.ok) {
+              sendJson(res, policy.status, { ok: false, error: policy.error });
+              return;
+            }
 
             const signerLimit = writeSignerLimiter.check(
               bundle.signer,
@@ -638,7 +730,34 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
               });
               return;
             }
-            item = matches[0];
+            item = matches[0]!;
+            const signerLimit = writeSignerLimiter.check(
+              item.bundle.signer,
+              rateLimitMaxWritesPerSigner,
+              rateLimitWindowMs,
+            );
+            if (!signerLimit.allowed) {
+              sendJson(
+                res,
+                429,
+                { ok: false, error: "Signer rate limit exceeded. Try again shortly." },
+                { "Retry-After": String(signerLimit.retryAfterSec) },
+              );
+              return;
+            }
+            const key = exitStoreKey(item.bundle.signer, item.ticketHex);
+            const now = Date.now();
+            const lastAt = lastManualLandAt.get(key) ?? 0;
+            if (landCooldownMs > 0 && now - lastAt < landCooldownMs) {
+              sendJson(
+                res,
+                429,
+                { ok: false, error: "Land trigger cooldown active; wait a few seconds." },
+                { "Retry-After": String(Math.max(1, Math.ceil((landCooldownMs - (now - lastAt)) / 1000))) },
+              );
+              return;
+            }
+            lastManualLandAt.set(key, now);
           }
 
           await attemptExit(item!);

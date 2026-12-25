@@ -229,7 +229,11 @@ export async function prepareExitTransaction(
   server: rpc.Server,
   feePayerPublicKey: string,
   bundle: SignedExitBundle,
-  options: { fee?: string; timeoutSeconds?: number } = {},
+  options: {
+    fee?: string;
+    timeoutSeconds?: number;
+    maxResourceFeeStroops?: bigint;
+  } = {},
 ): Promise<
   | { ok: true; prepared: PreparedExitTx }
   | { ok: false; reason: string; contractErrorCode?: number; errorName?: string; retryable: boolean }
@@ -275,6 +279,17 @@ export async function prepareExitTransaction(
       errorName,
       retryable,
     };
+  }
+
+  if (options.maxResourceFeeStroops !== undefined) {
+    const simulatedResourceFee = BigInt(sim.minResourceFee ?? "0");
+    if (simulatedResourceFee > options.maxResourceFeeStroops) {
+      return {
+        ok: false,
+        reason: `Simulated resource fee (${simulatedResourceFee} stroops) exceeds relayer safety cap (${options.maxResourceFeeStroops} stroops).`,
+        retryable: false,
+      };
+    }
   }
 
   const assembled = rpc.assembleTransaction(tx, sim).build();
@@ -418,6 +433,7 @@ export async function tryLand(
   const prep = await prepareExitTransaction(server, feePayer.publicKey(), bundle, {
     fee: options.fee,
     timeoutSeconds: options.timeoutSeconds,
+    maxResourceFeeStroops: options.maxResourceFeeStroops,
   });
   if (!prep.ok) {
     return {

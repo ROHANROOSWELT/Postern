@@ -16,10 +16,10 @@ Sign a withdrawal **once** offline with a hard on-chain payout floor (`minGain`)
 Install directly from GitHub Releases (no registry login required):
 
 ```bash
-npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.1/postern-sdk-0.1.1.tgz @stellar/stellar-sdk
+npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.2/postern-sdk-0.1.2.tgz @stellar/stellar-sdk
 ```
 
-> **Peer dependency:** `@stellar/stellar-sdk` (`>=14.0.0`). Works in Node.js `>=20` and modern browsers (including Freighter / SEP-43 wallet signing callbacks).
+> **Peer dependency:** `@stellar/stellar-sdk` (`>=17.4.0`). Works in Node.js `>=20` and modern browsers (including Freighter / SEP-43 wallet signing callbacks).
 
 ---
 

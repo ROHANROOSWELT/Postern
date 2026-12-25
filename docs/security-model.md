@@ -17,7 +17,7 @@
 
 ## 2. Adversarial Threat Matrix & Automated Test Results
 
-Run all tests locally with `cargo test --workspace && npm run test:ts`.
+Run all tests locally with `stellar contract build && cargo test --workspace && npm run test:ts` (requires Rust + `wasm32v1-none` target and `stellar-cli v30.0.0+`).
 
 | Threat / Attack Class | On-Chain / SDK Defense | Automated Test Coverage | Observed Result |
 | :--- | :--- | :--- | :---: |

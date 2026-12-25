@@ -80,7 +80,7 @@ const sdkPkg = {
   },
   files: ["dist", "README.md", ...(fs.existsSync(licensePath) ? ["LICENSE"] : [])],
   peerDependencies: {
-    "@stellar/stellar-sdk": ">=14.0.0",
+    "@stellar/stellar-sdk": ">=17.4.0",
   },
   engines: {
     node: ">=20.0.0",

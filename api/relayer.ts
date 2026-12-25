@@ -81,11 +81,18 @@ export default async function handler(req: VercelReq, res: ServerResponse) {
       Accept: "application/json",
     };
 
+    // Prefer platform-set single-value headers over spoofable leftmost X-Forwarded-For
+    const xffParts = firstHeader(req.headers["x-forwarded-for"])
+      ?.split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
     const clientIp =
-      firstHeader(req.headers["x-forwarded-for"])?.split(",")[0]?.trim() ||
+      firstHeader(req.headers["x-vercel-forwarded-for"])?.split(",")[0]?.trim() ||
       firstHeader(req.headers["x-real-ip"]) ||
+      (xffParts && xffParts.length > 0 ? xffParts[xffParts.length - 1] : undefined) ||
       req.socket?.remoteAddress;
     if (clientIp) {
+      upstreamHeaders["X-Real-IP"] = clientIp;
       upstreamHeaders["X-Forwarded-For"] = clientIp;
     }
 

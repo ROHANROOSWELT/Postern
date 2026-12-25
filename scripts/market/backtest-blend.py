@@ -161,7 +161,7 @@ def simulate_wait_mode(
         start_cash = rows[i]["cash"]
         filled_at = None
 
-        for step in range(1 + relayer_delay_hours, expiry_hours + 1):
+        for step in range(1, expiry_hours + 1):
             j = i + step
             # Guard against multi-hour data gaps
             elapsed_h = (rows[j]["dt"] - rows[i]["dt"]).total_seconds() / 3600.0
@@ -175,8 +175,26 @@ def simulate_wait_mode(
                 effective_cash = curr_cash
 
             if effective_cash >= amount:
-                filled_at = elapsed_h
-                break
+                if relayer_delay_hours > 0:
+                    # Under relayer lag, liquidity must ALSO persist into the delayed confirmation bucket
+                    confirm_idx = j + relayer_delay_hours
+                    if confirm_idx >= n:
+                        break
+                    confirm_elapsed = (rows[confirm_idx]["dt"] - rows[i]["dt"]).total_seconds() / 3600.0
+                    if confirm_elapsed > expiry_hours + 0.5:
+                        break
+                    confirm_cash = rows[confirm_idx]["cash"]
+                    if competing_capture > 0.0:
+                        confirm_inflow = max(0.0, confirm_cash - start_cash)
+                        confirm_eff = start_cash + confirm_inflow * (1.0 - competing_capture)
+                    else:
+                        confirm_eff = confirm_cash
+                    if confirm_eff >= amount:
+                        filled_at = confirm_elapsed
+                        break
+                else:
+                    filled_at = elapsed_h
+                    break
 
         if filled_at is not None:
             landed += 1

@@ -14,8 +14,18 @@
     "noEmit": true,
     "types": ["node"],
     "paths": {
-      "@/*": ["./src/web/*"]
+      "@/*": ["./src/web/*"],
+      "@postern/sdk": ["./src/index.ts"],
+      "@postern/sdk/*": ["./src/*/index.ts"]
     }
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "web/**/*.ts", "tests/**/*.ts", "vite.config.ts"]
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "api/**/*.ts",
+    "examples/**/*.tsx",
+    "web/**/*.ts",
+    "tests/**/*.ts",
+    "vite.config.ts"
+  ]
 }

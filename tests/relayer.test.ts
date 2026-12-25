@@ -8,9 +8,11 @@ import { Address, Keypair, nativeToScVal } from "@stellar/stellar-sdk";
 import { buildExit, signExit } from "../src/sdk/index.js";
 import type { SignedExitBundle, TryLandResult } from "../src/sdk/types.js";
 import { createRelayerApp, type RelayerApp } from "../src/server/relayer-http.js";
+import { runDeduplicatedLedgerTick } from "../src/server/relayer-engine.js";
 import vercelProxyHandler from "../api/relayer.js";
 
 const POSTERN_ID = "CBXSEN44U6VC7UXJWK46WWQQ7B5Z6DNUGS4AEGBDSYFK5H3MT5LWETQH";
+const OTHER_POSTERN_ID = "CDYP4O2PM4GH57BZM3VELK44GIUWL2UFXBKSYIGTB62EDH3YX622MLBQ";
 const POOL_ID = "CAILPKDMECSGORBLI6NGWCP4G36POB32DFZOQ4UMTZOYAY43P4PJMTWT";
 const TOKEN_ID = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 const CODE_HEX = "11".repeat(32);
@@ -18,13 +20,15 @@ const CODE_HEX = "11".repeat(32);
 async function makeSignedBundle(
   signer: Keypair,
   ticketHex: string,
-  validUntil = 7_000_000,
+  validUntil = 6_510_000,
+  extra: { posternId?: string; adapter?: string } = {},
 ): Promise<SignedExitBundle> {
   const built = buildExit({
-    posternId: POSTERN_ID,
+    posternId: extra.posternId ?? POSTERN_ID,
     signer: signer.publicKey(),
     target: POOL_ID,
     func: "withdraw",
+    adapter: extra.adapter ?? "blend-v2",
     args: [
       Address.fromString(signer.publicKey()).toScVal(),
       nativeToScVal(100_0000000n, { type: "i128" }),
@@ -185,7 +189,10 @@ describe("Relayer HTTP hardening", () => {
       let body = "";
       const fakeReq = {
         method: "GET",
-        headers: { "x-forwarded-for": `${clientIp}, 10.0.0.1` },
+        headers: {
+          "x-real-ip": clientIp,
+          "x-forwarded-for": `192.0.2.99, ${clientIp}`,
+        },
         query: { path: "health" },
         socket: { remoteAddress: "127.0.0.1" },
       } as unknown as IncomingMessage & { query: Record<string, string> };
@@ -307,5 +314,129 @@ describe("Relayer HTTP hardening", () => {
     );
     expect(getB.status).toBe(200);
     expect(((await getB.json()) as { exit: { state: string } }).exit.state).toBe("landed");
+  });
+
+  it("pins allowedPosternId, caps validUntil to 24h, enforces maxOnChainFailures=3, and locks down direct /api/* when requireProxySecret=true", async () => {
+    const signer = Keypair.random();
+    const proxySecret = "locked-secret-abc";
+    let failCount = 0;
+
+    const { app, baseUrl } = await startTestRelayer({
+      allowedPosternId: POSTERN_ID,
+      maxExpiryLedgers: 17_280,
+      maxOnChainFailures: 3,
+      proxySecret,
+      requireProxySecret: true,
+      executeLand: async (bundle): Promise<TryLandResult> => {
+        failCount += 1;
+        return {
+          status: "failed_onchain",
+          txHash: "fa".repeat(32),
+          ledger: 6_500_000 + failCount,
+          error: "Simulated race revert",
+          feePayer: Keypair.random().publicKey(),
+          authEntryXdr: bundle.authEntryXdr,
+          envelopeXdr: "",
+          resultXdr: "",
+          resultMetaXdr: "",
+        };
+      },
+    });
+
+    const authHeaders = {
+      "Content-Type": "application/json",
+      "X-Postern-Proxy-Secret": proxySecret,
+      "X-Real-IP": "203.0.113.55",
+    };
+
+    // 1. Direct /api/exits without proxy secret is rejected with 403
+    const validBundle = await makeSignedBundle(signer, "33".repeat(32), 6_510_000);
+    const directRes = await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bundle: validBundle }),
+    });
+    expect(directRes.status).toBe(403);
+
+    // 2. Wrong Postern contract ID rejected with 400
+    const badContractBundle = await makeSignedBundle(signer, "44".repeat(32), 6_510_000, {
+      posternId: OTHER_POSTERN_ID,
+    });
+    const badContractRes = await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ bundle: badContractBundle }),
+    });
+    expect(badContractRes.status).toBe(400);
+
+    // 3. 6-month expiry exceeding 17,280-ledger cap rejected with 400
+    const longExpiryBundle = await makeSignedBundle(signer, "55".repeat(32), 9_500_000);
+    const longExpiryRes = await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ bundle: longExpiryBundle }),
+    });
+    expect(longExpiryRes.status).toBe(400);
+
+    // 4. Valid bundle hits 3 consecutive failed_onchain attempts and transitions to refused
+    const okRes = await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ bundle: validBundle }),
+    });
+    expect(okRes.status).toBe(200);
+    const item = Array.from(app.exits.values())[0]!;
+    expect(item.onChainFailures).toBe(1);
+    expect(item.state).toBe("watching");
+
+    await app.attemptExit(item);
+    expect(item.onChainFailures).toBe(2);
+    expect(item.state).toBe("watching");
+
+    await app.attemptExit(item);
+    expect(item.onChainFailures).toBe(3);
+    expect(item.state).toBe("refused");
+  });
+
+  it("does NOT starve Wait-mode SEP-56 vaults when vault idle token balance is 0", async () => {
+    const signer = Keypair.random();
+    const sep56Bundle = await makeSignedBundle(signer, "66".repeat(32), 6_510_000, {
+      adapter: "sep-56",
+    });
+    const blendBundle = await makeSignedBundle(signer, "77".repeat(32), 6_510_000, {
+      adapter: "blend-v2",
+    });
+
+    const dispatched: string[] = [];
+    const stats = await runDeduplicatedLedgerTick({
+      ledger: 6_500_005,
+      items: [
+        {
+          ticketHex: sep56Bundle.terms.ticketHex,
+          bundle: sep56Bundle,
+          state: "watching",
+          addedAt: Date.now(),
+          updatedAt: Date.now(),
+          attempts: 0,
+        },
+        {
+          ticketHex: blendBundle.terms.ticketHex,
+          bundle: blendBundle,
+          state: "watching",
+          addedAt: Date.now(),
+          updatedAt: Date.now(),
+          attempts: 0,
+        },
+      ],
+      readPoolCash: async () => 0n,
+      onActionable: async (item) => {
+        dispatched.push(item.bundle.adapter ?? "unknown");
+      },
+    });
+
+    // Direct Blend pool at 0 cash is skipped; SEP-56 yield vault is still simulated/dispatched!
+    expect(dispatched).toEqual(["sep-56"]);
+    expect(stats.skippedByCashCache).toBe(1);
+    expect(stats.actionableCandidates).toBe(1);
   });
 });

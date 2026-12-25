@@ -19,6 +19,7 @@ export interface TrackedExitItem {
   gain?: string;
   lastReason?: string;
   attempts: number;
+  onChainFailures?: number;
 }
 
 export interface LedgerTickStats {
@@ -69,8 +70,18 @@ export async function runDeduplicatedLedgerTick(params: {
   }
 
   // 2. Deduplicate unique `(target, token)` pairs -> 1 RPC cash read per pool/asset
+  // Note: Only direct-custody pool adapters (Blend V2 / LendingFixture) or Early-mode
+  // exits rely on `token.balance(target)`. Yield-allocating SEP-56 vaults (e.g. DeFindex)
+  // hold idle cash in underlying strategies, so Wait-mode SEP-56 exits must NOT be skipped
+  // based on `balance(vault) < minGain`.
+  const DIRECT_POOL_ADAPTERS = new Set(["blend-v2", "lending-fixture"]);
+  const needsCashRead = (item: TrackedExitItem): boolean =>
+    item.bundle.terms.cashBelow !== null ||
+    DIRECT_POOL_ADAPTERS.has(item.bundle.adapter ?? "");
+
   const uniquePairs = new Map<string, { target: string; token: string }>();
   for (const item of active) {
+    if (!needsCashRead(item)) continue;
     const key = `${item.bundle.target}:${item.bundle.terms.token}`;
     if (!uniquePairs.has(key)) {
       uniquePairs.set(key, {
@@ -92,7 +103,7 @@ export async function runDeduplicatedLedgerTick(params: {
   for (const item of active) {
     if (item.state !== "watching") continue;
     const key = `${item.bundle.target}:${item.bundle.terms.token}`;
-    const cachedCash = cashCache.get(key) ?? null;
+    const cachedCash = needsCashRead(item) ? (cashCache.get(key) ?? null) : null;
 
     if (cachedCash !== null) {
       const minGain = BigInt(item.bundle.terms.minGain);
@@ -102,15 +113,17 @@ export async function runDeduplicatedLedgerTick(params: {
           : null;
 
       if (cashBelow === null) {
-        // Wait mode: skip simulation if pool cash is strictly below required minGain
+        // Wait mode on direct-custody pool: skip simulation if pool cash < required minGain
         if (cachedCash < minGain) {
           skippedByCashCache += 1;
           continue;
         }
       } else {
         // Early mode: skip simulation if pool cash has not dropped below cashBelow,
-        // OR if pool cash is already below minGain
-        if (cachedCash >= cashBelow || cachedCash < minGain) {
+        // OR (for direct-custody pools) if pool cash is already below minGain
+        const belowMinOnDirectPool =
+          DIRECT_POOL_ADAPTERS.has(item.bundle.adapter ?? "") && cachedCash < minGain;
+        if (cachedCash >= cashBelow || belowMinOnDirectPool) {
           skippedByCashCache += 1;
           continue;
         }

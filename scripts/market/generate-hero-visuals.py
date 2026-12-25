@@ -246,7 +246,7 @@ def generate_hero_comparison():
     stats = [
         (0.08, "LIVE UNMODIFIED BLEND V2", "tx e5850330…38b4aa · +4 XLM · 0.00619 XLM fee"),
         (0.39, "BYTE-IDENTICAL RETRY PROOF", "Fail 602ea9… → Different relayer lands 284213… (+1k PUSD)"),
-        (0.72, "OFFLINE AUDITABLE + SDK", "npm run verify (3s) · 31 Tests · @postern/sdk v0.1.0"),
+        (0.72, "OFFLINE AUDITABLE + SDK", "npm run verify (3s) · 38 Tests · @postern/sdk v0.1.2"),
     ]
     for x0, k, v in stats:
         ax.text(x0, 0.122, k, color=RAL7035, fontsize=9.5, fontweight="bold", family="monospace", va="center", transform=ax.transAxes)
@@ -278,12 +278,12 @@ def generate_fail_retry_flow():
     panels = [
         (
             0.04,
-            "1. FAIL AT 0 CASH (AUTH PRESERVED)",
+            "1. FAIL AT 500 PUSD CASH (AUTH PRESERVED)",
             DANGER,
             "Ledger #6,406,644 · FAILED (#10)",
             "Relayer A (GBFLNE…KLA3) submits\n"
             "lender's signed exit while pool cash\n"
-            "is below the 990 PUSD floor.\n\n"
+            "is only 500 PUSD (< 1,000 floor).\n\n"
             "Soroban rolls back atomically:\n"
             "• Deposit stays intact\n"
             "• Signed auth & nonce stay valid",

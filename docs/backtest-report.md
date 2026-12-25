@@ -27,7 +27,7 @@ Dataset files:
 
 **Sub-hour archive cross-check (Observed Mainnet Fact):** Decoding 4,320 consecutive Stellar ledgers on November 2 (`65264124–65268443`) confirmed Fixed v2.1 USDC held **`53.8808176 USDC` for 2 hours 31 minutes 45 seconds** ([ledger sequence](evidence/blend-fixed-v21-usdc-ledger-sequence.json)).
 
-**Key Empirical Finding:** Liquidity crunches are heavily concentrated in **stablecoin lending reserves (`USDC` and `EURC`)**, which spent **11.8%–14.3% of all observed hours above 90% utilization**, whereas the `XLM` reserve remained liquid (`<= 63.26%`) throughout the entire 90-day window.
+**Key Empirical Finding & Supply Regime Shift:** Liquidity crunches were heavily concentrated in **stablecoin lending reserves (`USDC` and `EURC`)**, which spent **11.8%–14.3% of all observed hours above 90% utilization**, whereas the `XLM` reserve remained liquid (`<= 63.26%`) throughout the 90-day window. **Important regime note:** Fixed v2.1 USDC supply jumped sharply on Dec 11 (from `$116k` to `$5.0M–$26.88M` total supply, with `$1.49M` unborrowed TVL on Dec 24); **100% of the 7 `>=95%` USDC crunch episodes occurred in the earlier Oct–Nov `$41.4k–$77.6k` pool regime**, with `0` crunches observed after Dec 11.
 
 ---
 
@@ -63,7 +63,7 @@ At every historical hour `t` where an ordinary immediate withdrawal was **blocke
 | **5,000 EURC** | 24 h | 472 | **10.17%** (`n=472`) | 9.53% (`n=472`) | 12.5 h | 424 |
 | **10,000 EURC** | 24 h | 814 | **8.60%** (`n=814`) | 2.70% (`n=814`) | 13.0 h | 744 |
 
-*Note: `+1h` relayer lag produced identical fill rates to baseline across the hourly series because once repayments restore reserve cash on Blend Fixed v2.1, restored cash generally persisted across adjacent hourly buckets; intra-hour race risk is captured by the 50% competing-withdrawal stress test.*
+*Note on `+1h` Relayer Lag (requiring restored cash to persist into the `j+1` confirmation bucket within the expiry window):* Under `+1h` persistence lag, `24h` fill rates stayed `100.00%` for `$1k USDC` (`n=16`, `6h` dropped `93.75% → 87.50%`) and `2k EURC` (`n=9`, `6h` dropped `77.78% → 66.67%`), while larger sizes declined: `$5k USDC` `24h` `52.17% → 50.43%` (`n=345`), `$25k USDC` `24h` `36.34% → 27.61%` (`n=355`), `5k EURC` `24h` `10.17% → 9.75%` (`n=472`), and `10k EURC` `24h` `8.60% → 8.23%` (`n=814`). Full numbers are in [`docs/evidence/blend-backtest-results.json`](evidence/blend-backtest-results.json).
 
 ---
 
