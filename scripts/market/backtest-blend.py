@@ -34,16 +34,19 @@ RESERVE_CONFIGS = {
         "csv": EVIDENCE_DIR / "blend-v21-usdc-hourly-full.csv",
         "withdraw_sizes": [1_000, 5_000, 25_000, 100_000],
         "early_size": 5_000,
+        "early_cash_multipliers": [1.5, 2.0, 3.0],
     },
     "EURC": {
         "csv": EVIDENCE_DIR / "blend-v21-eurc-hourly-full.csv",
         "withdraw_sizes": [500, 2_000, 5_000, 10_000],
         "early_size": 2_000,
+        "early_cash_multipliers": [1.5, 2.0, 3.0],
     },
     "XLM": {
         "csv": EVIDENCE_DIR / "blend-v21-xlm-hourly-full.csv",
         "withdraw_sizes": [100_000, 1_000_000, 5_000_000],
         "early_size": 1_000_000,
+        "early_cash_multipliers": [1.5, 2.0, 3.0],
     },
 }
 
@@ -205,47 +208,151 @@ def simulate_wait_mode(
 def simulate_early_mode(
     rows: list[dict],
     amount: float,
-    trigger_util_threshold: float = 0.90,
-    horizon_hours: int = 24,
+    cash_multiplier: float = 2.0,
+    expiry_hours: int = 24,
 ) -> dict:
-    """Simulate Early-mode exits armed while pool is healthy (util < trigger_util_threshold)
-    ahead of every transition into a crunch (cash < amount).
+    """Zero-lookahead forward simulation of Early-mode exits using contract `cash_below`.
 
-    Checks whether the pool passes through an actionable trigger band
-    (util >= trigger_util_threshold AND cash >= amount) BEFORE cash drops below `amount`.
+    Matches `contracts/postern`: an Early exit fires ONLY when `cash < cash_below` AND
+    the pool can still pay at least `amount` (`amount <= cash < cash_below`), within the
+    24h expiry window (`expiry_hours`).
+
+    At every healthy signing hour `i` where:
+      - `rows[i]["supply"] >= amount * 2` (withdrawal is <= 50% of reserve supply)
+      - `rows[i]["cash"] >= cash_below` (strictly healthy at signing time; uses ONLY data at `i`)
+    we fix `cash_below = amount * cash_multiplier` (known at signing time) and walk forward
+    through `j` in `[i + 1, i + expiry_hours]` (stopping on >24.5h timestamp gaps).
+
+    Outcomes over the 24h window (note: hourly starts overlap and are not independent events):
+      - If a crunch occurs within 24h (`min_cash < amount`):
+          * escaped_before_illiquid: `cash_below` triggers at some hour `j` BEFORE the first
+            illiquid hour, while `amount <= cash[j] < cash_below`.
+          * gapped_past_trigger: cash drops straight from `>= cash_below` to `< amount`
+            (never passes through `[amount, cash_below)` before becoming illiquid).
+      - If NO crunch occurs within 24h (`min_cash >= amount`):
+          * false_alarm_triggers: `amount <= cash[j] < cash_below` triggers an early exit
+            even though the pool never becomes illiquid during the 24h window.
+          * quiet_untriggered: cash stays `>= cash_below` for the entire 24h window.
+
+    We also report distinct crunch onsets (non-overlapping transitions where
+    `cash[t] < amount <= cash[t-1]`) for which an armed 24h Early ticket existed.
     """
     n = len(rows)
-    crunch_entries = 0
-    escaped_before_illiquid = 0
-    gapped_past_trigger = 0
+    cash_below = amount * cash_multiplier
 
-    for i in range(1, n):
-        # Identify onset of an illiquid crunch for `amount`
-        if rows[i]["cash"] < amount <= rows[i - 1]["cash"] and rows[i]["supply"] >= amount * 2:
-            crunch_entries += 1
-            lookback_start = max(0, i - horizon_hours)
-            triggered = False
-            for k in range(lookback_start, i):
-                if rows[k]["utilization"] >= trigger_util_threshold and rows[k]["cash"] >= amount:
-                    triggered = True
-                    break
-            if triggered:
-                escaped_before_illiquid += 1
+    armed_windows = 0
+    crunch_windows = 0
+    escaped_windows = 0
+    gapped_windows = 0
+    non_crunch_windows = 0
+    false_alarm_windows = 0
+    quiet_windows = 0
+
+    # Also track distinct crunch onset transitions armed from the immediately preceding healthy hour
+    distinct_crunch_onsets = 0
+    distinct_onsets_escaped = 0
+    distinct_onsets_gapped = 0
+
+    for i in range(n - expiry_hours):
+        if rows[i]["supply"] < amount * 2:
+            continue
+        if rows[i]["cash"] < cash_below:
+            continue
+
+        # Collect valid forward hours within expiry_hours
+        window = []
+        for step in range(1, expiry_hours + 1):
+            j = i + step
+            elapsed_h = (rows[j]["dt"] - rows[i]["dt"]).total_seconds() / 3600.0
+            if elapsed_h > expiry_hours + 0.5:
+                break
+            window.append(rows[j])
+        if not window:
+            continue
+
+        armed_windows += 1
+        crunch_idx = next((idx for idx, r in enumerate(window) if r["cash"] < amount), None)
+        trigger_idx = next(
+            (idx for idx, r in enumerate(window) if amount <= r["cash"] < cash_below),
+            None,
+        )
+
+        if crunch_idx is not None:
+            crunch_windows += 1
+            if trigger_idx is not None and trigger_idx < crunch_idx:
+                escaped_windows += 1
             else:
-                gapped_past_trigger += 1
+                gapped_windows += 1
+        else:
+            non_crunch_windows += 1
+            if trigger_idx is not None:
+                false_alarm_windows += 1
+            else:
+                quiet_windows += 1
 
-    escape_rate = (
-        round(escaped_before_illiquid / crunch_entries * 100.0, 2)
-        if crunch_entries > 0
+    # Distinct crunch onset check (strictly causal: armed at the most recent healthy hour
+    # >= cash_below within the preceding 24h, respecting 24h expiry from that signing hour)
+    for t in range(1, n):
+        if rows[t]["cash"] < amount <= rows[t - 1]["cash"] and rows[t]["supply"] >= amount * 2:
+            # Find most recent hour s < t (within 24h) where cash[s] >= cash_below
+            arm_idx = None
+            for s in range(t - 1, max(-1, t - expiry_hours - 1), -1):
+                elapsed_h = (rows[t]["dt"] - rows[s]["dt"]).total_seconds() / 3600.0
+                if elapsed_h > expiry_hours + 0.5:
+                    break
+                if rows[s]["cash"] >= cash_below and rows[s]["supply"] >= amount * 2:
+                    arm_idx = s
+                    break
+            if arm_idx is None:
+                continue
+            distinct_crunch_onsets += 1
+            escaped = any(
+                amount <= rows[k]["cash"] < cash_below for k in range(arm_idx + 1, t)
+            )
+            if escaped:
+                distinct_onsets_escaped += 1
+            else:
+                distinct_onsets_gapped += 1
+
+    total_triggers = escaped_windows + false_alarm_windows
+    window_escape_rate = (
+        round(escaped_windows / crunch_windows * 100.0, 2) if crunch_windows > 0 else None
+    )
+    false_alarm_rate_of_triggers = (
+        round(false_alarm_windows / total_triggers * 100.0, 2) if total_triggers > 0 else None
+    )
+    false_alarm_rate_of_non_crunch = (
+        round(false_alarm_windows / non_crunch_windows * 100.0, 2)
+        if non_crunch_windows > 0
         else None
     )
+    onset_escape_rate = (
+        round(distinct_onsets_escaped / distinct_crunch_onsets * 100.0, 2)
+        if distinct_crunch_onsets > 0
+        else None
+    )
+
     return {
         "withdraw_amount": amount,
-        "trigger_utilization_pct": int(trigger_util_threshold * 100),
-        "crunch_onsets_observed": crunch_entries,
-        "escaped_before_illiquid": escaped_before_illiquid,
-        "gapped_past_trigger_in_single_hour": gapped_past_trigger,
-        "early_escape_rate_pct": escape_rate,
+        "cash_below_threshold": cash_below,
+        "cash_multiplier": cash_multiplier,
+        "expiry_hours": expiry_hours,
+        "expiry_ledgers_approx": expiry_hours * 720,
+        "armed_start_hours": armed_windows,
+        "crunch_windows_n": crunch_windows,
+        "escaped_windows": escaped_windows,
+        "gapped_past_trigger_windows": gapped_windows,
+        "window_escape_rate_pct": window_escape_rate,
+        "non_crunch_windows_n": non_crunch_windows,
+        "false_alarm_triggers": false_alarm_windows,
+        "quiet_untriggered_windows": quiet_windows,
+        "total_triggers_fired": total_triggers,
+        "false_alarm_share_of_triggers_pct": false_alarm_rate_of_triggers,
+        "false_alarm_rate_non_crunch_pct": false_alarm_rate_of_non_crunch,
+        "distinct_crunch_onsets_n": distinct_crunch_onsets,
+        "distinct_onsets_escaped": distinct_onsets_escaped,
+        "distinct_onsets_gapped": distinct_onsets_gapped,
+        "distinct_onset_escape_rate_pct": onset_escape_rate,
     }
 
 
@@ -444,9 +551,10 @@ def main():
         simulated_wait[asset] = wait_runs
 
         simulated_early[asset] = [
-            simulate_early_mode(rows, cfg["early_size"], trigger_util_threshold=0.85),
-            simulate_early_mode(rows, cfg["early_size"], trigger_util_threshold=0.90),
-            simulate_early_mode(rows, cfg["early_size"], trigger_util_threshold=0.95),
+            simulate_early_mode(
+                rows, cfg["early_size"], cash_multiplier=mult, expiry_hours=24
+            )
+            for mult in cfg["early_cash_multipliers"]
         ]
 
     # Load Nov 2 archived ledger sequence if present for sub-hour observed cross-check

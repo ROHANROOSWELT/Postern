@@ -65,19 +65,27 @@ At every historical hour `t` where an ordinary immediate withdrawal was **blocke
 
 ---
 
-## 3. Simulated Postern Early-Mode Exits (`cash_below` Trigger Calibration)
+## 3. Simulated Postern Early-Mode Exits (`cash_below` Zero-Lookahead 24h Simulation)
 
-For every historical onset where available cash dropped below a lender's withdrawal size (`5,000 USDC` or `2,000 EURC`), we simulate a lender who pre-armed an **Early-mode** exit during healthy conditions and check whether the pool passed through the trigger band (`util >= trigger` while `cash >= amount`) within the preceding 24 hours:
+Unlike utilization triggers, the deployed `contracts/postern` contract checks **token cash (`cash < cash_below`)**. To match the contract without lookahead, at every healthy signing hour `i` where `cash[i] >= cash_below` and `supply[i] >= 2 * amount`, we fix `cash_below = amount * multiplier` using **only data available at signing time `i`**, walk forward up to the **24h expiry (`17,280` ledgers)**, require the trigger to fire while the pool can still pay (`amount <= cash[j] < cash_below`), and count both **gapped misses** and **false alarms** (trigger fires even though cash never drops below `amount` within 24h):
 
-| Reserve & Size | Crunch Onsets Observed | Early Trigger (`85%` util) | Early Trigger (`90%` util) | Early Trigger (`95%` util) |
-| :--- | ---: | ---: | ---: | ---: |
-| **USDC ($5,000)** | 12 | **83.33%** *(10 / 12 escaped)* | 8.33% *(1 / 12)* | 0.00% *(0 / 12)* |
-| **EURC (2,000)** | 2 | **50.00%** *(1 / 2 escaped)* | 50.00% *(1 / 2)* | 0.00% *(0 / 2)* |
-| **XLM (1,000,000)** | 0 | N/A *(no crunches)* | N/A | N/A |
+> **Note on Overlapping Windows:** Hourly starts overlap across consecutive 24h windows and are **not** independent events. Distinct crunch onsets (where cash transitioned from `>= amount` to `< amount` with a valid armed ticket) are reported alongside overlapping window counts.
 
-**Actionable Quantitative Product Finding:**
-1. **Early mode must be calibrated with headroom (~85% utilization / 15% cash buffer):** Setting a tight `90%–95%` trigger fails `92%–100%` of the time because real utilization spikes jump from `~88%` straight past `95%` inside a single hour.
-2. **Large positions should be split into tranches:** Because `$1,000` exits achieve **100% 24h fill** (and `$5,000` achieves **52.2%**), whereas monolithic `$100,000` Wait tickets achieved **0%** in tight windows, curators and large lenders benefit from signing multiple staggered tickets (e.g., `4 × $5,000`) with distinct `ticket` nonces.
+| Reserve & Size | Fixed `cash_below` | Armed Start Hours (`n`) | Crunch Windows (`n`) | Window Escape Rate | Distinct Armed Onsets (`n`) | Non-Crunch Windows (`n`) | False Alarms Fired | False-Alarm Share of All Triggers |
+| :--- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **USDC ($5,000)** | `$7,500` (`1.5×`) | 1,097 | 82 | **30.49%** *(25/82)* | **57.14%** *(4/7)* | 1,015 | **27** *(2.66%)* | **51.92%** *(27/52)* |
+| **USDC ($5,000)** | `$10,000` (`2.0×`) | 1,013 | 75 | **32.00%** *(24/75)* | **50.00%** *(3/6)* | 938 | **74** *(7.89%)* | **75.51%** *(74/98)* |
+| **USDC ($5,000)** | `$15,000` (`3.0×`) | 839 | 45 | **46.67%** *(21/45)* | **75.00%** *(3/4)* | 794 | **77** *(9.70%)* | **78.57%** *(77/98)* |
+| **EURC (2,000)** | `3,000` (`1.5×`) | 1,659 | 24 | **0.00%** *(0/24)* | **0.00%** *(0/1)* | 1,635 | **24** *(1.47%)* | **100.00%** *(24/24)* |
+| **EURC (2,000)** | `4,000` (`2.0×`) | 1,659 | 24 | **0.00%** *(0/24)* | **0.00%** *(0/1)* | 1,635 | **24** *(1.47%)* | **100.00%** *(24/24)* |
+| **EURC (2,000)** | `6,000` (`3.0×`) | 1,321 | 0 | N/A *(already `<6k`)* | N/A *(0/0)* | 1,321 | **77** *(5.83%)* | **100.00%** *(77/77)* |
+| **XLM (1,000,000)** | `1.5M–3.0M` | 316–505 | 0 | N/A *(no crunches)* | N/A *(0/0)* | 316–505 | **0** *(0.00%)* | N/A |
+
+**Honest Quantitative Findings (Good and Bad):**
+1. **Early mode faces a real escape-vs-false-alarm tradeoff:** On USDC `$5,000`, raising `cash_below` from `$7,500` to `$15,000` lifts window escape rates from **30.49%** (`n=82`) to **46.67%** (`n=45`) and distinct-onset escapes from **4/7** to **3/4**, **but 51.9%–78.6% of all triggered exits were false alarms** (`27`–`77` premature exits where cash stayed `>= $5,000`).
+2. **Single-hour gaps defeat fixed `cash_below` triggers:** On EURC (`2,000`), cash gapped straight past `3,000`–`4,000` to `< 2,000` within a single hourly snapshot (**0% escape**, `0/24` windows, `0/1` distinct onset) while still triggering `24`–`77` false alarms.
+3. **Wait mode + `min_gain` is the stronger core primitive:** Wait mode incurs zero false alarms because it only runs when the lender already wants out; Early mode is best reserved for risk-averse lenders willing to accept premature exits and re-supplying after false alarms.
+4. **Large positions should be split into tranches:** Because smaller exits fill far more reliably than monolithic `$100,000` Wait tickets (`0.00%`, `n=28`), curators and large lenders benefit from signing multiple staggered tickets with distinct `ticket` nonces.
 
 ---
 
