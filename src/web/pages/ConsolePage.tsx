@@ -921,7 +921,7 @@ export function ConsolePage() {
                         </div>
                       </div>
                       <p className="text-[11px] text-muted-foreground/80">
-                        Longer windows survive multi-hour crunches (backtest medians: 2.5h–4h). Revoke anytime on-chain via Cancel.
+                        Default is 24h (17,280 ledgers, web UI maximum) to survive multi-hour crunches. Revoke anytime on-chain via Cancel.
                       </p>
                     </div>
                   </motion.div>

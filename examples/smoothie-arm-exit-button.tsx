@@ -12,7 +12,11 @@
 import { useState } from "react";
 import { signAuthEntry } from "@stellar/freighter-api";
 import { Networks } from "@stellar/stellar-sdk";
-import { PosternClient, randomBytes32Hex } from "@postern/sdk";
+import {
+  DEFAULT_EXIT_EXPIRY_LEDGERS,
+  PosternClient,
+  randomBytes32Hex,
+} from "@postern/sdk";
 import {
   BLEND_V2_TESTNET_POOL_ID,
   BlendRequestType,
@@ -67,7 +71,7 @@ export function ArmBlendExitButton({
         minGain: minPayoutFloor,
         cashBelow: earlyCashTrigger,
         code: wasmHashHex,
-        validUntil: latestLedger + 720, // ~60 minutes
+        validUntil: latestLedger + DEFAULT_EXIT_EXPIRY_LEDGERS, // 17,280 ledgers (~24 hours)
         ticket: randomBytes32Hex(),
         requestType: BlendRequestType.Withdraw,
       });

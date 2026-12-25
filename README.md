@@ -59,7 +59,7 @@ When borrowers spike utilization on Stellar lending pools, lenders must babysit 
 
 - **Observed Mainnet Data (Oct 9 – Dec 24, 2026):** Blend Pools V2 holds **$94.93M TVL** (`51.87%` of Stellar DeFi TVL). Fixed v2.1 USDC held `$41.4k–$77.6k` during `7` Oct–Nov `>=95%` crunch episodes (`43h`, including `2h 31m` at `53.88 USDC` on Nov 2; grew to `$1.49M` by Dec 24); EURC spent `262h >= 90%` (`14.3%`); XLM spent `0h >= 90%`.
 - **Simulated Postern Outcomes *(Modeled, Not Live Mainnet — hourly starts overlap and are not independent events)*:** Over a 24h window, Wait mode filled **100.0% (`n=16`, median `2.5h`)** for `$1k USDC`, **52.17% (`n=345`, median `10.0h`)** for `$5k USDC`, **100.0% (`n=9`, median `4.0h`)** for `2k EURC`, **10.17% (`n=472`, median `12.5h`)** for `5k EURC`, and **8.60% (`n=814`, median `13.0h`)** for `10k EURC`. Early mode simulated with contract `cash_below` thresholds (`1.5×–3×` withdrawal, zero-lookahead 24h window) escaped **30.49%–46.67%** of USDC `$5k` crunch windows (`n=82`–`45`; `4/7`–`3/4` distinct armed onsets) with **51.9%–78.6%** of triggers being false alarms (`27`–`77` premature exits), and **0.00%** on EURC `2k` (`n=24`, `0/1` onset, `24`–`77` false alarms) where cash gapped down in one hour.
-- **Choosing Expiry (`24h` Default, Revocable Anytime):** Default expiry is **`17,280` ledgers (`~24h`)** in both the UI and SDK—long enough to outlast observed `2.5h–4h` median waits (contract supports up to `max_live_until_ledger`, ~30d). Tradeoff: longer windows survive extended crunches, while lenders can revoke early on-chain anytime via `cancel()` (Protocol 26 TTL-bounded).
+- **Choosing Expiry (`24h` Default, Revocable Anytime):** Default expiry is **`17,280` ledgers (`~24h`, exported as `DEFAULT_EXIT_EXPIRY_LEDGERS`)** across the SDK, UI, and examples—long enough to outlast observed `2.5h–4h` median waits. The web UI caps expiry at `24h` (`17,280` ledgers); direct SDK callers may specify any `valid_until <= max_live_until_ledger()` permitted by the network's Soroban TTL settings, and lenders can revoke early on-chain anytime via `cancel()` (Protocol 26 TTL-bounded).
 - **Relayer Incentives (`0%` Core Fee):** Postern core stays `0%`-fee & adminless so 100% of withdrawn funds settle straight to the lender with zero fee-skim attack surface. Execution works via: (1) **1-command self-hosted watcher** (`npm run watch` / GitHub Action, paying your own `0.00619 XLM`), (2) **dashboard/wallet-sponsored relayer** (`10,000` Blend exits cost just **`61.86 XLM` / ~$9.28**; deduplicated watcher evaluates `10,000` synthetic bundles in `7.1 ms`, `-99.94%` RPC), or (3) an optional **v2 outer fee-bounty wrapper** without modifying Postern core.
 
 ---
@@ -85,7 +85,11 @@ npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.0/po
 ```
 
 ```ts
-import { PosternClient, randomBytes32Hex } from "@postern/sdk";
+import {
+  DEFAULT_EXIT_EXPIRY_LEDGERS,
+  PosternClient,
+  randomBytes32Hex,
+} from "@postern/sdk";
 import { buildBlendExit, discoverBlendV2Reserves } from "@postern/sdk/adapters";
 
 const client = new PosternClient(); // Testnet Postern + live Cloud Relayer
@@ -96,7 +100,7 @@ const built = buildBlendExit({
   posternId: client.posternId, poolId: target!.poolId, signer: lender.publicKey(),
   asset: target!.assetId, amount: 40_000_000n, minGain: 39_600_000n,
   code: target!.wasmHashHex,
-  validUntil: ledger + 17_280, // ~24h window (cancelable on-chain anytime)
+  validUntil: ledger + DEFAULT_EXIT_EXPIRY_LEDGERS, // 17,280 ledgers (~24h; cancelable anytime)
   ticket: randomBytes32Hex(),
 });
 const bundle = await client.signExit(built, lender); // Keypair or Freighter SigningCallback

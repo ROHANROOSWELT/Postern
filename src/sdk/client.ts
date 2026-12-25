@@ -33,6 +33,9 @@ export const POSTERN_TESTNET_CONTRACT_ID =
 export const POSTERN_TESTNET_WASM_HASH =
   "bafe36ffccf61e5f4c2227916231125f757b0f79eb22fbdf0dc49bd1d87300f6";
 
+/** Default signed exit lifetime (~24h at ~5s/ledger, matching the web UI's 24h cap). */
+export const DEFAULT_EXIT_EXPIRY_LEDGERS = 17_280;
+
 /** Public Postern Testnet Cloud Relayer endpoint (Vercel HTTPS proxy -> Azure relayer). */
 export const POSTERN_CLOUD_RELAYER_URL =
   "https://postern-phi.vercel.app/api/relayer";

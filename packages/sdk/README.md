@@ -27,7 +27,11 @@ npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.0/po
 
 ```ts
 import { Address, Keypair, nativeToScVal } from "@stellar/stellar-sdk";
-import { PosternClient, randomBytes32Hex } from "@postern/sdk";
+import {
+  DEFAULT_EXIT_EXPIRY_LEDGERS,
+  PosternClient,
+  randomBytes32Hex,
+} from "@postern/sdk";
 
 const client = new PosternClient(); // Defaults to Stellar Testnet + live Postern contract + Cloud Relayer
 const lender = Keypair.fromSecret(process.env.LENDER_SECRET!); // Or pass a Freighter SigningCallback!
@@ -55,7 +59,7 @@ const built = client.buildExit({
     minGain: 99_0000000n, // Hard on-chain floor: revert if < 99 XLM received
     cashBelow: null,      // Wait mode (set e.g. 120_0000000n for Early-exit bank-run mode)
     code,
-    validUntil: ledger + 720,
+    validUntil: ledger + DEFAULT_EXIT_EXPIRY_LEDGERS, // 17,280 ledgers (~24h)
     ticket: randomBytes32Hex(),
   },
 });
@@ -93,7 +97,7 @@ Pre-built offline authorization tree builders for unmodified Stellar DeFi protoc
     minGain: 495_0000000n,
     requestType: BlendRequestType.WithdrawCollateral,
     code: blendWasmHash,
-    validUntil: ledger + 720,
+    validUntil: ledger + DEFAULT_EXIT_EXPIRY_LEDGERS, // 17,280 ledgers (~24h)
     ticket: randomBytes32Hex(),
   });
   ```
