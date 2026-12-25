@@ -17,7 +17,7 @@
 
 ## 2. Adversarial Threat Matrix & Automated Test Results
 
-Run all tests locally with `stellar contract build && cargo test --workspace && npm run test:ts` (requires Rust + `wasm32v1-none` target and `stellar-cli v30.0.0+`).
+Run all tests locally with `stellar contract build && cargo test --workspace && npm run test:ts` (requires Rust + `wasm32v1-none` target and `stellar-cli 30.1.0`).
 
 | Threat / Attack Class | On-Chain / SDK Defense | Automated Test Coverage | Observed Result |
 | :--- | :--- | :--- | :---: |
@@ -25,8 +25,8 @@ Run all tests locally with `stellar contract build && cargo test --workspace && 
 | **Malicious relayer / recipient redirection** *(attempting to divert withdrawal to attacker)* | Auth binds `args` AND `min_gain` measures balance delta strictly on `signer` | `test_malicious_recipient_redirection_blocked_by_signer_balance_delta` (Rust) + `tests/security.test.ts` (Blend `to` swap) | ✅ Reverts `#10 GainBelowFloor` / rejected offline |
 | **Payout-floor violation / silent bad-debt haircut** *(1-stroop shortfall & 400 PUSD write-off)* | `after_balance - before_balance < min_gain` reverts atomically, preserving deposit & ticket | `test_one_stroop_shortfall_rolls_back_cei_ticket_and_preserves_deposit`, `test_floor_rollback_then_succeeds_after_repay` (Rust) + live Testnet write-off comparison | ✅ Reverts `#10`, ticket & deposit intact |
 | **Replay & concurrent double-submission** | Persistent `TicketState::Used` + relayer `inFlightTickets` per-ticket mutex | `test_replay_rejected_after_success` (Rust) + `relayer-server.ts` mutex + live Testnet replay proof | ✅ Rejected `#5 TicketAlreadyUsed` |
-| **Reentrancy & self-invocation** | CEI marks `TicketState::Used` before `invoke_contract`; `target == self_addr` rejected | `test_non_wasm_target_and_self_reentry_targets_rejected_fail_closed` (Rust) | ✅ Rejected `#1 InvalidTerms` / `#6 InvalidTargetExecutable` |
-| **Cancellation races & durable cancellation** | Persistent `TicketState::Cancelled` extended to `max_ttl()`; watcher prechecks before send | `test_durable_cancellation_across_supported_lifetime`, `test_cancel_after_used_fails` (Rust) + `tests/security.test.ts` (cancel race) | ✅ Rejected `#4 TicketCancelled`, `0 XLM` burned |
+| **Self-reentry & CEI ticket lock** | CEI marks `TicketState::Used` before `invoke_contract`; `target == self_addr` rejected *(self-call tested; arbitrary third-party callback reentrancy is blocked by CEI)* | `test_non_wasm_target_and_self_reentry_targets_rejected_fail_closed` (Rust) | ✅ Rejected `#1 InvalidTerms` / `#6 InvalidTargetExecutable` |
+| **Cancellation races & durable cancellation** | Persistent `TicketState::Cancelled` extended to `max_ttl()`; watcher prechecks before send *(avoids fees when cancelled before submission; same-ledger inclusion races revert `#4`)* | `test_durable_cancellation_across_supported_lifetime`, `test_cancel_after_used_fails` (Rust) + `tests/security.test.ts` (cancel race) | ✅ Rejected `#4 TicketCancelled` |
 | **Exact expiry boundary & TTL overflow** | `ledger > valid_until` (`#2`), `valid_until > max_live_until_ledger()` (`#3`) | `test_exact_expiry_boundary_inclusive_then_expired`, `test_expiry_and_max_ttl_enforcement` (Rust) + `tests/security.test.ts` | ✅ Exact inclusive boundary enforced |
 | **Target Wasm upgrades & CAP-85 beacon swap** | Double-checked `target.executable()` resolution against pinned 32-byte `terms.code` | `test_code_hash_mismatch_and_target_upgrade_rejected`, `test_cap85_external_ref_resolution_and_beacon_swap_rejected` (Rust) + live Testnet CAP-85 proof | ✅ Rejected `#7 CodeHashMismatch` |
 | **Unauthorized execution / forged signer** | `signer.require_auth()` on both `exit()` and `cancel()` | `test_exit_requires_signer_auth`, `test_cancel_requires_signer_auth` (Rust) | ✅ Panics `Error(Auth, InvalidAction)` |

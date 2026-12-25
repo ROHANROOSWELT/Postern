@@ -27,6 +27,9 @@ const MAX_ONCHAIN_FAILURES = Number(process.env.POSTERN_MAX_ONCHAIN_FAILURES ?? 
 const MAX_RESOURCE_FEE_STROOPS = BigInt(
   process.env.POSTERN_MAX_RESOURCE_FEE_STROOPS ?? "2000000", // 0.2 XLM ceiling per tx
 );
+const MAX_DAILY_SPEND_STROOPS = BigInt(
+  process.env.POSTERN_MAX_DAILY_SPEND_STROOPS ?? "50000000", // 5 XLM/24h aggregate sponsor budget
+);
 const ALLOWED_POSTERN_ID =
   process.env.POSTERN_CONTRACT_ID?.trim() || POSTERN_TESTNET_CONTRACT_ID;
 const TRUST_PROXY = process.env.POSTERN_TRUST_PROXY === "true";
@@ -83,6 +86,7 @@ async function main() {
     allowedPosternId: ALLOWED_POSTERN_ID,
     maxExpiryLedgers: MAX_EXPIRY_LEDGERS,
     maxOnChainFailures: MAX_ONCHAIN_FAILURES,
+    maxDailySpendStroops: MAX_DAILY_SPEND_STROOPS,
     maxWatchingExits: MAX_WATCHING_EXITS,
     maxWatchingPerSigner: MAX_WATCHING_PER_SIGNER,
     maxCompletedHistory: MAX_COMPLETED_HISTORY,
@@ -99,7 +103,11 @@ async function main() {
         relayer.publicKey(),
       ),
     executeLand: async (bundle) => {
+      // Bound inline confirmation poll strictly under Vercel's 25s proxy timeout
       const result = await tryLand(rpcServer, relayer, bundle, {
+        timeoutSeconds: 15,
+        pollIntervalMs: 2000,
+        maxPollAttempts: 4,
         maxResourceFeeStroops: MAX_RESOURCE_FEE_STROOPS,
       });
       if (result.status === "landed") {

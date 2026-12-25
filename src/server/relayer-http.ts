@@ -23,10 +23,16 @@ export interface RelayerAppOptions {
   executeLand: (bundle: SignedExitBundle) => Promise<TryLandResult>;
   /** Pin hosted relayer to a single Postern contract ID (prevents fee-draining custom contracts). */
   allowedPosternId?: string;
-  /** Cap accepted bundle expiry horizon (ledgers ahead of latestLedger; default 17,280 = ~24h). */
+  /** Cap accepted bundle expiry horizon (ledgers ahead of latestObservedLedger; default 17,280 = ~24h). */
   maxExpiryLedgers?: number;
   /** Cap consecutive failed on-chain submissions per exit before refusing (default 3). */
   maxOnChainFailures?: number;
+  /** Durable rolling 24h aggregate spend cap in stroops across all sponsored exits (default 50,000,000 = 5 XLM). */
+  maxDailySpendStroops?: bigint;
+  /** Stroops debited against the rolling spend budget per submitted on-chain tx (default 200,000 = 0.02 XLM). */
+  estimatedSpendPerTxStroops?: bigint;
+  /** Rolling spend budget window in ms (default 24h). */
+  spendWindowMs?: number;
   maxBodyBytes?: number;
   maxWatchingExits?: number;
   maxWatchingPerSigner?: number;
@@ -61,8 +67,16 @@ export interface RelayerApp {
   loadExits: () => void;
   saveExits: () => void;
   pollOnce: () => Promise<void>;
-  attemptExit: (item: StoredExit) => Promise<StoredExit>;
+  attemptExit: (item: StoredExit, persist?: boolean) => Promise<StoredExit>;
   getLatestLedgerCached: () => number;
+  getLastProcessedLedger: () => number;
+  getStateLoadError: () => string | null;
+  getDailySpentStroops: () => bigint;
+}
+
+interface SpendRecord {
+  ts: number;
+  stroops: string;
 }
 
 export function exitStoreKey(signer: string, ticketHex: string): string {
@@ -135,7 +149,7 @@ export function resolveClientIp(
 
   // Only trust forwarded IP headers when explicitly behind a trusted proxy
   // (e.g. Vercel serverless proxy with matching secret, or trustProxy=true).
-  // On untrusted direct requests, ignore X-Forwarded-For to prevent IP spoofing.
+  // On untrusted direct requests, ignore forwarded headers to prevent IP spoofing.
   if (hasValidProxySecret || options.trustProxy) {
     const vercelIp = extractHeaderString(req.headers["x-vercel-forwarded-for"]);
     if (vercelIp) {
@@ -209,6 +223,9 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
   const allowedPosternId = options.allowedPosternId?.trim() || undefined;
   const maxExpiryLedgers = Math.max(5, options.maxExpiryLedgers ?? 17_280);
   const maxOnChainFailures = Math.max(1, options.maxOnChainFailures ?? 3);
+  const maxDailySpendStroops = options.maxDailySpendStroops ?? 50_000_000n; // 5 XLM/24h
+  const estimatedSpendPerTxStroops = options.estimatedSpendPerTxStroops ?? 200_000n; // 0.02 XLM accounting unit
+  const spendWindowMs = Math.max(1000, options.spendWindowMs ?? 24 * 60 * 60 * 1000);
   const maxBodyBytes = options.maxBodyBytes ?? 32 * 1024;
   const maxWatchingExits = Math.max(1, options.maxWatchingExits ?? 250);
   const maxWatchingPerSigner = Math.max(1, options.maxWatchingPerSigner ?? 25);
@@ -224,6 +241,8 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
 
   const startedAt = Date.now();
   const exitsFile = path.join(options.dataDir, "exits.json");
+  const exitsBackupFile = path.join(options.dataDir, "exits.json.bak");
+  const spendFile = path.join(options.dataDir, "spend-budget.json");
   const exits = new Map<string, StoredExit>();
   const inFlightKeys = new Set<string>();
   const lastManualLandAt = new Map<string, number>();
@@ -231,38 +250,124 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
   const writeIpLimiter = new SlidingWindowLimiter();
   const writeSignerLimiter = new SlidingWindowLimiter();
 
-  let latestLedger = 0;
+  // Separate cursors: health/admission observe `latestObservedLedger`, while
+  // `pollOnce()` advances `lastProcessedLedger` so /health can never skip a tick.
+  let latestObservedLedger = 0;
+  let lastProcessedLedger = 0;
   let polling = false;
+  let stateLoadError: string | null = null;
+  let spendRecords: SpendRecord[] = [];
+  // Serializes all on-chain submissions per fee-payer account to prevent sequence collisions.
+  let submissionChain: Promise<void> = Promise.resolve();
 
   function ensureDataDir() {
     fs.mkdirSync(options.dataDir, { recursive: true, mode: 0o700 });
   }
 
-  function loadExits() {
-    exits.clear();
+  function atomicWriteJson(targetPath: string, data: unknown, backupPath?: string) {
+    ensureDataDir();
+    if (backupPath && fs.existsSync(targetPath)) {
+      try {
+        fs.copyFileSync(targetPath, backupPath);
+        fs.chmodSync(backupPath, 0o600);
+      } catch {
+        // Best-effort backup snapshot.
+      }
+    }
+    const tmpFile = `${targetPath}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2, 8)}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2), { mode: 0o600 });
+    fs.renameSync(tmpFile, targetPath);
+  }
+
+  function pruneSpendRecords(now = Date.now()): bigint {
+    const cutoff = now - spendWindowMs;
+    spendRecords = spendRecords.filter((r) => r.ts > cutoff);
+    let total = 0n;
+    for (const r of spendRecords) {
+      total += BigInt(r.stroops);
+    }
+    return total;
+  }
+
+  function loadSpendRecords() {
+    spendRecords = [];
+    if (!fs.existsSync(spendFile)) return;
     try {
-      if (!fs.existsSync(exitsFile)) return;
-      const raw = JSON.parse(fs.readFileSync(exitsFile, "utf8")) as StoredExit[];
-      if (!Array.isArray(raw)) return;
-      for (const item of raw) {
-        if (item?.ticketHex && item.bundle?.authEntryXdr && item.bundle?.signer) {
-          const normalizedTicket = item.ticketHex.toLowerCase();
-          const key = exitStoreKey(item.bundle.signer, normalizedTicket);
-          exits.set(key, { ...item, ticketHex: normalizedTicket });
-        }
+      const raw = JSON.parse(fs.readFileSync(spendFile, "utf8")) as SpendRecord[];
+      if (Array.isArray(raw)) {
+        spendRecords = raw.filter(
+          (r) => typeof r?.ts === "number" && typeof r?.stroops === "string",
+        );
+        pruneSpendRecords();
       }
     } catch {
-      // Start fresh if state file is unreadable.
+      // Non-fatal: start fresh spend window if unreadable.
+    }
+  }
+
+  function recordSpend(stroops: bigint) {
+    pruneSpendRecords();
+    spendRecords.push({ ts: Date.now(), stroops: stroops.toString() });
+    try {
+      atomicWriteJson(spendFile, spendRecords);
+    } catch {
+      // Non-fatal persistence error.
+    }
+  }
+
+  function parseExitsFile(filePath: string): StoredExit[] {
+    const raw = JSON.parse(fs.readFileSync(filePath, "utf8")) as unknown;
+    if (!Array.isArray(raw)) {
+      throw new Error("State file root is not an array.");
+    }
+    return raw as StoredExit[];
+  }
+
+  function hydrateExits(items: StoredExit[]) {
+    exits.clear();
+    for (const item of items) {
+      if (item?.ticketHex && item.bundle?.authEntryXdr && item.bundle?.signer) {
+        const normalizedTicket = item.ticketHex.toLowerCase();
+        const key = exitStoreKey(item.bundle.signer, normalizedTicket);
+        exits.set(key, { ...item, ticketHex: normalizedTicket });
+      }
+    }
+  }
+
+  function loadExits() {
+    exits.clear();
+    stateLoadError = null;
+    loadSpendRecords();
+    if (!fs.existsSync(exitsFile)) return;
+    try {
+      hydrateExits(parseExitsFile(exitsFile));
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : "Corrupt exits.json";
+      stateLoadError = `Failed to load persisted watch queue (${reason})`;
+      try {
+        const corruptCopy = `${exitsFile}.corrupt.${Date.now()}`;
+        fs.copyFileSync(exitsFile, corruptCopy);
+        fs.chmodSync(corruptCopy, 0o600);
+      } catch {
+        // Best-effort snapshot of corrupt state file.
+      }
+      // Attempt automatic recovery from last known good backup snapshot while preserving degraded health flag
+      if (fs.existsSync(exitsBackupFile)) {
+        try {
+          hydrateExits(parseExitsFile(exitsBackupFile));
+        } catch {
+          // Keep exits empty; health reports 503 degraded.
+        }
+      }
     }
   }
 
   /**
    * Persists EVERY active ("watching") exit without ever dropping or truncating them,
    * plus up to `maxCompletedHistory` of the newest terminal exits.
-   * Uses atomic temp-file write + rename to prevent corrupt state files.
+   * Writes a recoverable `.bak` snapshot and uses atomic temp-file rename.
    */
   function saveExits() {
-    ensureDataDir();
     const watching: StoredExit[] = [];
     const terminal: StoredExit[] = [];
 
@@ -287,9 +392,7 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     }
 
     const toPersist = [...watching, ...keptTerminal];
-    const tmpFile = `${exitsFile}.${process.pid}.${Date.now()}.tmp`;
-    fs.writeFileSync(tmpFile, JSON.stringify(toPersist, null, 2), { mode: 0o600 });
-    fs.renameSync(tmpFile, exitsFile);
+    atomicWriteJson(exitsFile, toPersist, exitsBackupFile);
   }
 
   function countWatching(): number {
@@ -341,6 +444,13 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
   function checkCapacityForNewExit(
     signer: string,
   ): { ok: true } | { ok: false; status: number; error: string } {
+    if (stateLoadError) {
+      return {
+        ok: false,
+        status: 503,
+        error: "Relayer state is degraded; refusing new registrations until recovered.",
+      };
+    }
     if (countWatching() >= maxWatchingExits) {
       return {
         ok: false,
@@ -355,6 +465,23 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
         error: `Signer active exit limit reached (${maxWatchingPerSigner} watching exits).`,
       };
     }
+    return { ok: true };
+  }
+
+  function checkCooldownForExisting(
+    key: string,
+    item: StoredExit,
+  ): { ok: true } | { ok: false; retryAfterSec: number } {
+    if (item.state !== "watching" || landCooldownMs <= 0) return { ok: true };
+    const now = Date.now();
+    const lastAt = lastManualLandAt.get(key) ?? 0;
+    if (now - lastAt < landCooldownMs) {
+      return {
+        ok: false,
+        retryAfterSec: Math.max(1, Math.ceil((landCooldownMs - (now - lastAt)) / 1000)),
+      };
+    }
+    lastManualLandAt.set(key, now);
     return { ok: true };
   }
 
@@ -375,12 +502,14 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
         error: `Unsupported Postern contract ID. Expected ${allowedPosternId}.`,
       };
     }
-    let currentLedger = latestLedger;
+    let currentLedger = latestObservedLedger;
     try {
       currentLedger = await options.getLatestLedger();
-      latestLedger = currentLedger;
+      if (currentLedger > latestObservedLedger) {
+        latestObservedLedger = currentLedger;
+      }
     } catch {
-      // Fall back to cached latestLedger if RPC is briefly unavailable.
+      // Fall back to cached latestObservedLedger if RPC is briefly unavailable.
     }
     if (currentLedger <= 0) {
       return {
@@ -406,6 +535,15 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     return { ok: true };
   }
 
+  function runSerialized<T>(fn: () => Promise<T>): Promise<T> {
+    const next = submissionChain.then(fn, fn);
+    submissionChain = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  }
+
   async function attemptExit(
     item: StoredExit,
     persist = true,
@@ -414,48 +552,66 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     const key = exitStoreKey(item.bundle.signer, item.ticketHex);
     if (inFlightKeys.has(key)) return item;
     inFlightKeys.add(key);
-    item.attempts += 1;
-    item.updatedAt = Date.now();
+
     try {
-      const result = await options.executeLand(item.bundle);
-      if (item.state !== "watching") return item;
-      if (result.status === "landed") {
-        item.state = "landed";
-        item.txHash = result.txHash;
-        item.ledger = result.ledger;
-        item.gain = result.gain.toString();
-        item.lastReason = undefined;
-      } else if (result.status === "cancelled" || result.status === "expired") {
-        item.state = result.status;
-        item.lastReason = result.reason;
-      } else if (result.status === "already_used") {
-        item.state = "used";
-        item.lastReason = result.reason;
-      } else if (result.status === "preflight_rejected") {
-        item.lastReason = result.errorName
-          ? `#${result.contractErrorCode} ${result.errorName}: ${result.reason}`
-          : result.reason;
-        if (!result.retryable) {
-          item.state = "refused";
+      return await runSerialized(async () => {
+        if (item.state !== "watching") return item;
+
+        // Enforce durable rolling aggregate sponsor budget before spending fee-payer gas
+        const spent = pruneSpendRecords();
+        if (spent + estimatedSpendPerTxStroops > maxDailySpendStroops) {
+          item.lastReason = `Relayer daily sponsorship budget reached (${spent}/${maxDailySpendStroops} stroops). Self-relay via npm run watch.`;
+          item.updatedAt = Date.now();
+          if (persist) saveExits();
+          return item;
         }
-      } else if (result.status === "failed_onchain") {
-        item.onChainFailures = (item.onChainFailures ?? 0) + 1;
-        item.lastReason = result.error;
-        if (item.onChainFailures >= maxOnChainFailures) {
-          item.state = "refused";
-          item.lastReason = `Refused after ${item.onChainFailures} on-chain failures: ${result.error}`;
+
+        item.attempts += 1;
+        item.updatedAt = Date.now();
+        try {
+          const result = await options.executeLand(item.bundle);
+          if (item.state !== "watching") return item;
+          if (result.status === "landed") {
+            recordSpend(estimatedSpendPerTxStroops);
+            item.state = "landed";
+            item.txHash = result.txHash;
+            item.ledger = result.ledger;
+            item.gain = result.gain.toString();
+            item.lastReason = undefined;
+          } else if (result.status === "cancelled" || result.status === "expired") {
+            item.state = result.status;
+            item.lastReason = result.reason;
+          } else if (result.status === "already_used") {
+            item.state = "used";
+            item.lastReason = result.reason;
+          } else if (result.status === "preflight_rejected") {
+            item.lastReason = result.errorName
+              ? `#${result.contractErrorCode} ${result.errorName}: ${result.reason}`
+              : result.reason;
+            if (!result.retryable) {
+              item.state = "refused";
+            }
+          } else if (result.status === "failed_onchain") {
+            recordSpend(estimatedSpendPerTxStroops);
+            item.onChainFailures = (item.onChainFailures ?? 0) + 1;
+            item.lastReason = result.error;
+            if (item.onChainFailures >= maxOnChainFailures) {
+              item.state = "refused";
+              item.lastReason = `Refused after ${item.onChainFailures} on-chain failures: ${result.error}`;
+            }
+          }
+        } catch (err) {
+          item.lastReason =
+            err instanceof Error ? err.message.split("\n")[0] : "Relayer RPC error";
         }
-      }
-    } catch (err) {
-      item.lastReason =
-        err instanceof Error ? err.message.split("\n")[0] : "Relayer RPC error";
+        if (persist) {
+          saveExits();
+        }
+        return item;
+      });
     } finally {
       inFlightKeys.delete(key);
     }
-    if (persist) {
-      saveExits();
-    }
-    return item;
   }
 
   async function pollOnce(): Promise<void> {
@@ -468,15 +624,20 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     polling = true;
     try {
       const ledger = await options.getLatestLedger();
-      if (ledger <= latestLedger) return;
-      latestLedger = ledger;
+      if (ledger > latestObservedLedger) {
+        latestObservedLedger = ledger;
+      }
+      // Strictly compare against lastProcessedLedger (NOT latestObservedLedger!)
+      if (ledger <= lastProcessedLedger) return;
+      lastProcessedLedger = ledger;
 
       await runDeduplicatedLedgerTick({
         ledger,
         items: watchingItems,
         readPoolCash: options.readPoolCash,
         onActionable: async (item) => {
-          await attemptExit(item, false);
+          // Persist every transaction outcome immediately so interrupted ticks never lose state
+          await attemptExit(item, true);
         },
       });
       saveExits();
@@ -531,21 +692,31 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
       try {
         if (req.method === "GET" && (pathname === "/" || pathname === "/health")) {
           try {
-            latestLedger = await options.getLatestLedger();
+            const seq = await options.getLatestLedger();
+            if (seq > latestObservedLedger) {
+              latestObservedLedger = seq;
+            }
           } catch {
-            // Use cached ledger.
+            // Use cached observed ledger.
           }
           const all = Array.from(exits.values());
-          sendJson(res, 200, {
-            ok: true,
+          const dailySpent = pruneSpendRecords();
+          const healthy = stateLoadError === null;
+          sendJson(res, healthy ? 200 : 503, {
+            ok: healthy,
+            degraded: !healthy,
+            stateLoadError,
             service: "postern-relayer",
             network: "testnet",
             relayerPublicKey: options.relayerPublicKey,
-            latestLedger,
+            latestLedger: latestObservedLedger,
+            lastProcessedLedger,
             watchedCount: all.filter((e) => e.state === "watching").length,
             maxWatchingExits,
             landedCount: all.filter((e) => e.state === "landed").length,
             totalTracked: all.length,
+            dailySpendStroops: dailySpent.toString(),
+            maxDailySpendStroops: maxDailySpendStroops.toString(),
             uptimeSeconds: Math.floor((Date.now() - startedAt) / 1000),
           });
           return;
@@ -601,7 +772,26 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
           const ticketHex = bundle.terms.ticketHex.toLowerCase();
           const key = exitStoreKey(bundle.signer, ticketHex);
           let item = exits.get(key);
-          if (!item) {
+          if (item) {
+            if (item.bundle.authEntryXdr !== bundle.authEntryXdr) {
+              sendJson(res, 409, {
+                ok: false,
+                error:
+                  "Conflicting signed authorization already registered for this (signer, ticket).",
+              });
+              return;
+            }
+            const cd = checkCooldownForExisting(key, item);
+            if (!cd.ok) {
+              sendJson(
+                res,
+                429,
+                { ok: false, error: "Retry cooldown active; wait a few seconds." },
+                { "Retry-After": String(cd.retryAfterSec) },
+              );
+              return;
+            }
+          } else {
             const cap = checkCapacityForNewExit(bundle.signer);
             if (!cap.ok) {
               sendJson(res, cap.status, { ok: false, error: cap.error });
@@ -616,10 +806,11 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
               attempts: 0,
             };
             exits.set(key, item);
+            lastManualLandAt.set(key, Date.now());
             saveExits();
           }
 
-          await attemptExit(item);
+          await attemptExit(item, true);
           sendJson(res, 200, {
             ok: true,
             exit: summarize(item),
@@ -711,7 +902,26 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
 
             const key = exitStoreKey(bundle.signer, urlTicketHex);
             item = exits.get(key);
-            if (!item) {
+            if (item) {
+              if (item.bundle.authEntryXdr !== bundle.authEntryXdr) {
+                sendJson(res, 409, {
+                  ok: false,
+                  error:
+                    "Conflicting signed authorization already registered for this (signer, ticket).",
+                });
+                return;
+              }
+              const cd = checkCooldownForExisting(key, item);
+              if (!cd.ok) {
+                sendJson(
+                  res,
+                  429,
+                  { ok: false, error: "Land trigger cooldown active; wait a few seconds." },
+                  { "Retry-After": String(cd.retryAfterSec) },
+                );
+                return;
+              }
+            } else {
               const cap = checkCapacityForNewExit(bundle.signer);
               if (!cap.ok) {
                 sendJson(res, cap.status, { ok: false, error: cap.error });
@@ -726,6 +936,7 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
                 attempts: 0,
               };
               exits.set(key, item);
+              lastManualLandAt.set(key, Date.now());
               saveExits();
             }
           } else {
@@ -761,21 +972,19 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
               return;
             }
             const key = exitStoreKey(item.bundle.signer, item.ticketHex);
-            const now = Date.now();
-            const lastAt = lastManualLandAt.get(key) ?? 0;
-            if (landCooldownMs > 0 && now - lastAt < landCooldownMs) {
+            const cd = checkCooldownForExisting(key, item);
+            if (!cd.ok) {
               sendJson(
                 res,
                 429,
                 { ok: false, error: "Land trigger cooldown active; wait a few seconds." },
-                { "Retry-After": String(Math.max(1, Math.ceil((landCooldownMs - (now - lastAt)) / 1000))) },
+                { "Retry-After": String(cd.retryAfterSec) },
               );
               return;
             }
-            lastManualLandAt.set(key, now);
           }
 
-          await attemptExit(item!);
+          await attemptExit(item!, true);
           sendJson(res, 200, {
             ok: true,
             exit: summarize(item!),
@@ -800,6 +1009,9 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     saveExits,
     pollOnce,
     attemptExit,
-    getLatestLedgerCached: () => latestLedger,
+    getLatestLedgerCached: () => latestObservedLedger,
+    getLastProcessedLedger: () => lastProcessedLedger,
+    getStateLoadError: () => stateLoadError,
+    getDailySpentStroops: () => pruneSpendRecords(),
   };
 }

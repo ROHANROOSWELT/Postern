@@ -61,6 +61,7 @@ export default async function handler(req: VercelReq, res: ServerResponse) {
 
   const targetUrl = `${upstreamBase}${targetPath}${querySuffix}`;
 
+  const MAX_PROXY_BODY_BYTES = 32 * 1024;
   try {
     let bodyText: string | undefined;
     if (req.method !== "GET" && req.method !== "HEAD") {
@@ -68,10 +69,25 @@ export default async function handler(req: VercelReq, res: ServerResponse) {
         if (req.body !== undefined && req.body !== null) {
           bodyText =
             typeof req.body === "string" ? req.body : JSON.stringify(req.body);
+          if (Buffer.byteLength(bodyText, "utf8") > MAX_PROXY_BODY_BYTES) {
+            res.statusCode = 413;
+            res.setHeader("Content-Type", "application/json");
+            res.end(JSON.stringify({ ok: false, error: "Payload too large." }));
+            return;
+          }
         } else {
+          let totalBytes = 0;
           const chunks: Buffer[] = [];
           for await (const chunk of req) {
-            chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+            const buf = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+            totalBytes += buf.length;
+            if (totalBytes > MAX_PROXY_BODY_BYTES) {
+              res.statusCode = 413;
+              res.setHeader("Content-Type", "application/json");
+              res.end(JSON.stringify({ ok: false, error: "Payload too large." }));
+              return;
+            }
+            chunks.push(buf);
           }
           bodyText = Buffer.concat(chunks).toString("utf8");
         }

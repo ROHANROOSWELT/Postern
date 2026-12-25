@@ -43,9 +43,28 @@ jobs:
         run: npm run build:ts
       - name: SDK compilation check
         run: npm run build:sdk
-      - name: Vitest unit, relayer & adversarial security suite (22 tests)
+      - name: Vitest unit, relayer & adversarial security suite (28 tests)
         run: npm run test:ts
       - name: Offline cryptographic & XDR verification
         run: npm run verify
       - name: Production Vite web build
         run: npm run build
+      - name: Pack SDK tarball & verify fresh-consumer install + audit
+        run: |
+          npm run pack:sdk
+          VER=$(node -p "require('./package.json').version")
+          TMP_CONSUMER=$(mktemp -d)
+          cat > "$TMP_CONSUMER/package.json" <<EOF
+          {
+            "name": "postern-consumer-smoke",
+            "private": true,
+            "type": "module",
+            "overrides": {
+              "axios": ">=1.22.0 <2.0.0"
+            }
+          }
+          EOF
+          npm --prefix "$TMP_CONSUMER" install "$PWD/release-artifacts/postern-sdk-${VER}.tgz" @stellar/stellar-sdk@17.5.0
+          npm --prefix "$TMP_CONSUMER" audit --omit=dev
+          node --input-type=module -e "import('${TMP_CONSUMER}/node_modules/@postern/sdk/dist/index.js').then(m => { if (m.DEFAULT_EXIT_EXPIRY_LEDGERS !== 17280) process.exit(1); console.log('Consumer SDK smoke OK'); })"
+          rm -rf "$TMP_CONSUMER"

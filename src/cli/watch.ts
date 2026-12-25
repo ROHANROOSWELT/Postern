@@ -74,7 +74,7 @@ async function main() {
     }
     const id = watcher.addBundle(bundle, path.basename(file));
     console.log(
-      `[watcher] Loaded ${id} (signer=${bundle.signer}, target=${bundle.target}, func=${bundle.func}, minGain=${bundle.terms.minGain}, cashBelow=${bundle.terms.cashBelow ?? "none"}, validUntil=${bundle.terms.validUntil})`,
+      `[watcher] Loaded ${id} from ${file} (signer=${bundle.signer}, target=${bundle.target}, func=${bundle.func}, minGain=${bundle.terms.minGain}, cashBelow=${bundle.terms.cashBelow ?? "none"}, validUntil=${bundle.terms.validUntil})`,
     );
   }
 

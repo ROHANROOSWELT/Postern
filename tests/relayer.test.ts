@@ -439,4 +439,203 @@ describe("Relayer HTTP hardening", () => {
     expect(stats.skippedByCashCache).toBe(1);
     expect(stats.actionableCandidates).toBe(1);
   });
+
+  it("does NOT skip a ledger tick when GET /health runs after ledger advance (separate cursors)", async () => {
+    const signer = Keypair.random();
+    let currentLedger = 6_500_000;
+    let poolCash = 0n;
+    const { app, baseUrl } = await startTestRelayer({
+      getLatestLedger: async () => currentLedger,
+      readPoolCash: async () => poolCash,
+      executeLand: async (bundle): Promise<TryLandResult> => {
+        if (poolCash >= 100_0000000n) {
+          return {
+            status: "landed",
+            txHash: "aa".repeat(32),
+            ledger: currentLedger,
+            gain: 100_0000000n,
+            feePayer: Keypair.random().publicKey(),
+            authEntryXdr: bundle.authEntryXdr,
+            envelopeXdr: "",
+            resultXdr: "",
+            resultMetaXdr: "",
+          };
+        }
+        return {
+          status: "preflight_rejected",
+          retryable: true,
+          contractErrorCode: 10,
+          errorName: "GainBelowFloor",
+          reason: "Waiting",
+        };
+      },
+    });
+
+    const bundle = await makeSignedBundle(signer, "88".repeat(32), 6_510_000);
+    const reg = await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bundle }),
+    });
+    expect(reg.status).toBe(200);
+    expect(Array.from(app.exits.values())[0]!.attempts).toBe(1);
+
+    // Advance ledger & restore cash, then hit /health BEFORE pollOnce()
+    currentLedger = 6_500_001;
+    poolCash = 500_0000000n;
+    const healthRes = await fetch(`${baseUrl}/health`);
+    expect(healthRes.status).toBe(200);
+    expect(app.getLatestLedgerCached()).toBe(6_500_001);
+    expect(app.getLastProcessedLedger()).toBe(0);
+
+    // pollOnce() must STILL evaluate ledger 6_500_001 and land the exit!
+    await app.pollOnce();
+    expect(app.getLastProcessedLedger()).toBe(6_500_001);
+    const tracked = Array.from(app.exits.values())[0]!;
+    expect(tracked.attempts).toBe(2);
+    expect(tracked.state).toBe("landed");
+  });
+
+  it("serializes fee-payer submissions and enforces durable daily aggregate spend budget", async () => {
+    const signer = Keypair.random();
+    let activeNow = 0;
+    let maxConcurrent = 0;
+
+    const { app, baseUrl } = await startTestRelayer({
+      maxDailySpendStroops: 400_000n,
+      estimatedSpendPerTxStroops: 200_000n,
+      executeLand: async (bundle): Promise<TryLandResult> => {
+        activeNow += 1;
+        maxConcurrent = Math.max(maxConcurrent, activeNow);
+        await new Promise((r) => setTimeout(r, 40));
+        activeNow -= 1;
+        return {
+          status: "landed",
+          txHash: "bb".repeat(32),
+          ledger: 6_500_002,
+          gain: 100_0000000n,
+          feePayer: Keypair.random().publicKey(),
+          authEntryXdr: bundle.authEntryXdr,
+          envelopeXdr: "",
+          resultXdr: "",
+          resultMetaXdr: "",
+        };
+      },
+    });
+
+    const b1 = await makeSignedBundle(signer, "a1".repeat(32), 6_510_000);
+    const b2 = await makeSignedBundle(signer, "a2".repeat(32), 6_510_000);
+    const b3 = await makeSignedBundle(signer, "a3".repeat(32), 6_510_000);
+
+    // Fire b1 and b2 concurrently — fee-payer mutex must keep maxConcurrent === 1
+    const [r1, r2] = await Promise.all([
+      fetch(`${baseUrl}/api/exits`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bundle: b1 }),
+      }),
+      fetch(`${baseUrl}/api/exits`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bundle: b2 }),
+      }),
+    ]);
+    expect(r1.status).toBe(200);
+    expect(r2.status).toBe(200);
+    expect(maxConcurrent).toBe(1);
+    expect(app.getDailySpentStroops()).toBe(400_000n);
+
+    // Third ticket exceeds daily 400k stroops cap -> stays watching without spending gas
+    const r3 = await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bundle: b3 }),
+    });
+    expect(r3.status).toBe(200);
+    const data3 = (await r3.json()) as { exit: { state: string; lastReason: string } };
+    expect(data3.exit.state).toBe("watching");
+    expect(data3.exit.lastReason).toMatch(/daily sponsorship budget/i);
+  });
+
+  it("returns 503 on /health and preserves a corrupt snapshot when exits.json is corrupted", async () => {
+    const { app, baseUrl, dataDir } = await startTestRelayer();
+    fs.writeFileSync(path.join(dataDir, "exits.json"), "{corrupt-json", "utf8");
+    app.loadExits();
+
+    expect(app.getStateLoadError()).toMatch(/Failed to load persisted watch queue/i);
+    const files = fs.readdirSync(dataDir);
+    expect(files.some((f) => f.startsWith("exits.json.corrupt."))).toBe(true);
+
+    const healthRes = await fetch(`${baseUrl}/health`);
+    expect(healthRes.status).toBe(503);
+    const health = (await healthRes.json()) as { ok: boolean; degraded: boolean };
+    expect(health.ok).toBe(false);
+    expect(health.degraded).toBe(true);
+  });
+
+  it("returns 409 on conflicting same-ticket auth, enforces unified retry cooldown, and rejects >32KiB bodies at Vercel proxy", async () => {
+    const signer = Keypair.random();
+    const sharedTicket = "c1".repeat(32);
+    const { baseUrl } = await startTestRelayer({
+      landCooldownMs: 5_000,
+    });
+
+    const b1 = await makeSignedBundle(signer, sharedTicket, 6_510_000);
+    // Different validUntil produces a different signed authEntryXdr for the SAME (signer, ticket)
+    const bConflict = await makeSignedBundle(signer, sharedTicket, 6_510_100);
+
+    const r1 = await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bundle: b1 }),
+    });
+    expect(r1.status).toBe(200);
+
+    // Same signer + same ticket + different authEntryXdr -> 409 Conflict
+    const rConflict = await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bundle: bConflict }),
+    });
+    expect(rConflict.status).toBe(409);
+
+    // Immediate retry with identical bundle via /land -> 429 unified cooldown
+    const rCooldown = await fetch(`${baseUrl}/api/exits/${sharedTicket}/land`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bundle: b1 }),
+    });
+    expect(rCooldown.status).toBe(429);
+
+    // Vercel proxy rejects > 32 KiB payload with 413 before forwarding to Azure
+    const prevUrl = process.env.POSTERN_RELAYER_URL;
+    process.env.POSTERN_RELAYER_URL = baseUrl;
+    cleanups.push(() => {
+      if (prevUrl === undefined) delete process.env.POSTERN_RELAYER_URL;
+      else process.env.POSTERN_RELAYER_URL = prevUrl;
+    });
+
+    let proxyStatus = 200;
+    const hugeBody = "x".repeat(40 * 1024);
+    const fakeReq = {
+      method: "POST",
+      headers: {},
+      query: { path: "api/exits" },
+      body: hugeBody,
+      socket: { remoteAddress: "127.0.0.1" },
+    } as unknown as IncomingMessage & { query: Record<string, string> };
+    const fakeRes = {
+      set statusCode(v: number) {
+        proxyStatus = v;
+      },
+      get statusCode() {
+        return proxyStatus;
+      },
+      setHeader() {},
+      end() {},
+    } as unknown as ServerResponse;
+
+    await vercelProxyHandler(fakeReq, fakeRes);
+    expect(proxyStatus).toBe(413);
+  });
 });

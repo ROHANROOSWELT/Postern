@@ -35,6 +35,8 @@ export interface LedgerWatcherOptions {
   maxBackoffMs?: number;
   /** Safety cap on included on-chain failures per bundle to prevent draining fee payer XLM. */
   maxOnChainFailures?: number;
+  /** Safety ceiling on simulated Soroban resource fee per transaction (default 2,000,000 stroops = 0.2 XLM). */
+  maxResourceFeeStroops?: bigint;
   onEvent?: (event: {
     ledger: number;
     exitId: string;
@@ -59,6 +61,7 @@ export class PosternLedgerWatcher {
   private readonly pollIntervalMs: number;
   private readonly maxBackoffMs: number;
   private readonly maxOnChainFailures: number;
+  private readonly maxResourceFeeStroops: bigint;
   private readonly onEvent?: LedgerWatcherOptions["onEvent"];
 
   private readonly items = new Map<string, WatchedExitState>();
@@ -72,12 +75,23 @@ export class PosternLedgerWatcher {
     this.pollIntervalMs = options.pollIntervalMs ?? 2000;
     this.maxBackoffMs = options.maxBackoffMs ?? 15000;
     this.maxOnChainFailures = options.maxOnChainFailures ?? 3;
+    this.maxResourceFeeStroops = options.maxResourceFeeStroops ?? 2_000_000n;
     this.onEvent = options.onEvent;
   }
 
   addBundle(bundle: SignedExitBundle, id?: string): string {
-    const exitId = id ?? `${bundle.signer.slice(0, 8)}:${bundle.terms.ticketHex.slice(0, 12)}`;
-    this.items.set(exitId, {
+    const compositeKey = `${bundle.signer}:${bundle.terms.ticketHex.toLowerCase()}`;
+    const existing = this.items.get(compositeKey);
+    if (existing) {
+      if (existing.bundle.authEntryXdr !== bundle.authEntryXdr) {
+        throw new Error(
+          `Conflicting bundle already registered for (${bundle.signer}, ${bundle.terms.ticketHex}).`,
+        );
+      }
+      return existing.id;
+    }
+    const exitId = id ? `${id} (${compositeKey})` : compositeKey;
+    this.items.set(compositeKey, {
       id: exitId,
       bundle,
       status: "armed",
@@ -202,6 +216,7 @@ export class PosternLedgerWatcher {
     item.attempts += 1;
     const result = await tryLand(this.server, this.feePayer, bundle, {
       skipStatusPrecheck: true,
+      maxResourceFeeStroops: this.maxResourceFeeStroops,
     });
 
     switch (result.status) {

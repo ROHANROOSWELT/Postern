@@ -1,11 +1,11 @@
 # Postern · Historical Blend V2.1 Exit Backtesting Report
 
-*Reproducible Stellar Mainnet reserve analysis & simulated Postern Wait / Early exit backtest across **5,487 observed hourly reserve readings** (`USDC`, `EURC`, `XLM`, Oct 9 – Dec 24, 2026).*
+*Reproducible Stellar Mainnet reserve analysis & simulated Postern Wait / Early exit backtest across **5,487 observed hourly reserve readings** (`1,829` per asset across `USDC`, `EURC`, `XLM`, spanning Oct 9 17:00 – Dec 24 23:00 UTC with `2` missing hours per asset).*
 
 > [!IMPORTANT]
 > **Strict Separation of Observed Facts vs. Simulated Outcomes:**
-> - **Observed Mainnet Facts** come directly from the public Lendwise Stellar Mainnet GraphQL indexer (`scripts/market/fetch-blend-reserves-hourly.py`) and our 4,320-ledger AWS Stellar Archive scan (`docs/blend-demand.md`).
-> - **Simulated Postern Outcomes** (fill rates, wait times, Early-mode escape rates, competing-withdrawal stress, and bad-debt floor outcomes) are **hypothetical backtests** over those historical cash series (`scripts/market/backtest-blend.py`). They do **not** represent live Mainnet Postern executions.
+> - **Observed Mainnet Facts** come directly from the public Lendwise Stellar Mainnet GraphQL indexer (`scripts/market/fetch-blend-reserves-hourly.py`, where hourly `available_cash` is derived as proxy `max(supply_assets - borrow_assets, 0)`, not direct `token.balance(pool)`) and our 4,320-ledger AWS Stellar Archive scan (`docs/blend-demand.md`).
+> - **Simulated Postern Outcomes** (fill rates, wait times, Early-mode escape rates, competing-withdrawal stress, and bad-debt floor outcomes) are **hypothetical backtests** over those historical proxy-cash series (`scripts/market/backtest-blend.py`). They do **not** represent live Mainnet Postern executions.
 
 ![Historical Stellar Mainnet Blend Fixed v2.1 Analysis & Simulated Exit Backtest](evidence/blend-backtest-summary.png)
 
@@ -27,7 +27,7 @@ Dataset files:
 
 **Sub-hour archive cross-check (Observed Mainnet Fact):** Decoding 4,320 consecutive Stellar ledgers on November 2 (`65264124–65268443`) confirmed Fixed v2.1 USDC held **`53.8808176 USDC` for 2 hours 31 minutes 45 seconds** ([ledger sequence](evidence/blend-fixed-v21-usdc-ledger-sequence.json)).
 
-**Key Empirical Finding & Supply Regime Shift:** Liquidity crunches were heavily concentrated in **stablecoin lending reserves (`USDC` and `EURC`)**, which spent **11.8%–14.3% of all observed hours above 90% utilization**, whereas the `XLM` reserve remained liquid (`<= 63.26%`) throughout the 90-day window. **Important regime note:** Fixed v2.1 USDC supply jumped sharply on Dec 11 (from `$116k` to `$5.0M–$26.88M` total supply, with `$1.49M` unborrowed TVL on Dec 24); **100% of the 7 `>=95%` USDC crunch episodes occurred in the earlier Oct–Nov `$41.4k–$77.6k` pool regime**, with `0` crunches observed after Dec 11.
+**Key Empirical Finding & Supply Regime Shift:** Liquidity crunches were concentrated in **stablecoin lending reserves (`USDC` and `EURC`)**, which spent **11.8%–14.3% of observed readings above 90% utilization**, whereas the `XLM` reserve remained liquid (`<= 63.26%`) throughout the observed span. **Important regime note:** All `7` Fixed v2.1 USDC `>=95%` crunch episodes (`43` readings, including `8` readings on **Dec 3**) occurred between **Oct 9 and Dec 3** when gross supply was `$41.4k–$77.6k`. On Dec 11, gross reserve supply jumped to `$5.0M–$26.88M` (DefiLlama net unborrowed TVL was `$1.49M` on Dec 24; gross supply and unborrowed TVL are distinct metrics), with **`0` of `336`** USDC readings `>=95%` from Dec 11 onward.
 
 ---
 
@@ -38,7 +38,7 @@ At every historical hour `t` where an ordinary immediate withdrawal was **blocke
 - **50% Rival Capture:** Competing lenders are modeled as consuming **50%** of all newly freed liquidity before Postern's relayer lands.
 - **+1h Relayer Lag:** Liquidity must persist into the delayed confirmation bucket.
 
-> **Important Statistical Note:** Because every blocked hour `t` starts a new rolling `1h`/`6h`/`24h` simulation window, **hourly starts overlap and are not independent events**. Sample size `n` (blocked start hours) is shown beside every fill rate below; small-`n` rates such as `$1,000 USDC` (`n=16`) and `2,000 EURC` (`n=9`) reflect only a handful of underlying crunch episodes.
+> **Important Statistical Note:** Because every blocked hour `t` starts a new rolling `1h`/`6h`/`24h` simulation window, **hourly starts overlap and are not independent events** (e.g., `16` USDC `$1k` starts form `5` contiguous blocked runs; `9` EURC `2k` starts form `2` runs; `472` EURC `5k` starts form `2` runs). Sample size `n` (blocked start hours) is shown beside every fill rate below, and median wait times are conditional on filled exits.
 
 ### Fixed v2.1 USDC — Simulated Wait-Mode Results
 
@@ -93,7 +93,7 @@ Unlike utilization triggers, the deployed `contracts/postern` contract checks **
 
 ## 4. Simulated Bad-Debt Payout Floor Comparison (`min_gain = 99%`)
 
-Grounded in Blend V2's verified `apply_withdraw` clamping behavior ([`actions.rs:312`](https://github.com/blend-capital/blend-contracts-v2/blob/main/pool/src/pool/actions.rs#L312)) and our live Testnet 400 PUSD write-off proof (`0142201d…84011b`), modeled on a `$10,000 USDC` exit with a `$9,900` floor:
+Grounded in Blend V2's verified `apply_withdraw` clamping behavior ([`actions.rs:312`](https://github.com/blend-capital/blend-contracts-v2/blob/main/pool/src/pool/actions.rs#L312)) and our live Testnet 400 PUSD write-off proof (`0142201d…84011b`), modeled on a `$10,000 USDC` exit with a `$9,900` floor *(note: refusing a haircutted withdrawal preserves the lender's share position rather than locking in the loss immediately, but does not by itself restore the impaired pool claim unless backstop/recovery restores `b_rate`)*:
 
 | Bad-Debt `b_rate` Haircut | Plain Pre-Signed Withdrawal | Postern (`min_gain = $9,900`) | Loss Prevented |
 | :---: | :--- | :--- | ---: |

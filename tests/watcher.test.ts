@@ -142,4 +142,121 @@ describe("PosternLedgerWatcher & error origin classification", () => {
       expect(posternErrRes.errorName).toBe("CodeHashMismatch");
     }
   });
+
+  it("keys watcher exits by full (signer, ticket), preserves same-basename files, and rejects conflicting duplicates", async () => {
+    const lenderA = Keypair.random();
+    const lenderB = Keypair.random();
+    const relayer = Keypair.random();
+    const ticket = randomBytes32Hex();
+
+    const bundleA = await signExit(
+      buildFixtureExit({
+        posternId: SAMPLE_POSTERN,
+        poolId: SAMPLE_POOL,
+        signer: lenderA.publicKey(),
+        token: TESTNET_NATIVE_XLM_SAC_ID,
+        amount: 100_0000000n,
+        minGain: 99_0000000n,
+        code: SAMPLE_CODE,
+        validUntil: 7_000_000,
+        ticket,
+      }),
+      lenderA,
+      { networkPassphrase: Networks.TESTNET },
+    );
+    const bundleB = await signExit(
+      buildFixtureExit({
+        posternId: SAMPLE_POSTERN,
+        poolId: SAMPLE_POOL,
+        signer: lenderB.publicKey(),
+        token: TESTNET_NATIVE_XLM_SAC_ID,
+        amount: 100_0000000n,
+        minGain: 99_0000000n,
+        code: SAMPLE_CODE,
+        validUntil: 7_000_000,
+        ticket,
+      }),
+      lenderB,
+      { networkPassphrase: Networks.TESTNET },
+    );
+    const conflictingA = await signExit(
+      buildFixtureExit({
+        posternId: SAMPLE_POSTERN,
+        poolId: SAMPLE_POOL,
+        signer: lenderA.publicKey(),
+        token: TESTNET_NATIVE_XLM_SAC_ID,
+        amount: 100_0000000n,
+        minGain: 98_0000000n,
+        code: SAMPLE_CODE,
+        validUntil: 7_000_000,
+        ticket,
+      }),
+      lenderA,
+      { networkPassphrase: Networks.TESTNET },
+    );
+
+    const watcher = new PosternLedgerWatcher({
+      server: {} as rpc.Server,
+      feePayer: relayer,
+      maxResourceFeeStroops: 500_000n,
+    });
+
+    // Same basename "exit.json" for two distinct signers must NOT overwrite each other
+    watcher.addBundle(bundleA, "exit.json");
+    watcher.addBundle(bundleB, "exit.json");
+    expect(watcher.getStates()).toHaveLength(2);
+
+    // Conflicting auth for same (signer, ticket) must throw instead of silently replacing
+    expect(() => watcher.addBundle(conflictingA, "exit.json")).toThrow(/Conflicting bundle/i);
+  });
+
+  it("enforces maxResourceFeeStroops safety ceiling during prepareExitTransaction", async () => {
+    const lender = Keypair.random();
+    const relayer = Keypair.random();
+    const bundle = await signExit(
+      buildFixtureExit({
+        posternId: SAMPLE_POSTERN,
+        poolId: SAMPLE_POOL,
+        signer: lender.publicKey(),
+        token: TESTNET_NATIVE_XLM_SAC_ID,
+        amount: 100_0000000n,
+        minGain: 99_0000000n,
+        code: SAMPLE_CODE,
+        validUntil: 7_000_000,
+        ticket: randomBytes32Hex(),
+      }),
+      lender,
+      { networkPassphrase: Networks.TESTNET },
+    );
+
+    const mockExpensiveServer = {
+      getAccount: vi.fn(async () => new Account(relayer.publicKey(), "100")),
+      simulateTransaction: vi.fn(async () => ({
+        id: "sim-expensive",
+        latestLedger: 6_500_000,
+        minResourceFee: "5000000", // 0.5 XLM > 0.2 XLM cap
+        result: { auth: [], retval: xdr.ScVal.scvVoid() },
+        transactionData: new xdr.SorobanTransactionData({
+          ext: xdr.ExtensionPoint.v0(),
+          resources: new xdr.SorobanResources({
+            footprint: new xdr.LedgerFootprint({ readOnly: [], readWrite: [] }),
+            instructions: 0,
+            diskReadBytes: 0,
+            writeBytes: 0,
+          }),
+          resourceFee: xdr.Int64.fromString("5000000"),
+        }),
+        events: [],
+      })),
+    } as unknown as rpc.Server;
+
+    const res = await prepareExitTransaction(mockExpensiveServer, relayer.publicKey(), bundle, {
+      maxResourceFeeStroops: 2_000_000n,
+    });
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.retryable).toBe(false);
+      expect(res.reason).toMatch(/exceeds relayer safety cap/i);
+    }
+  });
 });
