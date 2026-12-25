@@ -44,7 +44,7 @@ const STAGES = [
       "Any Stellar account—your browser, a CLI watcher, or a keeper—can pay network fees and submit your exact signed authorization.",
     guarantee:
       "Relayers cannot redirect funds or lower your payout floor without breaking the Ed25519 signature.",
-    errorCode: 2,
+    errorCode: null as number | null,
   },
   {
     id: "ticket",
@@ -186,7 +186,9 @@ export function ProtocolPage() {
               <div className="pt-1 font-mono text-[11px] text-muted-foreground">
                 Enforces{" "}
                 <span className="rounded-md bg-secondary px-2 py-0.5 text-foreground">
-                  #{stage.errorCode} {POSTERN_ERROR_NAMES[stage.errorCode]}
+                  {stage.errorCode !== null
+                    ? `#${stage.errorCode} ${POSTERN_ERROR_NAMES[stage.errorCode]}`
+                    : "Soroban Host Ed25519 Auth"}
                 </span>
               </div>
             </div>

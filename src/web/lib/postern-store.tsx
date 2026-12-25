@@ -1750,6 +1750,24 @@ export function PosternProvider({ children }: { children: ReactNode }) {
           } else if (result.status === "preflight_rejected" && !result.retryable) {
             updatedRows[i] = { ...row, state: "refused" };
             changed = true;
+          } else if (result.status === "preflight_rejected" && result.retryable) {
+            const friendly = friendlyPreflightReason(result.reason);
+            const tk = row.bundle.terms.ticketHex;
+            setReadyProbes((prev) => {
+              const prevEntry = prev[tk];
+              if (!prevEntry || prevEntry.reason !== friendly) {
+                setStatus(`Pool illiquid — relayer holding (auth preserved, 0 gas spent): ${friendly}`);
+                pushActivity("warn", "Refused at 0 cash (auth preserved · 0 gas)", friendly);
+              }
+              return {
+                ...prev,
+                [tk]: {
+                  ready: false,
+                  reason: friendly,
+                  checkedLedger: ledger,
+                },
+              };
+            });
           }
         }
         if (changed) persistRows(updatedRows);

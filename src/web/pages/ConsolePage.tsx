@@ -223,7 +223,7 @@ export function ConsolePage() {
               <p className="mt-0.5 text-xs text-muted-foreground">
                 {isWalletMode
                   ? onChainPool?.kind === "blend-v2"
-                    ? "Real Blend V2 Testnet XLM reserve · CAP-85 pinned"
+                    ? `Real Blend V2 Testnet ${activeTokenSymbol} reserve · CAP-85 pinned`
                     : "Live on Stellar Testnet via Freighter"
                   : demoSession
                     ? "Isolated Testnet sandbox"
@@ -447,7 +447,8 @@ export function ConsolePage() {
                     </LiquidActionButton>
                   </div>
                   <p className="text-center text-[11px] text-muted-foreground">
-                    Supply XLM directly to Blend V2, then sign an exit on the right — our Azure relayer lands it atomically.
+                    Supply {activeTokenSymbol} directly to Blend V2, then sign an exit on the right — our Azure relayer lands it atomically.
+                    {activeTokenSymbol !== "XLM" ? " (Tip: Testnet XLM is funded instantly via Friendbot.)" : ""}
                   </p>
                 </form>
               ) : (

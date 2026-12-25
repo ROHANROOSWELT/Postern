@@ -1,53 +1,49 @@
 # Postern · Stellar Hacks: Full Orbit Submission Kit
 
-*Ready-to-paste DoraHacks submission copy & 2-minute demo script mapped directly to the official 100-point Full Orbit rubric (`Working Product 30 · Innovation 25 · Market Fit 25 · Code Quality 20`).*
+*Ready-to-paste DoraHacks BUIDL entry & 90-second captioned demo video script aligned to the official 100-point Full Orbit rubric (`Working Product 30 · Innovation 25 · Market Fit 25 · Code Quality 20`).*
 
 ---
 
-## One-Line Pitch
-**Postern** is an immutable, adminless Soroban withdrawal wrapper + TypeScript SDK (`@postern/sdk`) that lets Stellar lenders pre-sign an exit **once** with a hard on-chain minimum payout floor, optional early-exit cash trigger, and CAP-85 Wasm code pinning—so any unrelated relayer or AI risk agent can land it atomically when liquidity returns, with **zero custody** and **zero protocol modifications**.
-
-## Quick Links for Judges
-- **Live Cloud App (Vercel + Azure Relayer):** https://postern-phi.vercel.app
-- **Standalone SDK Release (`@postern/sdk` v0.1.0):** https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.0
-- **GitHub Repository:** https://github.com/ROHANROOSWELT/Postern
-- **Immutable Testnet Contract:** `CBXSEN44U6VC7UXJWK46WWQQ7B5Z6DNUGS4AEGBDSYFK5H3MT5LWETQH`
-- **Live Cloud Relayer Health:** https://postern-phi.vercel.app/api/relayer/health
-
----
-
-## Rubric Breakdown (Verified Evidence Only)
-
-### 1. Working Product (30 pts)
-- **Try in 60 Seconds (Zero Setup):** Open https://postern-phi.vercel.app and click **Launch 60s Testnet Flow** to walk through all 5 live on-chain steps (`0-cash pool → Sign exit → Restore cash → Independent relayer lands → Direct payout receipt + Offline Ed25519 verifier`).
-- **Automatic Blend V2 Position Discovery (Freighter Testnet):** Connecting Freighter automatically discovers all 4 live Blend V2 Testnet reserves (`XLM`, `USDC`, `wETH`, `wBTC`) via `get_reserve_list()` + `get_positions()` with zero manual contract IDs, and routes signed exits to our 24/7 Azure Cloud Relayer (`GCENJU…U5MC`).
-- **50 Verified Public Stellar Testnet Transactions** + **3-second offline verifier (`npm run verify`)**.
-- **Proven Relayer Scalability:** Per-`(pool, token)` pool-cash deduplication (`src/server/relayer-engine.ts`) evaluates **10,000 pending exit bundles in `7.10 ms`** (`57.9 MB` heap) at **`72 RPC/min`** (`-99.94%` vs. naive polling; synthetic local mock RPC benchmark in `docs/relayer-benchmark.md`).
-
-### 2. Innovation (25 pts)
-- **Native Stellar Protocol 26 + 28 + 30 Architecture:** Atomic Soroban auth preservation across rollback + **CAP-85** `ExternalRef` double-checked Wasm pinning (`target.executable()`) + persistent `max_ttl` durable cancellation bounded by `max_live_until_ledger()`.
-- **Zero-Custody AI Risk Agent Delegation:** Runnable autonomous risk agent (`examples/ai-agent-risk-monitor.mjs`) monitors live Blend V2 pool utilization (`92.37%` on Testnet) and executes pre-signed exits without ever holding lender keys.
-
-### 3. Market Fit (25 pts) — *"Who is it for, and would they actually use it?"*
-- **Reproducible 5,487-Hour Mainnet Blend V2.1 Backtest (`docs/backtest-report.md`):**
-  - **Observed Facts:** Blend Pools V2 holds **$94.93M TVL (51.87% of Stellar's `$183.02M` DeFi TVL)**. Fixed v2.1 **USDC** spent **`216h >= 90%`** and **`43h >= 95%`** across 7 episodes (min cash `0.00 USDC`; Nov 2 ledger scan: `53.88 USDC` for `2h 31m 45s`). Fixed v2.1 **EURC** spent **`262h >= 90%`** (14.3% of observed hours). Control reserve **XLM** stayed `<= 63.26%`.
-  - **Simulated Postern Outcomes:** `$1,000` USDC and `2,000 EURC` blocked Wait exits achieved **`100.0%` 24h fill rates** (median `2.5h` / `4.0h`, holding `100%` even under **50% rival drain**); `$5,000` USDC Early exits triggered at `85%` utilization escaped **`83.33%` (`10/12`)** of crunches before cash collapsed.
-- **3 Clear Personas & Drop-In B2B2C Distribution:**
-  1. **Blend USDC/EURC Lenders** (zero babysitting + hard bad-debt haircut shield).
-  2. **Dashboards & Wallets (Smoothie, Meru, Varial):** `<50-line` `<ArmBlendExitButton />` (`examples/smoothie-arm-exit-button.tsx`), sponsored at **`0.00619 XLM` per live Blend V2 exit** (`61.86 XLM` ≈ `$9.28` for 10,000 exits/month; `$49–$199/mo` SaaS tier).
-  3. **SEP-56 Vault Curators & AI Agents (DeFindex `$17.63M`, Gami `$42.14M`):** `$499–$1,500/mo` risk-guardrail tier.
-- **Strict Honesty:** Explicitly separates observed Mainnet facts from simulated backtest/benchmark outcomes and documents `0` logged external interviews + no third-party audit yet.
-
-### 4. Code Quality (20 pts)
-- **31 Automated Tests Passing:** **16 Rust contract & adversarial tests** (CEI 1-stroop rollback, recipient-swap floor block, exact expiry boundary, self-reentry/non-Wasm rejection, CAP-85 beacon swap, durable cancel) + **15 TypeScript tests** (9-mutation tampered auth matrix, Blend `to`-swap, concurrent cancel race, expiry precheck) — documented in `docs/security-model.md`.
-- **Standalone `@postern/sdk` v0.1.0** on GitHub Releases (`dist/`, `.d.ts` maps, `discoverBlendV2Reserves`, Blend V2 & SEP-56 adapters, `PosternLedgerWatcher`), 100% local portability with zero hardcoded cloud IPs or secrets.
+## Above-the-Fold DoraHacks Links (Paste in Exact Order)
+1. **90s Captioned Demo Video:** *(insert YouTube Unlisted/Public link once recorded)*
+2. **Live Cloud App (Testnet):** https://postern-phi.vercel.app
+3. **30-Second Judge Guide:** https://github.com/ROHANROOSWELT/Postern/blob/main/JUDGE.md
+4. **Immutable Testnet Contract:** `CBXSEN44U6VC7UXJWK46WWQQ7B5Z6DNUGS4AEGBDSYFK5H3MT5LWETQH`
+5. **Failed Tx → Byte-Identical Retry:** [Fail `602ea9…`](https://stellar.expert/explorer/testnet/tx/602ea90683441f129cfc9d85cffb5b7c87cf43c6c7eef1fcdebcf327967a0b26) · [Retry `284213…`](https://stellar.expert/explorer/testnet/tx/284213191e240242def8c5eb273b7c938c8c788b39783f0a6c4a781b9af7cb03)
+6. **Plain 600 PUSD Loss vs. 990 Floor:** [Plain `014220…`](https://stellar.expert/explorer/testnet/tx/0142201d832e9c83f04d3221b1ab5113c780311e3a0da11fb5837e757e84011b)
+7. **Unmodified Blend V2 Payout:** [Saved `a0a357…`](https://stellar.expert/explorer/testnet/tx/a0a35757ebf04f5022f4858658dcbd94156f91b2ee370cec6dfe48dd62dbb94b) · [Live `e58503…`](https://stellar.expert/explorer/testnet/tx/e58503306e408c2fc296969c1e9ed403864fb75241ca016ade54669c7d38b4aa)
+8. **Hosted Azure Relayer Proof:** [Relay `133f2a…`](https://stellar.expert/explorer/testnet/tx/133f2aded92738a32b2117a6ca6897dafe35d948670f28a9d093a4033811f6ca) · [Health](https://postern-phi.vercel.app/api/relayer/health)
+9. **Standalone SDK Release (`@postern/sdk` v0.1.0):** https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.0
+10. **Cover Image to Upload:** `docs/evidence/postern-hero-comparison.png`
 
 ---
 
-## 2-Minute Demo Video Script
+## Ready-to-Paste DoraHacks Description
 
-1. **0:00–0:20 — Mainnet Problem & Backtest:** Show `docs/evidence/blend-backtest-summary.png`: *"Blend holds $95M—52% of Stellar DeFi. Across 5,487 Mainnet hours, USDC and EURC spent 12–14% of the quarter above 90% utilization, and Blend silently clamps payouts on bad debt."*
-2. **0:20–0:55 — Try Postern in 60 Seconds (`https://postern-phi.vercel.app`):** Click **Launch 60s Testnet Flow** → show `0 XLM` pool → **Sign Exit** (`990 XLM` floor) → **Repay** → watch the independent relayer land it → click **Payout Receipt ↗** & **Verify Offline** (tamper 1 digit to show instant Ed25519 refusal).
-3. **0:55–1:25 — Live Unmodified Blend V2 Discovery:** Connect Freighter → show the 4 auto-discovered Blend V2 Testnet reserves (`XLM`, `USDC`, `wETH`, `wBTC` with live `92%–99%` utilization) → show zero manual contract IDs + Azure Cloud Relayer readiness.
-4. **1:25–1:55 — SDK, Scalability & Offline Proof:** Show `@postern/sdk` GitHub Release, `examples/smoothie-arm-exit-button.tsx`, `10,000` bundles in `7.1ms` (`-99.94%` RPC), and run `npm run verify` + `cargo test --workspace` (31/31 tests passing!).
-5. **1:55–2:00 — Close:** *"Immutable, zero custody, zero admin keys, proven live on Blend V2 and SEP-56. Built natively for Stellar Protocol 30."*
+> **Auto-exit limit orders with a guaranteed payout floor for Stellar lenders — zero custody, works on unmodified Blend V2 pools.**
+>
+> When borrowers spike utilization on a Stellar lending pool—like Blend Fixed v2.1 USDC holding only **~53.88 USDC for 2½ hours** on November 2—lenders are stuck refreshing the UI, or worse, a plain pre-signed withdrawal silently eats a bad-debt haircut because Blend V2 clamps payouts instead of reverting.
+>
+> **Postern** lets a lender sign an exit **once** offline with a minimum payout floor (`min_gain`), optional early-exit cash trigger (`cash_below`), and **Protocol 28/30 CAP-85** pinned Wasm hash. Any unrelated account or relayer can submit it when liquidity returns—funds settle directly to the lender's Stellar wallet, and any shortfall rolls back atomically while keeping the signed authorization valid for retry.
+>
+> **Verified Public Stellar Testnet Proofs (re-check offline in 3s via `npm ci && npm run verify`):**
+> - **Fail → Byte-Identical Retry (`CBXSEN44…WETQH`):** Relayer A failed at `0` cash (`602ea9…`, `#10`); after repayment, unrelated Relayer B submitted the **byte-identical** signed authorization and delivered **`+1,000 PUSD`** to the lender (`284213…`).
+> - **Bad-Debt Shield (600 vs. 990 PUSD):** After a 400 PUSD fixture write-off, a plain pre-signed exit silently paid `600 PUSD` and closed the position (`014220…`); Postern refused `< 990 PUSD` on preflight and preserved the full deposit.
+> - **Unmodified Blend V2 & SEP-56 + Hosted Azure Relayer:** Unrelated relayers landed `+4 XLM` directly on unmodified **Blend V2** (`a0a357…` saved / `e58503…` live, **`0.00619 XLM` fee**), OpenZeppelin **SEP-56** (`ddb232…`), CAP-85 beacon tag-swap refusal (`55d2f9…` → `cdfdaf…`), and a live **Azure Cloud Relayer** payout (`133f2a…`, `GCENJU…U5MC`).
+>
+> **Market Fit & Distribution Wedge:**
+> Across 5,487 observed Stellar Mainnet hours on Blend Fixed v2.1 (`USDC`, `EURC`, `XLM`), stablecoin reserves spent **11.8%–14.3% of hours `>=90%` utilized** (USDC held `$41.4k–$77.6k` during the 7 `>=95%` Oct–Nov runs and `$1.49M` by Dec 24; Blend Pools V2 totals `$94.93M` = `51.87%` of Stellar DeFi TVL). Our primary wedge is embedding a `<50-line` **"Arm Protected Exit"** button (`@postern/sdk` v0.1.0, `examples/smoothie-arm-exit-button.tsx`) inside Blend dashboards like Smoothie, where sponsoring 10,000 Blend exits costs just **`61.86 XLM`** (`~$9`) and our deduplicated relayer evaluates 10,000 synthetic bundles in `7.1 ms` (`-99.94%` RPC).
+>
+> **Honest Status:** Postern is an unaudited Testnet prototype (`16` Rust + `15` TS tests passing). The wallet-free browser sandbox uses a disposable browser relayer separate from the hosted Azure relayer. Simulated backtests and synthetic 10k benchmarks are clearly separated from live Testnet receipts; Smoothie is a proposed integration with `0` logged external interviews yet.
+
+---
+
+## 90-Second Captioned Demo Video Script (Record at 1080p, Large Captions)
+
+| Time | On Screen | Narration / Caption |
+| :---: | :--- | :--- |
+| **0:00–0:12** | `docs/evidence/postern-hero-comparison.png` + Nov 2 Blend plateau (`53.88 USDC` for 2.5h) | *"When a Stellar lending pool runs out of cash—like Blend USDC holding $54 for 2.5 hours—lenders get stuck refreshing, or eat silent bad-debt haircuts. Postern lets you sign your exit once with a guaranteed minimum payout."* |
+| **0:12–0:40** | Live `postern-phi.vercel.app` *(jump-cut the ~30s Friendbot deploy spinner!)* → Sign `1,000 XLM` (floor `990`) at `0` cash → **show refusal/hold pill** → click **Repay** → watch relayer land → flash **Fail `602ea9…` (Relayer A)** → **Retry `284213…` (Relayer B, byte-identical XDR, +1,000 PUSD)** | *"Watch: the pool is empty at 0 cash. I sign once with a 990 floor. While cash is 0, Postern refuses safely with 0 loss and keeps the signature alive. The instant cash returns, a completely different fee payer lands the exact same authorization—and funds go straight to the lender."* |
+| **0:40–0:58** | Side-by-side: **Plain `014220…` (`600 PUSD` paid, `-400` loss)** vs. **Postern refuses `<990` (`#10 GainBelowFloor`, deposit untouched)** | *"Why not a plain pre-signed withdrawal? After a 400-unit bad-debt write-off, a plain pre-signed exit silently takes 600 and closes your position. Postern refuses below 990 and keeps your deposit intact."* |
+| **0:58–1:15** | Connect Freighter on `postern-phi.vercel.app` showing **4 auto-discovered Blend V2 reserves (`XLM`, `USDC`, `wETH`, `wBTC`)** + flash **Blend V2 receipt `e58503…` (`0.00619 XLM`)** & **Azure Relay `133f2a…`** | *"It works today on unmodified Blend V2 and SEP-56 vaults—powered natively by Stellar Protocol 30: nested Soroban auth, CAP-85 Wasm code pinning, and TTL-bounded durable cancellation."* |
+| **1:15–1:30** | Terminal running `npm run verify` (3s all checks green) + `examples/smoothie-arm-exit-button.tsx` + `@postern/sdk` v0.1.0 release | *"Verify every signature and receipt offline in 3 seconds with `npm run verify`, or embed protected exits in any Blend dashboard in under 50 lines with `@postern/sdk`. Try it live at postern-phi.vercel.app."* |

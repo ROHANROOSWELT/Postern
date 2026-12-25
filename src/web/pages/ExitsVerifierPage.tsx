@@ -38,6 +38,18 @@ import { cn } from "@/lib/utils";
 
 type FilterTab = "all" | "open" | "landed";
 
+const KNOWN_TOKEN_SYMBOLS: Record<string, string> = {
+  CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC: "XLM",
+  CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU: "USDC",
+  CAZAQB3D7KSLSNOSQKYD2V4JP5V2Y3B4RDJZRLBFCCIXDCTE3WHSY3UE: "wETH",
+  CAP5AMC2OHNVREO66DFIN6DHJMPOBAJ2KCDDIMFBR7WWJH5RZBFM3UEI: "wBTC",
+  CAY664VTM7FM6G2NUEIHD4KUXMNM5LJUYG6GEPBTOFPMWWL3GEMMHPBV: "PUSD",
+};
+
+function symbolForToken(tokenId: string): string {
+  return KNOWN_TOKEN_SYMBOLS[tokenId] ?? "TOKEN";
+}
+
 const STATE_META: Record<ExitState, { label: string; className: string }> = {
   open: {
     label: "Waiting",
@@ -261,6 +273,7 @@ export function ExitsVerifierPage() {
                     wallet.address === row.bundle.signer) ||
                     (!isWalletMode &&
                       demoSession?.lender.publicKey() === row.bundle.signer));
+                const tokenSym = symbolForToken(row.bundle.terms.token);
                 return (
                   <motion.div
                     layout
@@ -271,7 +284,7 @@ export function ExitsVerifierPage() {
                     <div className="flex flex-col gap-1">
                       <div className="flex items-center gap-2.5">
                         <span className="font-mono text-base font-semibold tabular-nums text-foreground">
-                          {formatXlm(BigInt(row.amount))} XLM
+                          {formatXlm(BigInt(row.amount))} {tokenSym}
                         </span>
                         <span
                           className={cn(
@@ -285,10 +298,10 @@ export function ExitsVerifierPage() {
                       <span className="text-xs text-muted-foreground">
                         Min payout{" "}
                         <span className="font-mono text-foreground">
-                          {formatXlm(BigInt(row.bundle.terms.minGain))} XLM
+                          {formatXlm(BigInt(row.bundle.terms.minGain))} {tokenSym}
                         </span>
                         {row.bundle.terms.cashBelow !== null
-                          ? ` · Early < ${formatXlm(BigInt(row.bundle.terms.cashBelow))} XLM`
+                          ? ` · Early < ${formatXlm(BigInt(row.bundle.terms.cashBelow))} ${tokenSym}`
                           : ""}
                       </span>
                       {row.state === "open" && probe && !probe.ready && probe.reason ? (
@@ -470,7 +483,7 @@ export function ExitsVerifierPage() {
             </div>
           </LiquidGlass>
 
-          {/* 4 Essential Decoded Facts */}
+          {/* 6 Essential Decoded Facts (including human-readable floor & expiry) */}
           {verification.inspection && verification.parsed ? (
             <div className="grid grid-cols-2 gap-2.5">
               {[
@@ -481,6 +494,14 @@ export function ExitsVerifierPage() {
                 {
                   k: "Target Pool",
                   v: shortAddress(verification.inspection.target, 6, 5),
+                },
+                {
+                  k: "Min Payout Floor",
+                  v: `${formatXlm(BigInt(verification.parsed.terms.minGain))} ${symbolForToken(verification.parsed.terms.token)}`,
+                },
+                {
+                  k: "Valid Until",
+                  v: `Ledger #${verification.parsed.terms.validUntil.toLocaleString()}`,
                 },
                 {
                   k: "Function",
