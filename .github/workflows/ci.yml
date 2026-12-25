@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  rust-contracts:
+    name: Rust Contracts (16 tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Run Soroban workspace & adversarial contract tests
+        run: cargo test --workspace
+
+  typescript-and-verify:
+    name: TypeScript, SDK, Build & Offline XDR Verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: TypeScript strict typecheck
+        run: npm run build:ts
+      - name: SDK compilation check
+        run: npm run build:sdk
+      - name: Vitest unit & adversarial security suite (15 tests)
+        run: npm run test:ts
+      - name: Offline cryptographic & XDR verification
+        run: npm run verify
+      - name: Production Vite web build
+        run: npm run build
