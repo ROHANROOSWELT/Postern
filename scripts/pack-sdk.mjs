@@ -83,7 +83,7 @@ const sdkPkg = {
     "@stellar/stellar-sdk": ">=17.4.0",
   },
   engines: {
-    node: ">=20.0.0",
+    node: ">=22.12.0",
   },
 };
 

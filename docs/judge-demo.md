@@ -6,7 +6,7 @@
 
 - **Live Cloud App (Vercel + Azure Relayer):** https://postern-phi.vercel.app
 - **30-Second Judge Guide:** [JUDGE.md](../JUDGE.md)
-- **Standalone SDK (`@postern/sdk` v0.1.3):** https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.3
+- **Standalone SDK (`@postern/sdk` v0.1.4):** https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.4
 
 ---
 
@@ -21,7 +21,7 @@
    - After a `400 PUSD` bad-debt write-off, a plain pre-signed withdrawal silently takes `600 PUSD` and closes the position ([Plain withdrawal](https://stellar.expert/explorer/testnet/tx/0142201d832e9c83f04d3221b1ab5113c780311e3a0da11fb5837e757e84011b)). Postern refuses below the `990 PUSD` floor on preflight and leaves the lender's remaining share position intact ([XDR proof](../evidence/testnet-demo.json)).
 4. **Live Unmodified Protocol & Cloud Relayer Proof (20s):**
    - Unrelated fee payer lands a `4 XLM` exit on the **real unmodified Blend V2 testnet pool** for **`0.00619 XLM`** steady-state ([Live smoke tx `e58503…`](https://stellar.expert/explorer/testnet/tx/e58503306e408c2fc296969c1e9ed403864fb75241ca016ade54669c7d38b4aa) · [Saved offline-verified tx `a0a357…`](https://stellar.expert/explorer/testnet/tx/a0a35757ebf04f5022f4858658dcbd94156f91b2ee370cec6dfe48dd62dbb94b), which paid `72.06 XLM` including TTL/footprint cost); live **OpenZeppelin SEP-56** vault exit + **CAP-85** tag-swap (`#7` preflight refusal) ([full evidence index](live-evidence.md)).
-   - Live **Vercel → Azure Cloud Relayer** (`GCENJU…U5MC`, `0` poller idle RPC calls) landed a `25 XLM` exit for **`0.00367 XLM`** ([Azure relayer payout](https://stellar.expert/explorer/testnet/tx/133f2aded92738a32b2117a6ca6897dafe35d948670f28a9d093a4033811f6ca)).
+   - Live **Vercel → Azure Cloud Relayer** (`GCENJU…U5MC`, `0` poller idle RPC calls) landed **`+4 XLM` directly on unmodified Blend V2** for **`0.00401 XLM`** ([Azure Blend V2 payout `b469f6…`](https://stellar.expert/explorer/testnet/tx/b469f69e5677f929ddda38f3b82a0954a970f6f14072c775586293f4c6785f4f)) and a `25 XLM` fixture exit for **`0.00367 XLM`** ([Azure fixture payout `133f2a…`](https://stellar.expert/explorer/testnet/tx/133f2aded92738a32b2117a6ca6897dafe35d948670f28a9d093a4033811f6ca)).
 5. **Primary Distribution Wedge & Economics (15s):**
    - Contract stays **0%-fee & adminless**; extrapolating `e58503…` (`0.00619 XLM`) × `10,000` exits gives **`61.86 XLM`** (excluding one-time TTL restores). Primary proposed wedge: Blend dashboards/wallets (**Smoothie, Meru**) embed the drop-in React button (`examples/smoothie-arm-exit-button.tsx`) using `@postern/sdk` and sponsor exits off-chain as a retention feature (business model hypotheses & `0` logged interviews disclosed transparently in [market-field-notes.md](market-field-notes.md)).
 
@@ -31,5 +31,5 @@
 
 - **Live Clickable App (zero setup):** Open **https://postern-phi.vercel.app** — click **0-Wait Verified Receipts** for instant explorer proof, click **Launch Testnet Sandbox** (`~43–60s` live run using a disposable browser relayer), or connect Freighter on Testnet for real Blend V2 (`XLM` funded via Friendbot).
 - **Offline Cryptographic Audit (~2–3s after `npm ci`):** `npm ci && npm run verify`
-- **Install Standalone SDK:** `npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.3/postern-sdk-0.1.3.tgz @stellar/stellar-sdk`
+- **Install Standalone SDK:** `npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.4/postern-sdk-0.1.4.tgz @stellar/stellar-sdk`
 - **Reproduce Live Stellar TAM Snapshot:** `node scripts/market/stellar-tam.mjs`

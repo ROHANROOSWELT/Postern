@@ -557,20 +557,47 @@ describe("Relayer HTTP hardening", () => {
     expect(data3.exit.lastReason).toMatch(/daily sponsorship budget/i);
   });
 
-  it("returns 503 on /health and preserves a corrupt snapshot when exits.json is corrupted", async () => {
+  it("returns 503 on /health for corrupt exits.json, [{}], or corrupt spend-budget.json, and recovers cleanly when valid backup exists", async () => {
+    const signer = Keypair.random();
     const { app, baseUrl, dataDir } = await startTestRelayer();
+
+    // 1. Malformed array element [{}] must fail validation -> 503 degraded
+    fs.writeFileSync(path.join(dataDir, "exits.json"), "[{}]", "utf8");
+    app.loadExits();
+    expect(app.getStateLoadError()).toMatch(/malformed exit entry/i);
+    expect((await fetch(`${baseUrl}/health`)).status).toBe(503);
+
+    // 2. Corrupt exits.json with NO backup -> 503 degraded + .corrupt snapshot
     fs.writeFileSync(path.join(dataDir, "exits.json"), "{corrupt-json", "utf8");
     app.loadExits();
-
     expect(app.getStateLoadError()).toMatch(/Failed to load persisted watch queue/i);
-    const files = fs.readdirSync(dataDir);
-    expect(files.some((f) => f.startsWith("exits.json.corrupt."))).toBe(true);
+    expect(fs.readdirSync(dataDir).some((f) => f.startsWith("exits.json.corrupt."))).toBe(true);
+    const healthDegraded = await fetch(`${baseUrl}/health`);
+    expect(healthDegraded.status).toBe(503);
 
-    const healthRes = await fetch(`${baseUrl}/health`);
-    expect(healthRes.status).toBe(503);
-    const health = (await healthRes.json()) as { ok: boolean; degraded: boolean };
-    expect(health.ok).toBe(false);
-    expect(health.degraded).toBe(true);
+    // 3. Valid exits.json.bak enables automatic atomic recovery and restores 200 healthy
+    fs.rmSync(path.join(dataDir, "exits.json"), { force: true });
+    app.loadExits();
+    const validBundle = await makeSignedBundle(signer, "e1".repeat(32), 6_510_000);
+    await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bundle: validBundle }),
+    });
+    // Force a second save so exits.json.bak is populated with valid JSON
+    app.saveExits();
+    fs.writeFileSync(path.join(dataDir, "exits.json"), "{corrupt-after-backup", "utf8");
+    app.loadExits();
+    expect(app.getStateLoadError()).toBeNull();
+    expect(app.exits.size).toBe(1);
+    expect((await fetch(`${baseUrl}/health`)).status).toBe(200);
+
+    // 4. Corrupt spend-budget.json with no backup -> 503 degraded (never silently resets to 0)
+    fs.rmSync(path.join(dataDir, "spend-budget.json.bak"), { force: true });
+    fs.writeFileSync(path.join(dataDir, "spend-budget.json"), "{bad-spend", "utf8");
+    app.loadExits();
+    expect(app.getStateLoadError()).toMatch(/Failed to load persisted spend budget/i);
+    expect((await fetch(`${baseUrl}/health`)).status).toBe(503);
   });
 
   it("returns 409 on conflicting same-ticket auth, enforces unified retry cooldown, and rejects >32KiB bodies at Vercel proxy", async () => {
@@ -637,5 +664,70 @@ describe("Relayer HTTP hardening", () => {
 
     await vercelProxyHandler(fakeReq, fakeRes);
     expect(proxyStatus).toBe(413);
+  });
+
+  it("reserves max fee durably before send, releases on preflight refusal, and retains reservation on RPC throw", async () => {
+    const signer = Keypair.random();
+    let mode: "preflight" | "throw" = "preflight";
+    let sawReservationDuringSend = false;
+    let spendFileRef = "";
+
+    const { app, baseUrl, dataDir } = await startTestRelayer({
+      maxDailySpendStroops: 300_000n,
+      maxFeePerTxStroops: 210_000n,
+      executeLand: async (): Promise<TryLandResult> => {
+        const persisted = JSON.parse(fs.readFileSync(spendFileRef, "utf8")) as Array<{
+          status: string;
+          stroops: string;
+        }>;
+        sawReservationDuringSend = persisted.some(
+          (r) => r.status === "reserved" && r.stroops === "210000",
+        );
+        if (mode === "throw") {
+          throw new Error("Simulated RPC timeout after broadcast");
+        }
+        return {
+          status: "preflight_rejected",
+          retryable: true,
+          contractErrorCode: 10,
+          errorName: "GainBelowFloor",
+          reason: "Waiting for cash",
+        };
+      },
+    });
+    spendFileRef = path.join(dataDir, "spend-budget.json");
+
+    // 1. Preflight rejection -> pre-send reservation written to disk, then released back to 0
+    const b1 = await makeSignedBundle(signer, "f1".repeat(32), 6_510_000);
+    const r1 = await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bundle: b1 }),
+    });
+    expect(r1.status).toBe(200);
+    expect(sawReservationDuringSend).toBe(true);
+    expect(app.getDailySpentStroops()).toBe(0n);
+
+    // 2. Ambiguous RPC throw -> reservation is conservatively retained on disk against daily budget
+    mode = "throw";
+    const b2 = await makeSignedBundle(signer, "f2".repeat(32), 6_510_000);
+    const r2 = await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bundle: b2 }),
+    });
+    expect(r2.status).toBe(200);
+    expect(app.getDailySpentStroops()).toBe(210_000n);
+
+    // 3. Another ticket would exceed 300k cap (210k + 210k > 300k) -> blocked before send
+    const b3 = await makeSignedBundle(signer, "f3".repeat(32), 6_510_000);
+    const r3 = await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bundle: b3 }),
+    });
+    expect(r3.status).toBe(200);
+    const body3 = (await r3.json()) as { exit: { lastReason: string } };
+    expect(body3.exit.lastReason).toMatch(/daily sponsorship budget/i);
   });
 });

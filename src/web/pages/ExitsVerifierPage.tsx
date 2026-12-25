@@ -483,8 +483,8 @@ export function ExitsVerifierPage() {
             </div>
           </LiquidGlass>
 
-          {/* 6 Essential Decoded Facts (including human-readable floor & expiry) */}
-          {verification.inspection && verification.parsed ? (
+          {/* 6 Essential Decoded Facts (only rendered after offline validation passes) */}
+          {verification.inspection?.valid && verification.parsed ? (
             <div className="grid grid-cols-2 gap-2.5">
               {[
                 {
@@ -497,11 +497,17 @@ export function ExitsVerifierPage() {
                 },
                 {
                   k: "Min Payout Floor",
-                  v: `${formatXlm(BigInt(verification.parsed.terms.minGain))} ${symbolForToken(verification.parsed.terms.token)}`,
+                  v: (() => {
+                    try {
+                      return `${formatXlm(BigInt(verification.parsed.terms.minGain))} ${symbolForToken(verification.parsed.terms.token)}`;
+                    } catch {
+                      return String(verification.parsed.terms.minGain);
+                    }
+                  })(),
                 },
                 {
                   k: "Valid Until",
-                  v: `Ledger #${verification.parsed.terms.validUntil.toLocaleString()}`,
+                  v: `Ledger #${Number(verification.parsed.terms.validUntil).toLocaleString()}`,
                 },
                 {
                   k: "Function",
@@ -509,7 +515,7 @@ export function ExitsVerifierPage() {
                 },
                 {
                   k: "Pinned Wasm",
-                  v: `${verification.parsed.terms.codeHex.slice(0, 10)}…`,
+                  v: `${String(verification.parsed.terms.codeHex).slice(0, 10)}…`,
                 },
               ].map((cell) => (
                 <div

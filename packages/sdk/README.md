@@ -13,15 +13,15 @@ Sign a withdrawal **once** offline with a hard on-chain payout floor (`minGain`)
 
 ## Install
 
+> **Prerequisites & zero-advisory `npm audit` setup (before installing):**
+> - **Node.js `>=22.12.0`** (matches `@stellar/stellar-sdk` `>=17.4.0` peer dependency) or modern browsers (including Freighter / SEP-43 wallet signing callbacks).
+> - Upstream `@stellar/stellar-sdk@17.5.0` currently resolves `axios@1.20.0`. For a clean `npm audit` on fresh installs, add `"overrides": { "axios": ">=1.22.0 <2.0.0" }` to your consumer `package.json` **before** running `npm install`.
+
 Install directly from GitHub Releases (no registry login required):
 
 ```bash
-npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.3/postern-sdk-0.1.3.tgz @stellar/stellar-sdk
+npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.4/postern-sdk-0.1.4.tgz @stellar/stellar-sdk
 ```
-
-> **Peer dependency:** `@stellar/stellar-sdk` (`>=17.4.0`). Works in Node.js `>=20` and modern browsers (including Freighter / SEP-43 wallet signing callbacks).
->
-> **Zero-advisory `npm audit` note:** Upstream `@stellar/stellar-sdk@17.5.0` currently resolves `axios@1.20.0`. Until upstream bumps `axios`, add `"overrides": { "axios": ">=1.22.0 <2.0.0" }` to your consumer `package.json` before `npm install`.
 
 ---
 

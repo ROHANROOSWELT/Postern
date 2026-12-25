@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
-import { Networks } from "@stellar/stellar-sdk";
+import { Networks, TransactionBuilder } from "@stellar/stellar-sdk";
 import {
   inspectBundleOffline,
   type SignedExitBundle,
@@ -29,7 +29,9 @@ export interface RelayerAppOptions {
   maxOnChainFailures?: number;
   /** Durable rolling 24h aggregate spend cap in stroops across all sponsored exits (default 50,000,000 = 5 XLM). */
   maxDailySpendStroops?: bigint;
-  /** Stroops debited against the rolling spend budget per submitted on-chain tx (default 200,000 = 0.02 XLM). */
+  /** Maximum fee reserved before each send and retained if unresolved (default 2,100,000 stroops = 0.21 XLM). */
+  maxFeePerTxStroops?: bigint;
+  /** @deprecated Alias for maxFeePerTxStroops. */
   estimatedSpendPerTxStroops?: bigint;
   /** Rolling spend budget window in ms (default 24h). */
   spendWindowMs?: number;
@@ -75,8 +77,25 @@ export interface RelayerApp {
 }
 
 interface SpendRecord {
+  id: string;
   ts: number;
   stroops: string;
+  status: "reserved" | "reconciled";
+}
+
+function extractEnvelopeMaxFeeStroops(
+  envelopeXdr: string | undefined,
+  networkPassphrase: string,
+  fallback: bigint,
+): bigint {
+  if (!envelopeXdr) return fallback;
+  try {
+    const tx = TransactionBuilder.fromXDR(envelopeXdr, networkPassphrase);
+    const fee = BigInt(tx.fee);
+    return fee > 0n ? fee : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 export function exitStoreKey(signer: string, ticketHex: string): string {
@@ -224,7 +243,8 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
   const maxExpiryLedgers = Math.max(5, options.maxExpiryLedgers ?? 17_280);
   const maxOnChainFailures = Math.max(1, options.maxOnChainFailures ?? 3);
   const maxDailySpendStroops = options.maxDailySpendStroops ?? 50_000_000n; // 5 XLM/24h
-  const estimatedSpendPerTxStroops = options.estimatedSpendPerTxStroops ?? 200_000n; // 0.02 XLM accounting unit
+  const maxFeePerTxStroops =
+    options.maxFeePerTxStroops ?? options.estimatedSpendPerTxStroops ?? 2_100_000n; // 0.21 XLM max reservation per tx
   const spendWindowMs = Math.max(1000, options.spendWindowMs ?? 24 * 60 * 60 * 1000);
   const maxBodyBytes = options.maxBodyBytes ?? 32 * 1024;
   const maxWatchingExits = Math.max(1, options.maxWatchingExits ?? 250);
@@ -243,6 +263,7 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
   const exitsFile = path.join(options.dataDir, "exits.json");
   const exitsBackupFile = path.join(options.dataDir, "exits.json.bak");
   const spendFile = path.join(options.dataDir, "spend-budget.json");
+  const spendBackupFile = path.join(options.dataDir, "spend-budget.json.bak");
   const exits = new Map<string, StoredExit>();
   const inFlightKeys = new Set<string>();
   const lastManualLandAt = new Map<string, number>();
@@ -289,30 +310,97 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     return total;
   }
 
-  function loadSpendRecords() {
-    spendRecords = [];
-    if (!fs.existsSync(spendFile)) return;
-    try {
-      const raw = JSON.parse(fs.readFileSync(spendFile, "utf8")) as SpendRecord[];
-      if (Array.isArray(raw)) {
-        spendRecords = raw.filter(
-          (r) => typeof r?.ts === "number" && typeof r?.stroops === "string",
-        );
-        pruneSpendRecords();
+  function parseSpendFile(filePath: string): SpendRecord[] {
+    const raw = JSON.parse(fs.readFileSync(filePath, "utf8")) as unknown;
+    if (!Array.isArray(raw)) {
+      throw new Error("Spend file root is not an array.");
+    }
+    const out: SpendRecord[] = [];
+    for (const entry of raw) {
+      if (
+        !entry ||
+        typeof entry !== "object" ||
+        typeof (entry as SpendRecord).ts !== "number" ||
+        typeof (entry as SpendRecord).stroops !== "string"
+      ) {
+        throw new Error("Spend file contains invalid entry.");
       }
-    } catch {
-      // Non-fatal: start fresh spend window if unreadable.
+      BigInt((entry as SpendRecord).stroops); // validate integer string
+      out.push({
+        id:
+          typeof (entry as SpendRecord).id === "string"
+            ? (entry as SpendRecord).id
+            : `legacy-${(entry as SpendRecord).ts}`,
+        ts: (entry as SpendRecord).ts,
+        stroops: (entry as SpendRecord).stroops,
+        status:
+          (entry as SpendRecord).status === "reserved" ? "reserved" : "reconciled",
+      });
+    }
+    return out;
+  }
+
+  function persistSpendRecords() {
+    atomicWriteJson(spendFile, spendRecords, spendBackupFile);
+  }
+
+  function loadSpendRecords(): string | null {
+    spendRecords = [];
+    if (!fs.existsSync(spendFile)) return null;
+    try {
+      spendRecords = parseSpendFile(spendFile);
+      pruneSpendRecords();
+      return null;
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : "Corrupt spend-budget.json";
+      try {
+        const corruptCopy = `${spendFile}.corrupt.${Date.now()}`;
+        fs.copyFileSync(spendFile, corruptCopy);
+        fs.chmodSync(corruptCopy, 0o600);
+      } catch {
+        // Best-effort snapshot.
+      }
+      if (fs.existsSync(spendBackupFile)) {
+        try {
+          spendRecords = parseSpendFile(spendBackupFile);
+          pruneSpendRecords();
+          atomicWriteJson(spendFile, spendRecords);
+          return null;
+        } catch {
+          // Fall through to degraded state.
+        }
+      }
+      return `Failed to load persisted spend budget (${reason})`;
     }
   }
 
-  function recordSpend(stroops: bigint) {
+  function reserveSpend(stroops: bigint): string {
     pruneSpendRecords();
-    spendRecords.push({ ts: Date.now(), stroops: stroops.toString() });
-    try {
-      atomicWriteJson(spendFile, spendRecords);
-    } catch {
-      // Non-fatal persistence error.
+    const id = `${Date.now()}-${crypto.randomBytes(6).toString("hex")}`;
+    spendRecords.push({
+      id,
+      ts: Date.now(),
+      stroops: stroops.toString(),
+      status: "reserved",
+    });
+    persistSpendRecords();
+    return id;
+  }
+
+  function releaseSpend(id: string) {
+    spendRecords = spendRecords.filter((r) => r.id !== id);
+    pruneSpendRecords();
+    persistSpendRecords();
+  }
+
+  function reconcileSpend(id: string, actualMaxFeeStroops: bigint) {
+    const rec = spendRecords.find((r) => r.id === id);
+    if (rec) {
+      rec.stroops = actualMaxFeeStroops.toString();
+      rec.status = "reconciled";
     }
+    pruneSpendRecords();
+    persistSpendRecords();
   }
 
   function parseExitsFile(filePath: string): StoredExit[] {
@@ -320,46 +408,69 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     if (!Array.isArray(raw)) {
       throw new Error("State file root is not an array.");
     }
+    for (const item of raw) {
+      if (
+        !item ||
+        typeof item !== "object" ||
+        typeof (item as StoredExit).ticketHex !== "string" ||
+        !/^[0-9a-fA-F]{64}$/u.test((item as StoredExit).ticketHex) ||
+        typeof (item as StoredExit).bundle?.authEntryXdr !== "string" ||
+        typeof (item as StoredExit).bundle?.signer !== "string" ||
+        typeof (item as StoredExit).state !== "string"
+      ) {
+        throw new Error("State file contains malformed exit entry.");
+      }
+    }
     return raw as StoredExit[];
   }
 
   function hydrateExits(items: StoredExit[]) {
     exits.clear();
     for (const item of items) {
-      if (item?.ticketHex && item.bundle?.authEntryXdr && item.bundle?.signer) {
-        const normalizedTicket = item.ticketHex.toLowerCase();
-        const key = exitStoreKey(item.bundle.signer, normalizedTicket);
-        exits.set(key, { ...item, ticketHex: normalizedTicket });
-      }
+      const normalizedTicket = item.ticketHex.toLowerCase();
+      const key = exitStoreKey(item.bundle.signer, normalizedTicket);
+      exits.set(key, { ...item, ticketHex: normalizedTicket });
     }
   }
 
   function loadExits() {
     exits.clear();
-    stateLoadError = null;
-    loadSpendRecords();
-    if (!fs.existsSync(exitsFile)) return;
-    try {
-      hydrateExits(parseExitsFile(exitsFile));
-    } catch (err) {
-      const reason = err instanceof Error ? err.message : "Corrupt exits.json";
-      stateLoadError = `Failed to load persisted watch queue (${reason})`;
+    const errors: string[] = [];
+    const spendErr = loadSpendRecords();
+    if (spendErr) errors.push(spendErr);
+
+    if (fs.existsSync(exitsFile)) {
       try {
-        const corruptCopy = `${exitsFile}.corrupt.${Date.now()}`;
-        fs.copyFileSync(exitsFile, corruptCopy);
-        fs.chmodSync(corruptCopy, 0o600);
-      } catch {
-        // Best-effort snapshot of corrupt state file.
-      }
-      // Attempt automatic recovery from last known good backup snapshot while preserving degraded health flag
-      if (fs.existsSync(exitsBackupFile)) {
+        hydrateExits(parseExitsFile(exitsFile));
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : "Corrupt exits.json";
         try {
-          hydrateExits(parseExitsFile(exitsBackupFile));
+          const corruptCopy = `${exitsFile}.corrupt.${Date.now()}`;
+          fs.copyFileSync(exitsFile, corruptCopy);
+          fs.chmodSync(corruptCopy, 0o600);
         } catch {
-          // Keep exits empty; health reports 503 degraded.
+          // Best-effort snapshot of corrupt state file.
+        }
+        // Attempt atomic recovery from last known good backup snapshot.
+        // If backup is complete and valid, commit recovered snapshot and clear readiness error.
+        let recovered = false;
+        if (fs.existsSync(exitsBackupFile)) {
+          try {
+            const backupItems = parseExitsFile(exitsBackupFile);
+            hydrateExits(backupItems);
+            atomicWriteJson(exitsFile, backupItems);
+            recovered = true;
+          } catch {
+            // Backup also unusable -> remain degraded.
+          }
+        }
+        if (!recovered) {
+          errors.push(`Failed to load persisted watch queue (${reason})`);
         }
       }
     }
+
+    stateLoadError = errors.length > 0 ? errors.join("; ") : null;
   }
 
   /**
@@ -557,34 +668,46 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
       return await runSerialized(async () => {
         if (item.state !== "watching") return item;
 
-        // Enforce durable rolling aggregate sponsor budget before spending fee-payer gas
+        // Enforce durable rolling aggregate sponsor budget via pre-send max-fee reservation
         const spent = pruneSpendRecords();
-        if (spent + estimatedSpendPerTxStroops > maxDailySpendStroops) {
-          item.lastReason = `Relayer daily sponsorship budget reached (${spent}/${maxDailySpendStroops} stroops). Self-relay via npm run watch.`;
+        if (spent + maxFeePerTxStroops > maxDailySpendStroops) {
+          item.lastReason = `Relayer daily sponsorship budget reached (${spent}/${maxDailySpendStroops} stroops reserved/spent). Self-relay via npm run watch.`;
           item.updatedAt = Date.now();
           if (persist) saveExits();
           return item;
         }
 
+        const reservationId = reserveSpend(maxFeePerTxStroops);
         item.attempts += 1;
         item.updatedAt = Date.now();
         try {
           const result = await options.executeLand(item.bundle);
-          if (item.state !== "watching") return item;
+          if (item.state !== "watching") {
+            releaseSpend(reservationId);
+            return item;
+          }
           if (result.status === "landed") {
-            recordSpend(estimatedSpendPerTxStroops);
+            const actualMaxFee = extractEnvelopeMaxFeeStroops(
+              result.envelopeXdr,
+              item.bundle.networkPassphrase,
+              maxFeePerTxStroops,
+            );
+            reconcileSpend(reservationId, actualMaxFee);
             item.state = "landed";
             item.txHash = result.txHash;
             item.ledger = result.ledger;
             item.gain = result.gain.toString();
             item.lastReason = undefined;
           } else if (result.status === "cancelled" || result.status === "expired") {
+            releaseSpend(reservationId);
             item.state = result.status;
             item.lastReason = result.reason;
           } else if (result.status === "already_used") {
+            releaseSpend(reservationId);
             item.state = "used";
             item.lastReason = result.reason;
           } else if (result.status === "preflight_rejected") {
+            releaseSpend(reservationId);
             item.lastReason = result.errorName
               ? `#${result.contractErrorCode} ${result.errorName}: ${result.reason}`
               : result.reason;
@@ -592,7 +715,12 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
               item.state = "refused";
             }
           } else if (result.status === "failed_onchain") {
-            recordSpend(estimatedSpendPerTxStroops);
+            const actualMaxFee = extractEnvelopeMaxFeeStroops(
+              result.envelopeXdr,
+              item.bundle.networkPassphrase,
+              maxFeePerTxStroops,
+            );
+            reconcileSpend(reservationId, actualMaxFee);
             item.onChainFailures = (item.onChainFailures ?? 0) + 1;
             item.lastReason = result.error;
             if (item.onChainFailures >= maxOnChainFailures) {
@@ -601,6 +729,7 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
             }
           }
         } catch (err) {
+          // Retain reservation conservatively on uncertain RPC/network exception so spend is never undercounted
           item.lastReason =
             err instanceof Error ? err.message.split("\n")[0] : "Relayer RPC error";
         }

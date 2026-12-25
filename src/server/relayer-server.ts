@@ -87,6 +87,7 @@ async function main() {
     maxExpiryLedgers: MAX_EXPIRY_LEDGERS,
     maxOnChainFailures: MAX_ONCHAIN_FAILURES,
     maxDailySpendStroops: MAX_DAILY_SPEND_STROOPS,
+    maxFeePerTxStroops: MAX_RESOURCE_FEE_STROOPS + 100_000n,
     maxWatchingExits: MAX_WATCHING_EXITS,
     maxWatchingPerSigner: MAX_WATCHING_PER_SIGNER,
     maxCompletedHistory: MAX_COMPLETED_HISTORY,

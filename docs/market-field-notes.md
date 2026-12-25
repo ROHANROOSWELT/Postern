@@ -1,6 +1,6 @@
 # Postern Market Fit, TAM, Business Model & Distribution Notes
 
-*Updated 25 December 2026 (IST) with live reproducible DefiLlama Stellar/Blend TVL data ([`docs/evidence/stellar-defi-tam.json`](evidence/stellar-defi-tam.json)), measured Azure/Blend relayer unit economics, live hosted app (`https://postern-phi.vercel.app`), and published `@postern/sdk` v0.1.3.*
+*Updated 25 December 2026 (IST) with live reproducible DefiLlama Stellar/Blend TVL data ([`docs/evidence/stellar-defi-tam.json`](evidence/stellar-defi-tam.json)), measured Azure/Blend relayer unit economics, live hosted app (`https://postern-phi.vercel.app`), and published `@postern/sdk` v0.1.4.*
 
 > [!NOTE]
 > **Intellectual honesty status:** All on-chain demand data, TVL figures, smart-contract audits, and relayer unit economics below are 100% live-queried and reproducible. **External lender and maintainer interviews currently stand at `0` logged sessions** — the outreach kit and usability test log below are ready to record real responses before final judging.
@@ -49,7 +49,8 @@ Reproduce live anytime via `node scripts/market/stellar-tam.mjs`. Snapshot captu
 Because the on-chain Postern contract is intentionally **immutable, adminless, and 0% fee** (zero rent extraction, maximum lender trust), monetization and relayer hosting live cleanly **off-chain**—and Stellar's ultra-low fees make sponsorship trivial:
 
 ### Measured Production Numbers (Verified Live)
-- **Live Blend V2 Postern exit fee:** `61,863 stroops` (**`0.00619 XLM`**) — [Testnet Tx `e58503…8b4aa`](https://stellar.expert/explorer/testnet/tx/e58503306e408c2fc296969c1e9ed403864fb75241ca016ade54669c7d38b4aa)
+- **Live Azure-relayed Blend V2 Postern exit fee:** `40,087 stroops` (**`0.00401 XLM`**) — [Testnet Tx `b469f6…5f4f`](https://stellar.expert/explorer/testnet/tx/b469f69e5677f929ddda38f3b82a0954a970f6f14072c775586293f4c6785f4f)
+- **Live Blend V2 Postern exit fee (CLI):** `61,863 stroops` (**`0.00619 XLM`**) — [Testnet Tx `e58503…8b4aa`](https://stellar.expert/explorer/testnet/tx/e58503306e408c2fc296969c1e9ed403864fb75241ca016ade54669c7d38b4aa)
 - **Live Azure-relayed Postern exit fee:** `36,745 stroops` (**`0.00367 XLM`**) — [Testnet Tx `133f2a…1f6ca`](https://stellar.expert/explorer/testnet/tx/133f2aded92738a32b2117a6ca6897dafe35d948670f28a9d093a4033811f6ca)
 - **Extrapolated steady-state cost of 10,000 Blend V2 exits:** **`61.86 XLM`** (`e58503…` × `10,000`, ~$6–$15 total, excluding one-time TTL/footprint restores like `a0a357…`)
 - **Azure Relayer polling:** **`0` poller RPC calls/min when idle** (`GET /health` queries latest ledger on demand; `src/server/relayer-http.ts`).
@@ -58,7 +59,7 @@ Because the on-chain Postern contract is intentionally **immutable, adminless, a
 
 | Tier | Customer Segment | Product / Integration | Pricing & Fee Sponsorship |
 | :--- | :--- | :--- | :--- |
-| **1. Public Good / Self-Hosted (Free)** | Power lenders, DAOs, open-source devs | `@postern/sdk` (`v0.1.3`) + `npm run watch` / `npm run relayer` | **$0** — user pays their own `~0.006 XLM` fee; guarantees zero vendor lock-in |
+| **1. Public Good / Self-Hosted (Free)** | Power lenders, DAOs, open-source devs | `@postern/sdk` (`v0.1.4`) + `npm run watch` / `npm run relayer` | **$0** — user pays their own `~0.006 XLM` fee; guarantees zero vendor lock-in |
 | **2. B2B2C Dashboard & Wallet Sponsorship (Primary Wedge)** | **Smoothie**, **Meru**, **Varial** | Drop-in **"Arm Protected Exit"** button (`examples/smoothie-arm-exit-button.tsx`) via `@postern/sdk` + hosted Relayer API | **$49–$199/mo SaaS** *(unvalidated pricing hypothesis)* |
 | **3. Curator & Institutional Risk Guardrails (Expansion)** | **DeFindex**, **Gami Labs**, **Upshift**, Stellar treasuries | Multi-pool `Early`-mode policies, CAP-85 upgrade alerts, dedicated redundant watchers, webhook/Telegram alerts | **$499–$1,500/mo SaaS** (zero on-chain bps tax; pure off-chain risk infrastructure) |
 
@@ -68,7 +69,7 @@ Because the on-chain Postern contract is intentionally **immutable, adminless, a
 
 We now ship **zero-friction distribution assets** for every partner below:
 - **Clickable Testnet App (no install):** https://postern-phi.vercel.app (Freighter on-chain + 1-click sandbox + live Azure relayer)
-- **Installable SDK (`v0.1.3`):** `npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.3/postern-sdk-0.1.3.tgz @stellar/stellar-sdk`
+- **Installable SDK (`v0.1.4`):** `npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.4/postern-sdk-0.1.4.tgz @stellar/stellar-sdk`
 
 | Candidate | Existing Fit | Specific Pilot Ask | Integration Effort |
 | :--- | :--- | :--- | :--- |
@@ -111,7 +112,7 @@ We now ship **zero-friction distribution assets** for every partner below:
 > Hi Bruno — I built **Postern** for Stellar Full Orbit: an immutable, zero-custody Soroban contract + TypeScript SDK (`@postern/sdk`) that lets Blend lenders pre-sign a withdrawal with an on-chain minimum payout floor (`min_gain`) and let any relayer land it once cash returns.
 >
 > Live Testnet app (works with Freighter or 1-click sandbox): https://postern-phi.vercel.app
-> Installable SDK (`buildBlendExit` + drop-in React example): https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.3
+> Installable SDK (`buildBlendExit` + drop-in React example): https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.4
 >
 > In Nov 2 Fixed v2.1 USDC ledgers we measured 2.5 hours at `~54 USDC` cash, and Blend V2's `apply_withdraw` clamps payouts on bad debt instead of reverting. Would you have 5–10 minutes to try the live Testnet flow and tell me whether Smoothie users would want a 1-click **"Arm Exit"** button next to Blend positions (with either a downloadable JSON file or a sponsored relayer at `~0.006 XLM`/exit)?
 
@@ -123,8 +124,8 @@ We now ship **zero-friction distribution assets** for every partner below:
 > If you have 3 minutes, you can try it live on Testnet with **no wallet or funds required** (1-click sandbox or Freighter Testnet): https://postern-phi.vercel.app — brutal feedback on UX and whether you'd trust a dashboard-sponsored relayer vs. self-hosting is hugely appreciated!
 
 ### C. DeFindex / Vault Curator Outreach
-> Hi team — we built **Postern** (immutable Soroban exit guardrails + `@postern/sdk` v0.1.3) with native adapters for both unmodified **Blend V2** pools and **OpenZeppelin SEP-56** vaults (`buildSep56WithdrawExit` / `buildSep56RedeemExit`), enforcing `min_gain`, optional `cash_below` early-exit triggers, and **CAP-85 Wasm code pinning** on-chain.
+> Hi team — we built **Postern** (immutable Soroban exit guardrails + `@postern/sdk` v0.1.4) with native adapters for both unmodified **Blend V2** pools and **OpenZeppelin SEP-56** vaults (`buildSep56WithdrawExit` / `buildSep56RedeemExit`), enforcing `min_gain`, optional `cash_below` early-exit triggers, and **CAP-85 Wasm code pinning** on-chain.
 >
-> Live demo: https://postern-phi.vercel.app · SDK release: https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.3
+> Live demo: https://postern-phi.vercel.app · SDK release: https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.4
 >
 > Would a strategist/curator be open to a 5-minute Testnet run comparing Postern's atomic payout floor & CAP-85 pinning against your current strategy unwind guardrails?
