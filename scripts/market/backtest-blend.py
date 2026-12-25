@@ -435,7 +435,7 @@ def generate_chart(series_by_asset: dict[str, list[dict]], backtest_results: dic
     x = list(range(len(sizes)))
     width = 0.24
 
-    def get_rate(sz, exp, comp):
+    def get_row(sz, exp, comp):
         for r in usdc_wait:
             if (
                 r["withdraw_amount"] == sz
@@ -443,12 +443,13 @@ def generate_chart(series_by_asset: dict[str, list[dict]], backtest_results: dic
                 and r["competing_capture_pct"] == comp
                 and r["relayer_delay_hours"] == 0
             ):
-                return r["success_rate_pct"] or 0.0
-        return 0.0
+                return r
+        return None
 
-    r6 = [get_rate(sz, 6, 0) for sz in sizes]
-    r24 = [get_rate(sz, 24, 0) for sz in sizes]
-    r24_comp = [get_rate(sz, 24, 50) for sz in sizes]
+    r6 = [(get_row(sz, 6, 0) or {}).get("success_rate_pct") or 0.0 for sz in sizes]
+    r24 = [(get_row(sz, 24, 0) or {}).get("success_rate_pct") or 0.0 for sz in sizes]
+    r24_comp = [(get_row(sz, 24, 50) or {}).get("success_rate_pct") or 0.0 for sz in sizes]
+    n_counts = [(get_row(sz, 24, 0) or {}).get("blocked_start_hours", 0) for sz in sizes]
 
     b1 = ax1.bar([i - width for i in x], r6, width, label="6h Expiry (Baseline)", color="#38BDF8")
     b2 = ax1.bar(x, r24, width, label="24h Expiry (Baseline)", color="#A3E635")
@@ -467,9 +468,9 @@ def generate_chart(series_by_asset: dict[str, list[dict]], backtest_results: dic
                 color="#E5F2E8",
             )
 
-    ax1.set_title("2. Simulated USDC Wait-Exit Fill Rate", fontsize=10.5, pad=8, color="#D9F99D")
+    ax1.set_title("2. Simulated USDC Wait-Exit Fill Rate (Overlapping Starts)", fontsize=10.0, pad=8, color="#D9F99D")
     ax1.set_xticks(x)
-    ax1.set_xticklabels([f"${sz:,}" for sz in sizes])
+    ax1.set_xticklabels([f"${sz:,}\n(n={n})" for sz, n in zip(sizes, n_counts)])
     ax1.set_ylabel("Landed Within Expiry (%)")
     ax1.set_ylim(0, 115)
     ax1.grid(True, axis="y", alpha=0.5)
@@ -493,7 +494,7 @@ def generate_chart(series_by_asset: dict[str, list[dict]], backtest_results: dic
         )
         if match and match["median_wait_hours"] is not None:
             med_waits.append(match["median_wait_hours"])
-            labels.append(f"{asset}\n{sz:,}")
+            labels.append(f"{asset} {sz:,}\n(n={match['blocked_start_hours']})")
 
     y_pos = list(range(len(labels)))
     bars = ax2.barh(y_pos, med_waits, color="#A3E635", height=0.52, alpha=0.9)
@@ -517,9 +518,9 @@ def generate_chart(series_by_asset: dict[str, list[dict]], backtest_results: dic
     fig.text(
         0.5,
         0.015,
-        "Left: Observed Stellar Mainnet Blend Fixed v2.1 hourly data (Lendwise). Center & Right: Simulated Postern outcomes over observed cash series; not live Mainnet executions.",
+        "Left: Observed Stellar Mainnet Blend Fixed v2.1 hourly data (Lendwise). Center & Right: Simulated outcomes over overlapping hourly starts (not independent events); not live Mainnet executions.",
         ha="center",
-        fontsize=8.2,
+        fontsize=8.0,
         color="#9FB5A4",
     )
     plt.tight_layout(rect=[0, 0.05, 1, 0.93])

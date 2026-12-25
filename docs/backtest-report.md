@@ -38,28 +38,30 @@ At every historical hour `t` where an ordinary immediate withdrawal was **blocke
 - **50% Rival Capture:** Competing lenders are modeled as consuming **50%** of all newly freed liquidity before Postern's relayer lands.
 - **+1h Relayer Lag:** Liquidity must persist into the delayed confirmation bucket.
 
+> **Important Statistical Note:** Because every blocked hour `t` starts a new rolling `1h`/`6h`/`24h` simulation window, **hourly starts overlap and are not independent events**. Sample size `n` (blocked start hours) is shown beside every fill rate below; small-`n` rates such as `$1,000 USDC` (`n=16`) and `2,000 EURC` (`n=9`) reflect only a handful of underlying crunch episodes.
+
 ### Fixed v2.1 USDC — Simulated Wait-Mode Results
 
-| Withdrawal Size | Expiry Window | Blocked Start Hours | Baseline Fill Rate | 50% Rival Drain Fill Rate | Baseline Median Wait | Baseline p90 Wait | Expired (Baseline) |
+| Withdrawal Size | Expiry Window | Blocked Starts (`n`) | Baseline Fill Rate | 50% Rival Drain Fill Rate | Baseline Median Wait | Baseline p90 Wait | Expired (Baseline) |
 | ---: | :---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **$1,000 USDC** | 1 h (`~720` ledgers) | 16 | 31.25% | 25.00% | 1.0 h | 1.0 h | 11 |
-| **$1,000 USDC** | 6 h (`~4,320` ledgers) | 16 | **93.75%** | **87.50%** | **2.0 h** | 5.0 h | 1 |
-| **$1,000 USDC** | 24 h (`~17,280` ledgers) | 16 | **100.00%** | **100.00%** | **2.5 h** | 5.0 h | 0 |
-| **$5,000 USDC** | 1 h | 345 | 3.48% | 2.61% | 1.0 h | 1.0 h | 333 |
-| **$5,000 USDC** | 6 h | 345 | 18.26% | 8.99% | 3.0 h | 6.0 h | 282 |
-| **$5,000 USDC** | 24 h | 345 | **52.17%** | **30.72%** | **10.0 h** | 21.0 h | 165 |
-| **$25,000 USDC** | 6 h | 355 | 12.11% | 9.86% | 3.0 h | 6.0 h | 312 |
-| **$25,000 USDC** | 24 h | 355 | **36.34%** | **34.37%** | **11.0 h** | 21.0 h | 226 |
-| **$100,000 USDC** | 24 h | 28 | **0.00%** | **0.00%** | — | — | 28 |
+| **$1,000 USDC** | 1 h (`~720` ledgers) | 16 | 31.25% (`n=16`) | 25.00% (`n=16`) | 1.0 h | 1.0 h | 11 |
+| **$1,000 USDC** | 6 h (`~4,320` ledgers) | 16 | **93.75%** (`n=16`) | **87.50%** (`n=16`) | **2.0 h** | 5.0 h | 1 |
+| **$1,000 USDC** | 24 h (`~17,280` ledgers) | 16 | **100.00%** (`n=16`) | **100.00%** (`n=16`) | **2.5 h** | 5.0 h | 0 |
+| **$5,000 USDC** | 1 h | 345 | 3.48% (`n=345`) | 2.61% (`n=345`) | 1.0 h | 1.0 h | 333 |
+| **$5,000 USDC** | 6 h | 345 | 18.26% (`n=345`) | 8.99% (`n=345`) | 3.0 h | 6.0 h | 282 |
+| **$5,000 USDC** | 24 h | 345 | **52.17%** (`n=345`) | **30.72%** (`n=345`) | **10.0 h** | 21.0 h | 165 |
+| **$25,000 USDC** | 6 h | 355 | 12.11% (`n=355`) | 9.86% (`n=355`) | 3.0 h | 6.0 h | 312 |
+| **$25,000 USDC** | 24 h | 355 | **36.34%** (`n=355`) | **34.37%** (`n=355`) | **11.0 h** | 21.0 h | 226 |
+| **$100,000 USDC** | 24 h | 28 | **0.00%** (`n=28`) | **0.00%** (`n=28`) | — | — | 28 |
 
 ### Fixed v2.1 EURC — Simulated Wait-Mode Results
 
-| Withdrawal Size | Expiry Window | Blocked Start Hours | Baseline Fill Rate | 50% Rival Drain Fill Rate | Baseline Median Wait | Expired (Baseline) |
+| Withdrawal Size | Expiry Window | Blocked Starts (`n`) | Baseline Fill Rate | 50% Rival Drain Fill Rate | Baseline Median Wait | Expired (Baseline) |
 | ---: | :---: | ---: | ---: | ---: | ---: | ---: |
-| **2,000 EURC** | 6 h | 9 | **77.78%** | **77.78%** | **3.0 h** | 2 |
-| **2,000 EURC** | 24 h | 9 | **100.00%** | **100.00%** | **4.0 h** | 0 |
-| **5,000 EURC** | 24 h | 472 | 10.17% | 9.53% | 12.5 h | 424 |
-| **10,000 EURC** | 24 h | 814 | 8.60% | 2.70% | 13.0 h | 744 |
+| **2,000 EURC** | 6 h | 9 | **77.78%** (`n=9`) | **77.78%** (`n=9`) | **3.0 h** | 2 |
+| **2,000 EURC** | 24 h | 9 | **100.00%** (`n=9`) | **100.00%** (`n=9`) | **4.0 h** | 0 |
+| **5,000 EURC** | 24 h | 472 | **10.17%** (`n=472`) | 9.53% (`n=472`) | 12.5 h | 424 |
+| **10,000 EURC** | 24 h | 814 | **8.60%** (`n=814`) | 2.70% (`n=814`) | 13.0 h | 744 |
 
 *Note: `+1h` relayer lag produced identical fill rates to baseline across the hourly series because once repayments restore reserve cash on Blend Fixed v2.1, restored cash generally persisted across adjacent hourly buckets; intra-hour race risk is captured by the 50% competing-withdrawal stress test.*
 

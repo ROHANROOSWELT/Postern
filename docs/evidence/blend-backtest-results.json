@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2026-12-25T16:46:57.684155+00:00",
+  "generated_at_utc": "2026-12-25T16:48:22.868369+00:00",
   "methodology_note": "Observed reserve utilization and available cash are derived directly from Lendwise Stellar Mainnet Blend Fixed v2.1 hourly series. Wait-mode fill rates, median wait times, Early-mode escape rates, competing-withdrawal sensitivity, and bad-debt floor outcomes are SIMULATED over that historical data and must not be conflated with live Mainnet usage.",
   "observed_mainnet_reserves": {
     "USDC": {
