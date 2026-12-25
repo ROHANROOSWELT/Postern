@@ -8,12 +8,12 @@
 
 [![Live App](https://img.shields.io/badge/Live_App-postern--phi.vercel.app-CBD0CC?style=for-the-badge&logo=vercel&logoColor=black)](https://postern-phi.vercel.app)
 [![Judge Guide](https://img.shields.io/badge/Judge_Guide-30s_Zero--Wait-94D2BD?style=for-the-badge)](JUDGE.md)
-[![SDK Release](https://img.shields.io/badge/%40postern%2Fsdk-v0.1.0-3B82F6?style=for-the-badge&logo=typescript&logoColor=white)](https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.0)
+[![SDK Release](https://img.shields.io/badge/%40postern%2Fsdk-v0.1.1-3B82F6?style=for-the-badge&logo=typescript&logoColor=white)](https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.1)
 [![Tests](https://img.shields.io/badge/Tests-36_Passing-22C55E?style=for-the-badge)](docs/security-model.md)
 
 **[🚀 Live App](https://postern-phi.vercel.app)** •
 **[⚡ 30s Judge Guide](JUDGE.md)** •
-**[📦 `@postern/sdk` v0.1.0](https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.0)** •
+**[📦 `@postern/sdk` v0.1.1](https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.1)** •
 **[📊 Mainnet Backtest](docs/backtest-report.md)** •
 **[🛡️ Security Model](docs/security-model.md)**
 
@@ -78,10 +78,10 @@ Postern builds on Soroban's native host authorization model (where a reverted co
 
 ---
 
-## 📦 Standalone TypeScript SDK (`@postern/sdk` v0.1.0)
+## 📦 Standalone TypeScript SDK (`@postern/sdk` v0.1.1)
 
 ```sh
-npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.0/postern-sdk-0.1.0.tgz @stellar/stellar-sdk
+npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.1/postern-sdk-0.1.1.tgz @stellar/stellar-sdk
 ```
 
 ```ts
