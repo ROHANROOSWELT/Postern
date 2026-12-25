@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
+import { Networks } from "@stellar/stellar-sdk";
 import {
   inspectBundleOffline,
   type SignedExitBundle,
@@ -280,7 +281,9 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     const keptTerminal = terminal.slice(0, maxCompletedHistory);
     const prunedTerminal = terminal.slice(maxCompletedHistory);
     for (const old of prunedTerminal) {
-      exits.delete(exitStoreKey(old.bundle.signer, old.ticketHex));
+      const oldKey = exitStoreKey(old.bundle.signer, old.ticketHex);
+      exits.delete(oldKey);
+      lastManualLandAt.delete(oldKey);
     }
 
     const toPersist = [...watching, ...keptTerminal];
@@ -358,6 +361,13 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
   async function validateBundlePolicy(
     bundle: SignedExitBundle,
   ): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+    if (bundle.networkPassphrase !== Networks.TESTNET) {
+      return {
+        ok: false,
+        status: 400,
+        error: "Invalid networkPassphrase; Testnet passphrase required.",
+      };
+    }
     if (allowedPosternId && bundle.posternId !== allowedPosternId) {
       return {
         ok: false,
@@ -372,21 +382,26 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     } catch {
       // Fall back to cached latestLedger if RPC is briefly unavailable.
     }
-    if (currentLedger > 0) {
-      if (bundle.terms.validUntil < currentLedger) {
-        return {
-          ok: false,
-          status: 400,
-          error: `Bundle already expired (validUntil ${bundle.terms.validUntil} < current ledger ${currentLedger}).`,
-        };
-      }
-      if (bundle.terms.validUntil > currentLedger + maxExpiryLedgers) {
-        return {
-          ok: false,
-          status: 400,
-          error: `Expiry exceeds hosted relayer maximum (${maxExpiryLedgers.toLocaleString()} ledgers).`,
-        };
-      }
+    if (currentLedger <= 0) {
+      return {
+        ok: false,
+        status: 503,
+        error: "Stellar RPC latest ledger unavailable; try again shortly.",
+      };
+    }
+    if (bundle.terms.validUntil < currentLedger) {
+      return {
+        ok: false,
+        status: 400,
+        error: `Bundle already expired (validUntil ${bundle.terms.validUntil} < current ledger ${currentLedger}).`,
+      };
+    }
+    if (bundle.terms.validUntil > currentLedger + maxExpiryLedgers) {
+      return {
+        ok: false,
+        status: 400,
+        error: `Expiry exceeds hosted relayer maximum (${maxExpiryLedgers.toLocaleString()} ledgers).`,
+      };
     }
     return { ok: true };
   }

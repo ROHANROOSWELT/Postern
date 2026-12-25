@@ -64,15 +64,22 @@ export default async function handler(req: VercelReq, res: ServerResponse) {
   try {
     let bodyText: string | undefined;
     if (req.method !== "GET" && req.method !== "HEAD") {
-      if (req.body !== undefined && req.body !== null) {
-        bodyText =
-          typeof req.body === "string" ? req.body : JSON.stringify(req.body);
-      } else {
-        const chunks: Buffer[] = [];
-        for await (const chunk of req) {
-          chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+      try {
+        if (req.body !== undefined && req.body !== null) {
+          bodyText =
+            typeof req.body === "string" ? req.body : JSON.stringify(req.body);
+        } else {
+          const chunks: Buffer[] = [];
+          for await (const chunk of req) {
+            chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+          }
+          bodyText = Buffer.concat(chunks).toString("utf8");
         }
-        bodyText = Buffer.concat(chunks).toString("utf8");
+      } catch {
+        res.statusCode = 400;
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ ok: false, error: "Invalid JSON body." }));
+        return;
       }
     }
 
