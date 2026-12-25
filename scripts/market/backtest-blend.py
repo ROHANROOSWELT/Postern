@@ -1,0 +1,489 @@
+#!/usr/bin/env python3
+"""Reproducible Historical Blend Exit Backtesting Engine for Postern.
+
+Reads the observed 90-day Stellar Mainnet hourly reserve CSVs captured from Lendwise
+(docs/evidence/blend-v21-{usdc,xlm,eurc}-hourly-full.csv) and evaluates hypothetical
+Postern Wait-mode and Early-mode exits across withdrawal sizes, expiry windows,
+competing-withdrawal contention, relayer execution lag, and payout-floor scenarios.
+
+Strictly separates OBSERVED MAINNET FACTS from SIMULATED POSTERN OUTCOMES.
+
+Usage:
+    python3 scripts/market/backtest-blend.py
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import statistics
+from datetime import datetime, timezone
+from pathlib import Path
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import matplotlib.dates as mdates
+
+
+ROOT = Path(__file__).resolve().parents[2]
+EVIDENCE_DIR = ROOT / "docs" / "evidence"
+
+RESERVE_CONFIGS = {
+    "USDC": {
+        "csv": EVIDENCE_DIR / "blend-v21-usdc-hourly-full.csv",
+        "withdraw_sizes": [1_000, 5_000, 25_000, 100_000],
+        "early_size": 5_000,
+    },
+    "EURC": {
+        "csv": EVIDENCE_DIR / "blend-v21-eurc-hourly-full.csv",
+        "withdraw_sizes": [500, 2_000, 5_000, 10_000],
+        "early_size": 2_000,
+    },
+    "XLM": {
+        "csv": EVIDENCE_DIR / "blend-v21-xlm-hourly-full.csv",
+        "withdraw_sizes": [100_000, 1_000_000, 5_000_000],
+        "early_size": 1_000_000,
+    },
+}
+
+EXPIRY_WINDOWS_HOURS = [1, 6, 24]  # ~720, ~4,320, ~17,280 Stellar ledgers (at 5s/ledger)
+
+
+def load_series(csv_path: Path) -> list[dict]:
+    rows = []
+    with csv_path.open("r", newline="") as f:
+        for r in csv.DictReader(f):
+            rows.append(
+                {
+                    "hour_utc": r["hour_utc"],
+                    "dt": datetime.fromisoformat(r["hour_utc"]),
+                    "utilization": float(r["utilization"]),
+                    "supply": float(r["supply_assets"]),
+                    "borrow": float(r["borrow_assets"]),
+                    "cash": float(r["available_cash"]),
+                }
+            )
+    rows.sort(key=lambda x: x["dt"])
+    return rows
+
+
+def detect_episodes(rows: list[dict], threshold: float = 0.95) -> list[dict]:
+    episodes = []
+    current = []
+    for r in rows:
+        if r["utilization"] >= threshold:
+            if current and (r["dt"] - current[-1]["dt"]).total_seconds() <= 7200:
+                current.append(r)
+            else:
+                if current:
+                    episodes.append(current)
+                current = [r]
+        else:
+            if current:
+                episodes.append(current)
+                current = []
+    if current:
+        episodes.append(current)
+
+    out = []
+    for ep in episodes:
+        out.append(
+            {
+                "start_utc": ep[0]["hour_utc"],
+                "end_utc": ep[-1]["hour_utc"],
+                "hours": len(ep),
+                "peak_utilization": round(max(x["utilization"] for x in ep), 6),
+                "min_available_cash": round(min(x["cash"] for x in ep), 4),
+                "median_supply": round(statistics.median(x["supply"] for x in ep), 2),
+            }
+        )
+    return out
+
+
+def summarize_observed(asset: str, rows: list[dict]) -> dict:
+    utils = [r["utilization"] for r in rows]
+    cashes = [r["cash"] for r in rows]
+    supplies = [r["supply"] for r in rows]
+    ep95 = detect_episodes(rows, 0.95)
+    ep90 = detect_episodes(rows, 0.90)
+    return {
+        "asset": asset,
+        "observed_hours": len(rows),
+        "start_utc": rows[0]["hour_utc"] if rows else None,
+        "end_utc": rows[-1]["hour_utc"] if rows else None,
+        "min_supply": round(min(supplies), 2) if supplies else 0.0,
+        "median_supply": round(statistics.median(supplies), 2) if supplies else 0.0,
+        "max_supply": round(max(supplies), 2) if supplies else 0.0,
+        "min_available_cash": round(min(cashes), 4) if cashes else 0.0,
+        "median_available_cash": round(statistics.median(cashes), 2) if cashes else 0.0,
+        "peak_utilization_pct": round(max(utils) * 100.0, 4) if utils else 0.0,
+        "hours_gte_90_pct": sum(1 for u in utils if u >= 0.90),
+        "hours_gte_95_pct": sum(1 for u in utils if u >= 0.95),
+        "hours_gte_99_pct": sum(1 for u in utils if u >= 0.99),
+        "episodes_gte_90_pct": len(ep90),
+        "episodes_gte_95_pct": len(ep95),
+        "high_util_episodes_95": ep95,
+    }
+
+
+def simulate_wait_mode(
+    rows: list[dict],
+    amount: float,
+    expiry_hours: int,
+    competing_capture: float = 0.0,
+    relayer_delay_hours: int = 0,
+) -> dict:
+    """Simulate a lender signing a Wait-mode exit at every hour where immediate withdrawal is blocked.
+
+    An exit signed at hour i (where cash[i] < amount) lands at the earliest hour j in
+    [i + 1 + relayer_delay_hours, i + expiry_hours] where effective available cash >= amount.
+    Under competing_capture > 0 (e.g. 0.50), rival lenders are assumed to claim that fraction
+    of newly added liquidity before our relayer lands.
+    """
+    n = len(rows)
+    blocked_starts = 0
+    landed = 0
+    expired = 0
+    wait_hours = []
+
+    for i in range(n - expiry_hours):
+        if rows[i]["cash"] >= amount:
+            continue
+        # Only count realistic starts where the lender's withdrawal is <= 50% of total reserve supply
+        if rows[i]["supply"] < amount * 2:
+            continue
+
+        blocked_starts += 1
+        start_cash = rows[i]["cash"]
+        filled_at = None
+
+        for step in range(1 + relayer_delay_hours, expiry_hours + 1):
+            j = i + step
+            # Guard against multi-hour data gaps
+            elapsed_h = (rows[j]["dt"] - rows[i]["dt"]).total_seconds() / 3600.0
+            if elapsed_h > expiry_hours + 0.5:
+                break
+            curr_cash = rows[j]["cash"]
+            if competing_capture > 0.0:
+                net_inflow = max(0.0, curr_cash - start_cash)
+                effective_cash = start_cash + net_inflow * (1.0 - competing_capture)
+            else:
+                effective_cash = curr_cash
+
+            if effective_cash >= amount:
+                filled_at = elapsed_h
+                break
+
+        if filled_at is not None:
+            landed += 1
+            wait_hours.append(filled_at)
+        else:
+            expired += 1
+
+    success_rate = (landed / blocked_starts * 100.0) if blocked_starts > 0 else None
+    p90 = None
+    if wait_hours:
+        sorted_w = sorted(wait_hours)
+        p90 = sorted_w[min(len(sorted_w) - 1, int(0.9 * (len(sorted_w) - 1)))]
+
+    return {
+        "withdraw_amount": amount,
+        "expiry_hours": expiry_hours,
+        "expiry_ledgers_approx": expiry_hours * 720,
+        "competing_capture_pct": int(competing_capture * 100),
+        "relayer_delay_hours": relayer_delay_hours,
+        "blocked_start_hours": blocked_starts,
+        "landed_exits": landed,
+        "expired_exits": expired,
+        "success_rate_pct": round(success_rate, 2) if success_rate is not None else None,
+        "median_wait_hours": round(statistics.median(wait_hours), 2) if wait_hours else None,
+        "p90_wait_hours": round(p90, 2) if p90 is not None else None,
+    }
+
+
+def simulate_early_mode(
+    rows: list[dict],
+    amount: float,
+    trigger_util_threshold: float = 0.90,
+    horizon_hours: int = 24,
+) -> dict:
+    """Simulate Early-mode exits armed while pool is healthy (util < trigger_util_threshold)
+    ahead of every transition into a crunch (cash < amount).
+
+    Checks whether the pool passes through an actionable trigger band
+    (util >= trigger_util_threshold AND cash >= amount) BEFORE cash drops below `amount`.
+    """
+    n = len(rows)
+    crunch_entries = 0
+    escaped_before_illiquid = 0
+    gapped_past_trigger = 0
+
+    for i in range(1, n):
+        # Identify onset of an illiquid crunch for `amount`
+        if rows[i]["cash"] < amount <= rows[i - 1]["cash"] and rows[i]["supply"] >= amount * 2:
+            crunch_entries += 1
+            lookback_start = max(0, i - horizon_hours)
+            triggered = False
+            for k in range(lookback_start, i):
+                if rows[k]["utilization"] >= trigger_util_threshold and rows[k]["cash"] >= amount:
+                    triggered = True
+                    break
+            if triggered:
+                escaped_before_illiquid += 1
+            else:
+                gapped_past_trigger += 1
+
+    escape_rate = (
+        round(escaped_before_illiquid / crunch_entries * 100.0, 2)
+        if crunch_entries > 0
+        else None
+    )
+    return {
+        "withdraw_amount": amount,
+        "trigger_utilization_pct": int(trigger_util_threshold * 100),
+        "crunch_onsets_observed": crunch_entries,
+        "escaped_before_illiquid": escaped_before_illiquid,
+        "gapped_past_trigger_in_single_hour": gapped_past_trigger,
+        "early_escape_rate_pct": escape_rate,
+    }
+
+
+def simulate_payout_floor_protection() -> list[dict]:
+    """Deterministic comparison of Postern min_gain=99% floor vs plain pre-signed exit under bad-debt write-downs."""
+    principal = 10_000.0
+    floor = 9_900.0
+    rows = []
+    for haircut_pct in (0, 1, 5, 10, 25, 40):
+        payout = principal * (1.0 - haircut_pct / 100.0)
+        postern_executes = payout >= floor
+        rows.append(
+            {
+                "principal_usdc": principal,
+                "min_gain_floor_usdc": floor,
+                "bad_debt_haircut_pct": haircut_pct,
+                "blend_clamped_payout_usdc": round(payout, 2),
+                "plain_presigned_outcome": f"Executes at ${payout:,.0f} (loss: ${principal - payout:,.0f})",
+                "postern_outcome": (
+                    f"Executes at ${payout:,.0f} (meets floor)"
+                    if postern_executes
+                    else "Reverts atomically (#10 GainBelowFloor); shares preserved"
+                ),
+                "loss_prevented_usdc": 0.0 if postern_executes else round(principal - payout, 2),
+            }
+        )
+    return rows
+
+
+def generate_chart(series_by_asset: dict[str, list[dict]], backtest_results: dict, out_path: Path):
+    plt.rcParams.update(
+        {
+            "figure.facecolor": "#0B110D",
+            "axes.facecolor": "#111A14",
+            "axes.edgecolor": "#28382C",
+            "axes.labelcolor": "#E5F2E8",
+            "xtick.color": "#9FB5A4",
+            "ytick.color": "#9FB5A4",
+            "text.color": "#E5F2E8",
+            "grid.color": "#1E2D22",
+            "font.size": 9.5,
+        }
+    )
+
+    fig, axes = plt.subplots(1, 3, figsize=(16.5, 5.2), dpi=180)
+    fig.suptitle(
+        "Postern · Historical Stellar Mainnet Blend Fixed v2.1 Analysis & Simulated Exit Backtest (Oct–Dec 2026)",
+        fontsize=12.5,
+        fontweight="bold",
+        color="#F0FDF4",
+        y=0.98,
+    )
+
+    # Panel 1: Observed Mainnet Hourly Utilization across USDC, EURC, XLM
+    ax0 = axes[0]
+    colors = {"USDC": "#A3E635", "EURC": "#38BDF8", "XLM": "#F59E0B"}
+    for asset in ("USDC", "EURC", "XLM"):
+        s = series_by_asset[asset]
+        ax0.plot(
+            [r["dt"] for r in s],
+            [r["utilization"] * 100.0 for r in s],
+            label=f"{asset} (peak {max(r['utilization'] for r in s)*100:.1f}%)",
+            color=colors[asset],
+            linewidth=1.3 if asset != "XLM" else 1.1,
+            alpha=0.92,
+        )
+    ax0.axhline(95, color="#EF4444", linestyle="--", linewidth=1.0, alpha=0.85, label="95% crunch line")
+    ax0.set_title("1. Observed Mainnet Utilization (Lendwise)", fontsize=10.5, pad=8, color="#D9F99D")
+    ax0.set_ylabel("Utilization (%)")
+    ax0.set_ylim(-2, 104)
+    ax0.xaxis.set_major_formatter(mdates.DateFormatter("%b %d"))
+    ax0.xaxis.set_major_locator(mdates.DayLocator(interval=20))
+    ax0.grid(True, alpha=0.5)
+    ax0.legend(loc="lower left", fontsize=8, frameon=True, facecolor="#0B110D", edgecolor="#28382C")
+
+    # Panel 2: Simulated Wait-Mode Exit Success Rate (USDC, Baseline vs 50% Competing)
+    ax1 = axes[1]
+    usdc_wait = backtest_results["simulated_wait_mode"]["USDC"]
+    sizes = [1_000, 5_000, 25_000]
+    x = list(range(len(sizes)))
+    width = 0.24
+
+    def get_rate(sz, exp, comp):
+        for r in usdc_wait:
+            if (
+                r["withdraw_amount"] == sz
+                and r["expiry_hours"] == exp
+                and r["competing_capture_pct"] == comp
+                and r["relayer_delay_hours"] == 0
+            ):
+                return r["success_rate_pct"] or 0.0
+        return 0.0
+
+    r6 = [get_rate(sz, 6, 0) for sz in sizes]
+    r24 = [get_rate(sz, 24, 0) for sz in sizes]
+    r24_comp = [get_rate(sz, 24, 50) for sz in sizes]
+
+    b1 = ax1.bar([i - width for i in x], r6, width, label="6h Expiry (Baseline)", color="#38BDF8")
+    b2 = ax1.bar(x, r24, width, label="24h Expiry (Baseline)", color="#A3E635")
+    b3 = ax1.bar([i + width for i in x], r24_comp, width, label="24h Expiry (50% Rival Drain)", color="#F59E0B")
+
+    for bars in (b1, b2, b3):
+        for bar in bars:
+            h = bar.get_height()
+            ax1.text(
+                bar.get_x() + bar.get_width() / 2,
+                h + 1.8,
+                f"{h:.0f}%",
+                ha="center",
+                va="bottom",
+                fontsize=7.5,
+                color="#E5F2E8",
+            )
+
+    ax1.set_title("2. Simulated USDC Wait-Exit Fill Rate", fontsize=10.5, pad=8, color="#D9F99D")
+    ax1.set_xticks(x)
+    ax1.set_xticklabels([f"${sz:,}" for sz in sizes])
+    ax1.set_ylabel("Landed Within Expiry (%)")
+    ax1.set_ylim(0, 115)
+    ax1.grid(True, axis="y", alpha=0.5)
+    ax1.legend(loc="upper right", fontsize=7.8, frameon=True, facecolor="#0B110D", edgecolor="#28382C")
+
+    # Panel 3: Simulated Median Wait Time vs Early-Mode Pre-Crunch Escape
+    ax2 = axes[2]
+    med_waits = []
+    labels = []
+    for asset, sz in (("USDC", 1_000), ("USDC", 5_000), ("USDC", 25_000), ("EURC", 2_000), ("EURC", 5_000)):
+        match = next(
+            (
+                r
+                for r in backtest_results["simulated_wait_mode"][asset]
+                if r["withdraw_amount"] == sz
+                and r["expiry_hours"] == 24
+                and r["competing_capture_pct"] == 0
+                and r["relayer_delay_hours"] == 0
+            ),
+            None,
+        )
+        if match and match["median_wait_hours"] is not None:
+            med_waits.append(match["median_wait_hours"])
+            labels.append(f"{asset}\n{sz:,}")
+
+    y_pos = list(range(len(labels)))
+    bars = ax2.barh(y_pos, med_waits, color="#A3E635", height=0.52, alpha=0.9)
+    for bar, val in zip(bars, med_waits):
+        ax2.text(
+            val + 0.15,
+            bar.get_y() + bar.get_height() / 2,
+            f"{val:.1f}h median",
+            va="center",
+            fontsize=8.2,
+            color="#E5F2E8",
+        )
+    ax2.set_yticks(y_pos)
+    ax2.set_yticklabels(labels)
+    ax2.invert_yaxis()
+    ax2.set_xlabel("Median Wait Until Liquidity Returns (Hours)")
+    ax2.set_title("3. Simulated Median Wait (24h Window)", fontsize=10.5, pad=8, color="#D9F99D")
+    ax2.set_xlim(0, max(med_waits + [4.0]) * 1.35)
+    ax2.grid(True, axis="x", alpha=0.5)
+
+    fig.text(
+        0.5,
+        0.015,
+        "Left: Observed Stellar Mainnet Blend Fixed v2.1 hourly data (Lendwise). Center & Right: Simulated Postern outcomes over observed cash series; not live Mainnet executions.",
+        ha="center",
+        fontsize=8.2,
+        color="#9FB5A4",
+    )
+    plt.tight_layout(rect=[0, 0.05, 1, 0.93])
+    fig.savefig(out_path, dpi=180)
+    plt.close(fig)
+
+
+def main():
+    series_by_asset = {}
+    observed = {}
+    simulated_wait = {}
+    simulated_early = {}
+
+    for asset, cfg in RESERVE_CONFIGS.items():
+        rows = load_series(cfg["csv"])
+        series_by_asset[asset] = rows
+        observed[asset] = summarize_observed(asset, rows)
+
+        wait_runs = []
+        for sz in cfg["withdraw_sizes"]:
+            for exp in EXPIRY_WINDOWS_HOURS:
+                # Baseline
+                wait_runs.append(simulate_wait_mode(rows, sz, exp, 0.0, 0))
+                # 50% competing withdrawal drain
+                wait_runs.append(simulate_wait_mode(rows, sz, exp, 0.50, 0))
+                # +1h relayer confirmation lag (only meaningful for expiry >= 6h)
+                if exp >= 6:
+                    wait_runs.append(simulate_wait_mode(rows, sz, exp, 0.0, 1))
+        simulated_wait[asset] = wait_runs
+
+        simulated_early[asset] = [
+            simulate_early_mode(rows, cfg["early_size"], trigger_util_threshold=0.85),
+            simulate_early_mode(rows, cfg["early_size"], trigger_util_threshold=0.90),
+            simulate_early_mode(rows, cfg["early_size"], trigger_util_threshold=0.95),
+        ]
+
+    # Load Nov 2 archived ledger sequence if present for sub-hour observed cross-check
+    nov2_path = EVIDENCE_DIR / "blend-fixed-v21-usdc-ledger-sequence.json"
+    nov2_observed = json.loads(nov2_path.read_text()) if nov2_path.exists() else None
+
+    results = {
+        "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "methodology_note": (
+            "Observed reserve utilization and available cash are derived directly from Lendwise "
+            "Stellar Mainnet Blend Fixed v2.1 hourly series. Wait-mode fill rates, median wait times, "
+            "Early-mode escape rates, competing-withdrawal sensitivity, and bad-debt floor outcomes "
+            "are SIMULATED over that historical data and must not be conflated with live Mainnet usage."
+        ),
+        "observed_mainnet_reserves": observed,
+        "observed_nov2_ledger_archive_available": nov2_observed is not None,
+        "simulated_wait_mode": simulated_wait,
+        "simulated_early_mode": simulated_early,
+        "simulated_payout_floor_vs_bad_debt": simulate_payout_floor_protection(),
+    }
+
+    out_json = EVIDENCE_DIR / "blend-backtest-results.json"
+    out_json.write_text(f"{json.dumps(results, indent=2)}\n", encoding="utf-8")
+
+    out_png = EVIDENCE_DIR / "blend-backtest-summary.png"
+    generate_chart(series_by_asset, results, out_png)
+
+    print(f"Saved backtest results -> {out_json}")
+    print(f"Saved backtest chart   -> {out_png}")
+    for asset in ("USDC", "EURC", "XLM"):
+        obs = observed[asset]
+        print(
+            f"[{asset}] observed={obs['observed_hours']}h | peak={obs['peak_utilization_pct']:.2f}% | "
+            f">=90%:{obs['hours_gte_90_pct']}h | >=95%:{obs['hours_gte_95_pct']}h | "
+            f"min_cash={obs['min_available_cash']:,.2f} {asset}"
+        )
+
+
+if __name__ == "__main__":
+    main()

@@ -26,6 +26,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { LiquidSurface } from "@/components/LiquidSurface";
 import { LiquidTank } from "@/components/LiquidTank";
+import { JudgeQuickstartBar } from "@/components/JudgeQuickstartBar";
 import { LiquidActionButton } from "@/components/MotionPrimitives";
 import { SPRING_CRISP, SPRING_LIQUID } from "@/lib/springs";
 import {
@@ -75,6 +76,8 @@ export function ConsolePage() {
     setWalletModalOpen,
     fundConnectedWallet,
     onChainPool,
+    discoveredBlendReserves,
+    selectBlendReserve,
     deployOnChainPool,
     loadBlendV2Pool,
     loadOnChainPool,
@@ -198,6 +201,9 @@ export function ConsolePage() {
         </p>
       </div>
 
+      {/* 60-Second Guided Judge Flow (Wallet-Free Sandbox Mode) */}
+      <JudgeQuickstartBar />
+
       {/* Focused 2-Card Liquid Glass Workspace */}
       <div className="grid grid-cols-1 gap-5 sm:gap-6 lg:grid-cols-12">
         {/* LEFT CARD: YOUR POOL */}
@@ -273,6 +279,59 @@ export function ConsolePage() {
             poolActive={poolActive}
             tokenSymbol={activeTokenSymbol}
           />
+
+          {/* Auto-discovered Blend V2 Reserves (zero manual contract IDs) */}
+          {isWalletMode &&
+          onChainPool?.kind === "blend-v2" &&
+          discoveredBlendReserves.length > 0 ? (
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                <span>Discovered Blend V2 Testnet reserves</span>
+                <span className="font-mono text-[10px]">
+                  {discoveredBlendReserves.filter((r) => r.position > 0n).length} supplied ·{" "}
+                  {discoveredBlendReserves.length} live
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {discoveredBlendReserves.map((res) => {
+                  const selected = onChainPool.tokenId === res.assetId;
+                  const highUtil = res.utilizationPct >= 95;
+                  return (
+                    <button
+                      key={res.assetId}
+                      type="button"
+                      onClick={() => selectBlendReserve(res.assetId)}
+                      className={cn(
+                        "surface-inset flex cursor-pointer flex-col gap-1 rounded-xl border px-2.5 py-2 text-left transition",
+                        selected
+                          ? "border-primary/60 bg-primary/10"
+                          : "border-border/70 hover:border-primary/35",
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-xs font-semibold text-foreground">
+                          {res.symbol}
+                        </span>
+                        <span
+                          className={cn(
+                            "font-mono text-[10px] font-medium",
+                            highUtil ? "text-amber-signal" : "text-primary",
+                          )}
+                        >
+                          {res.utilizationPct.toFixed(1)}%
+                        </span>
+                      </div>
+                      <div className="truncate font-mono text-[10px] text-muted-foreground">
+                        {res.position > 0n
+                          ? `Pos ${formatXlm(res.position)}`
+                          : `Cash ${formatXlm(res.poolCash)}`}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
 
           {/* Single Contextual Action Area */}
           {isWalletMode ? (
@@ -372,7 +431,7 @@ export function ConsolePage() {
                       inputMode="decimal"
                       value={poolActionAmount}
                       onChange={(e) => setPoolActionAmount(e.target.value)}
-                      placeholder="Supply XLM to Blend V2"
+                      placeholder={`Supply ${activeTokenSymbol} to Blend V2`}
                       disabled={busy}
                       className="surface-inset h-11 flex-1 rounded-xl font-mono text-sm tabular-nums"
                     />

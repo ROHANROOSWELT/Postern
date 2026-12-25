@@ -6,7 +6,7 @@ import {
   rpc,
   xdr,
 } from "@stellar/stellar-sdk";
-import { buildExit, readContract } from "../sdk/index.js";
+import { buildExit, readContract, resolveTargetWasmHash } from "../sdk/index.js";
 import type { BuildExitInput, BuiltExit } from "../sdk/types.js";
 
 /**
@@ -164,4 +164,155 @@ export async function readBlendPositions(
     sourcePublicKey ?? lender,
     networkPassphrase,
   );
+}
+
+export interface DiscoveredBlendReserve {
+  poolId: string;
+  wasmHashHex: string;
+  isExternalRef: boolean;
+  index: number;
+  assetId: string;
+  symbol: string;
+  decimals: number;
+  /** Non-collateral supplied amount in token base units. */
+  supplied: bigint;
+  /** Collateral supplied amount in token base units. */
+  collateral: bigint;
+  /** Total withdrawable position (prefers supplied, else collateral). */
+  position: bigint;
+  /** Recommended BlendRequestType for withdrawing this position. */
+  withdrawRequestType: BlendRequestType.Withdraw | BlendRequestType.WithdrawCollateral;
+  /** User's borrowed liability in this reserve (base units). */
+  liabilities: bigint;
+  /** Live pool available cash in this reserve (base units). */
+  poolCash: bigint;
+  /** Total supplied across all lenders in this reserve (base units). */
+  totalSupply: bigint;
+  /** Total borrowed across all borrowers in this reserve (base units). */
+  totalBorrowed: bigint;
+  /** Live reserve utilization percentage (0–100). */
+  utilizationPct: number;
+  /** Maximum immediately withdrawable amount given current pool cash. */
+  maxWithdrawableNow: bigint;
+}
+
+const BLEND_RATE_SCALE = 1_000_000_000_000n;
+
+/**
+ * Automatically discovers all reserves and the connected user's live lending positions
+ * on an unmodified Blend V2 pool via `get_reserve_list()`, `get_positions()`, `get_reserve()`,
+ * and SEP-41/SAC `balance()`.
+ */
+export async function discoverBlendV2Reserves(
+  server: rpc.Server,
+  userAddress: string,
+  poolId: string = BLEND_V2_TESTNET_POOL_ID,
+  networkPassphrase: string = Networks.TESTNET,
+): Promise<DiscoveredBlendReserve[]> {
+  const [resolved, reserveList, positionsRaw] = await Promise.all([
+    resolveTargetWasmHash(server, poolId),
+    readContract<string[]>(server, poolId, "get_reserve_list", [], userAddress, networkPassphrase),
+    readBlendPositions(server, poolId, userAddress, userAddress, networkPassphrase) as Promise<{
+      supply?: Record<string | number, bigint>;
+      collateral?: Record<string | number, bigint>;
+      liabilities?: Record<string | number, bigint>;
+    }>,
+  ]);
+
+  const assets = Array.isArray(reserveList) ? reserveList : [];
+  const discovered = await Promise.all(
+    assets.map(async (assetId, fallbackIdx): Promise<DiscoveredBlendReserve> => {
+      const [symRaw, decimalsRaw, cashRaw, reserveRaw] = await Promise.all([
+        readContract<string>(server, assetId, "symbol", [], userAddress, networkPassphrase).catch(
+          () => (assetId === TESTNET_NATIVE_XLM_SAC_ID ? "XLM" : "TOKEN"),
+        ),
+        readContract<number>(server, assetId, "decimals", [], userAddress, networkPassphrase).catch(
+          () => 7,
+        ),
+        readContract<bigint>(
+          server,
+          assetId,
+          "balance",
+          [Address.fromString(poolId).toScVal()],
+          userAddress,
+          networkPassphrase,
+        ).catch(() => 0n),
+        readContract<{
+          config?: { index?: number };
+          data?: {
+            b_rate?: bigint;
+            d_rate?: bigint;
+            b_supply?: bigint;
+            d_supply?: bigint;
+          };
+        }>(
+          server,
+          poolId,
+          "get_reserve",
+          [Address.fromString(assetId).toScVal()],
+          userAddress,
+          networkPassphrase,
+        ),
+      ]);
+
+      const idx = reserveRaw?.config?.index ?? fallbackIdx;
+      const bRate = BigInt(reserveRaw?.data?.b_rate ?? BLEND_RATE_SCALE);
+      const dRate = BigInt(reserveRaw?.data?.d_rate ?? BLEND_RATE_SCALE);
+      const bSupply = BigInt(reserveRaw?.data?.b_supply ?? 0n);
+      const dSupply = BigInt(reserveRaw?.data?.d_supply ?? 0n);
+
+      const userSupplyB = BigInt(positionsRaw?.supply?.[idx] ?? 0n);
+      const userCollatB = BigInt(positionsRaw?.collateral?.[idx] ?? 0n);
+      const userLiabD = BigInt(positionsRaw?.liabilities?.[idx] ?? 0n);
+
+      const supplied = (userSupplyB * bRate) / BLEND_RATE_SCALE;
+      const collateral = (userCollatB * bRate) / BLEND_RATE_SCALE;
+      const liabilities = (userLiabD * dRate) / BLEND_RATE_SCALE;
+      const totalSupply = (bSupply * bRate) / BLEND_RATE_SCALE;
+      const totalBorrowed = (dSupply * dRate) / BLEND_RATE_SCALE;
+      const poolCash = BigInt(cashRaw);
+
+      const useCollateral = supplied === 0n && collateral > 0n;
+      const position = useCollateral ? collateral : supplied;
+      const withdrawRequestType = useCollateral
+        ? BlendRequestType.WithdrawCollateral
+        : BlendRequestType.Withdraw;
+      const maxWithdrawableNow = position < poolCash ? position : poolCash;
+      const utilizationPct =
+        totalSupply > 0n ? Number((totalBorrowed * 10_000n) / totalSupply) / 100 : 0;
+
+      const symbol =
+        symRaw === "native" || assetId === TESTNET_NATIVE_XLM_SAC_ID
+          ? "XLM"
+          : String(symRaw);
+
+      return {
+        poolId,
+        wasmHashHex: resolved.wasmHashHex,
+        isExternalRef: resolved.isExternalRef,
+        index: idx,
+        assetId,
+        symbol,
+        decimals: Number(decimalsRaw ?? 7),
+        supplied,
+        collateral,
+        position,
+        withdrawRequestType,
+        liabilities,
+        poolCash,
+        totalSupply,
+        totalBorrowed,
+        utilizationPct,
+        maxWithdrawableNow,
+      };
+    }),
+  );
+
+  // Sort user-held positions first, then by reserve index
+  return discovered.sort((a, b) => {
+    const aHas = a.position > 0n ? 1 : 0;
+    const bHas = b.position > 0n ? 1 : 0;
+    if (aHas !== bHas) return bHas - aHas;
+    return a.index - b.index;
+  });
 }

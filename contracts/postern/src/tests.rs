@@ -689,3 +689,176 @@ fn test_cap85_external_ref_resolution_and_beacon_swap_rejected() {
         Err(Ok(PosternError::CodeHashMismatch))
     );
 }
+
+#[test]
+fn test_exact_expiry_boundary_inclusive_then_expired() {
+    let f = setup();
+    let postern = PosternClient::new(&f.env, &f.postern_id);
+    let args = withdraw_args(&f.env, &f.lender, 100_0000000);
+
+    // Exact inclusive boundary: ledger == valid_until (100_000) MUST succeed
+    let terms_at_boundary = ExitTerms {
+        token: f.token_id.clone(),
+        min_gain: 100_0000000,
+        cash_below: None,
+        code: f.pool_wasm_hash.clone(),
+        valid_until: 100_000,
+        ticket: ticket(&f.env, 51),
+    };
+    let gain = postern.exit(
+        &f.lender,
+        &f.pool_id,
+        &symbol_short!("withdraw"),
+        &args,
+        &terms_at_boundary,
+    );
+    assert_eq!(gain, 100_0000000);
+
+    // One ledger past valid_until (100_001 > 100_000) MUST fail closed with Expired
+    f.env.ledger().with_mut(|li| {
+        li.sequence_number = 100_001;
+    });
+    let terms_past_boundary = ExitTerms {
+        token: f.token_id.clone(),
+        min_gain: 100_0000000,
+        cash_below: None,
+        code: f.pool_wasm_hash.clone(),
+        valid_until: 100_000,
+        ticket: ticket(&f.env, 52),
+    };
+    assert_eq!(
+        postern.try_exit(
+            &f.lender,
+            &f.pool_id,
+            &symbol_short!("withdraw"),
+            &args,
+            &terms_past_boundary
+        ),
+        Err(Ok(PosternError::Expired))
+    );
+}
+
+#[test]
+fn test_one_stroop_shortfall_rolls_back_cei_ticket_and_preserves_deposit() {
+    let f = setup();
+    let postern = PosternClient::new(&f.env, &f.postern_id);
+    let pool = lending_fixture_wasm::Client::new(&f.env, &f.pool_id);
+    let token_client = token::Client::new(&f.env, &f.token_id);
+
+    // Borrow 1 stroop so withdraw_available pays 999_9999999 (1 stroop shy of 1_000_0000000)
+    pool.borrow(&f.borrower, &1);
+    let tk = ticket(&f.env, 53);
+    let args = withdraw_args(&f.env, &f.lender, 1_000_0000000);
+    let terms = ExitTerms {
+        token: f.token_id.clone(),
+        min_gain: 1_000_0000000,
+        cash_below: None,
+        code: f.pool_wasm_hash.clone(),
+        valid_until: 100_500,
+        ticket: tk.clone(),
+    };
+
+    let func = Symbol::new(&f.env, "withdraw_available");
+    assert_eq!(
+        postern.try_exit(&f.lender, &f.pool_id, &func, &args, &terms),
+        Err(Ok(PosternError::GainBelowFloor))
+    );
+    // CEI write (TicketState::Used) and deposit burn MUST both roll back atomically
+    assert!(!postern.is_used(&f.lender, &tk));
+    assert_eq!(pool.deposit_of(&f.lender), 1_000_0000000);
+    assert_eq!(token_client.balance(&f.lender), 0);
+
+    // Repay the 1 stroop -> exact same ticket now lands cleanly
+    pool.repay(&f.borrower, &1);
+    let gain = postern.exit(&f.lender, &f.pool_id, &func, &args, &terms);
+    assert_eq!(gain, 1_000_0000000);
+    assert!(postern.is_used(&f.lender, &tk));
+}
+
+#[test]
+fn test_malicious_recipient_redirection_blocked_by_signer_balance_delta() {
+    let f = setup();
+    f.env.mock_all_auths_allowing_non_root_auth();
+    let postern = PosternClient::new(&f.env, &f.postern_id);
+    let pool = lending_fixture_wasm::Client::new(&f.env, &f.pool_id);
+    let token_client = token::Client::new(&f.env, &f.token_id);
+
+    // Give attacker (borrower) a 100 PUSD deposit in the same pool
+    pool.deposit(&f.borrower, &100_0000000);
+
+    // Even if a target call sends proceeds to `borrower` instead of `lender`,
+    // Postern measures balance delta strictly on `signer` (`lender`), so delta == 0 < min_gain!
+    let diverted_args = withdraw_args(&f.env, &f.borrower, 100_0000000);
+    let tk = ticket(&f.env, 54);
+    let terms = ExitTerms {
+        token: f.token_id.clone(),
+        min_gain: 100_0000000,
+        cash_below: None,
+        code: f.pool_wasm_hash.clone(),
+        valid_until: 100_500,
+        ticket: tk.clone(),
+    };
+
+    assert_eq!(
+        postern.try_exit(
+            &f.lender,
+            &f.pool_id,
+            &symbol_short!("withdraw"),
+            &diverted_args,
+            &terms
+        ),
+        Err(Ok(PosternError::GainBelowFloor))
+    );
+    // Attacker received 0 and lender's ticket & deposit remain untouched
+    assert!(!postern.is_used(&f.lender, &tk));
+    assert_eq!(token_client.balance(&f.borrower), 0);
+    assert_eq!(pool.deposit_of(&f.lender), 1_000_0000000);
+}
+
+#[test]
+fn test_non_wasm_target_and_self_reentry_targets_rejected_fail_closed() {
+    let f = setup();
+    let postern = PosternClient::new(&f.env, &f.postern_id);
+    let non_wasm_addr = Address::generate(&f.env);
+    let args = withdraw_args(&f.env, &f.lender, 100_0000000);
+
+    // 1. Account / non-Wasm contract target rejected with InvalidTargetExecutable (#6)
+    let terms_non_wasm = ExitTerms {
+        token: f.token_id.clone(),
+        min_gain: 100_0000000,
+        cash_below: None,
+        code: f.pool_wasm_hash.clone(),
+        valid_until: 100_500,
+        ticket: ticket(&f.env, 55),
+    };
+    assert_eq!(
+        postern.try_exit(
+            &f.lender,
+            &non_wasm_addr,
+            &symbol_short!("withdraw"),
+            &args,
+            &terms_non_wasm
+        ),
+        Err(Ok(PosternError::InvalidTargetExecutable))
+    );
+
+    // 2. Direct self-reentry (`target == postern_id`) rejected immediately with InvalidTerms (#1)
+    let terms_self = ExitTerms {
+        token: f.token_id.clone(),
+        min_gain: 100_0000000,
+        cash_below: None,
+        code: f.pool_wasm_hash.clone(),
+        valid_until: 100_500,
+        ticket: ticket(&f.env, 56),
+    };
+    assert_eq!(
+        postern.try_exit(
+            &f.lender,
+            &f.postern_id,
+            &symbol_short!("exit"),
+            &args,
+            &terms_self
+        ),
+        Err(Ok(PosternError::InvalidTerms))
+    );
+}

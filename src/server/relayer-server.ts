@@ -1,14 +1,19 @@
 import fs from "node:fs";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
-import { Keypair } from "@stellar/stellar-sdk";
+import { Address, Keypair } from "@stellar/stellar-sdk";
 import {
   createTestnetServer,
   fundTestnetAccount,
   inspectBundleOffline,
+  readContract,
   tryLand,
   type SignedExitBundle,
 } from "../sdk/index.js";
+import {
+  runDeduplicatedLedgerTick,
+  type TrackedExitItem as StoredExit,
+} from "./relayer-engine.js";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const HOST = process.env.HOST ?? "0.0.0.0";
@@ -18,27 +23,6 @@ const DATA_DIR = path.resolve(
 const POLL_MS = Math.max(4000, Number(process.env.POSTERN_POLL_MS ?? 5000));
 const MAX_BODY_BYTES = 32 * 1024;
 const MAX_STORED_EXITS = 250;
-
-type RelayedState =
-  | "watching"
-  | "landed"
-  | "cancelled"
-  | "expired"
-  | "used"
-  | "refused";
-
-interface StoredExit {
-  ticketHex: string;
-  bundle: SignedExitBundle;
-  state: RelayedState;
-  addedAt: number;
-  updatedAt: number;
-  txHash?: string;
-  ledger?: number;
-  gain?: string;
-  lastReason?: string;
-  attempts: number;
-}
 
 const server = createTestnetServer(process.env.STELLAR_RPC_URL);
 const startedAt = Date.now();
@@ -236,10 +220,22 @@ async function main() {
         if (ledger <= latestLedger) return;
         latestLedger = ledger;
 
-        for (const item of watchingItems) {
-          if (item.state !== "watching") continue;
-          await attemptExit(relayer, item);
-        }
+        await runDeduplicatedLedgerTick({
+          ledger,
+          items: watchingItems,
+          readPoolCash: async (target, token) =>
+            readContract<bigint>(
+              server,
+              token,
+              "balance",
+              [Address.fromString(target).toScVal()],
+              relayer.publicKey(),
+            ),
+          onActionable: async (item) => {
+            await attemptExit(relayer, item);
+          },
+        });
+        saveExits();
       } catch {
         // Retry next interval.
       } finally {

@@ -1,0 +1,127 @@
+{
+  "generatedAtUtc": "2026-12-25T02:51:15.164Z",
+  "benchmarkType": "SYNTHETIC_IN_PROCESS_MOCK_RPC",
+  "importantDisclaimer": "CPU, memory, monitoring latency, and RPC counts below were measured synthetically in-process against a local mock RPC stub (zero load sent to public Stellar RPC). Per-transaction XLM fees (0.0061863 XLM Blend V2, 0.0036745 XLM Azure) and idle VM RAM (93 MB) are measured live on Stellar Testnet and Azure.",
+  "nodeVersion": "v24.18.0",
+  "liveMeasuredBaseline": {
+    "azureVmIdleRamMb": 93,
+    "azureVmIdleRpcCallsPerMin": 0,
+    "blendV2LiveExitFeeXlm": 0.0061863,
+    "blendV2LiveExitTx": "e58503306e408c2fc296969c1e9ed403864fb75241ca016ade54669c7d38b4aa",
+    "azureLiveExitFeeXlm": 0.0036745,
+    "azureLiveExitTx": "133f2aded92738a32b2117a6ca6897dafe35d948670f28a9d093a4033811f6ca"
+  },
+  "scales": [
+    {
+      "pendingBundles": 100,
+      "uniquePoolsMonitored": 5,
+      "memory": {
+        "heapUsedMb": 49.01,
+        "rssMb": 192.05,
+        "estimatedPayloadPerBundleBytes": 2245
+      },
+      "illiquidMonitoringTick": {
+        "wallLatencyMs": 0.764,
+        "cpuTimeMs": 2.192,
+        "expiredLocallyZeroRpc": 2,
+        "skippedByPoolCashCache": 98,
+        "rpcReadsThisLedger": 6,
+        "deduplicatedRpcPerMin": 72,
+        "naiveRpcPerMinWithoutDedup": 1212,
+        "rpcReductionPct": 94.06,
+        "evaluationThroughputBundlesPerSec": 130890
+      },
+      "restoredLiquidityBurstTick": {
+        "wallLatencyMs": 0.158,
+        "cpuTimeMs": 0.174,
+        "actionableCandidates": 20,
+        "landedSimulated": 20,
+        "mockSubmissions": 20,
+        "simulatedDispatchThroughputPerSec": 126582
+      },
+      "costModelUsingMeasuredTestnetFees": {
+        "preflightRejectionCostXlm": 0,
+        "measuredBlendV2ExitFeeXlm": 0.0061863,
+        "measuredAzureExitFeeXlm": 0.0036745,
+        "monthlyFeeForScaleBlendExitsXlm": 0.62,
+        "monthlyFeeForScaleAzureExitsXlm": 0.37,
+        "monthlyFeeUsdAt015PerXlm": 0.09,
+        "recommendedAzureVm": "Azure B1s (1 vCPU, 1 GiB RAM) · ~$8–$10/mo"
+      }
+    },
+    {
+      "pendingBundles": 1000,
+      "uniquePoolsMonitored": 5,
+      "memory": {
+        "heapUsedMb": 49.31,
+        "rssMb": 192.55,
+        "estimatedPayloadPerBundleBytes": 2245
+      },
+      "illiquidMonitoringTick": {
+        "wallLatencyMs": 1.098,
+        "cpuTimeMs": 1.234,
+        "expiredLocallyZeroRpc": 20,
+        "skippedByPoolCashCache": 980,
+        "rpcReadsThisLedger": 6,
+        "deduplicatedRpcPerMin": 72,
+        "naiveRpcPerMinWithoutDedup": 12012,
+        "rpcReductionPct": 99.4,
+        "evaluationThroughputBundlesPerSec": 910747
+      },
+      "restoredLiquidityBurstTick": {
+        "wallLatencyMs": 0.946,
+        "cpuTimeMs": 0.967,
+        "actionableCandidates": 200,
+        "landedSimulated": 200,
+        "mockSubmissions": 200,
+        "simulatedDispatchThroughputPerSec": 211416
+      },
+      "costModelUsingMeasuredTestnetFees": {
+        "preflightRejectionCostXlm": 0,
+        "measuredBlendV2ExitFeeXlm": 0.0061863,
+        "measuredAzureExitFeeXlm": 0.0036745,
+        "monthlyFeeForScaleBlendExitsXlm": 6.19,
+        "monthlyFeeForScaleAzureExitsXlm": 3.67,
+        "monthlyFeeUsdAt015PerXlm": 0.93,
+        "recommendedAzureVm": "Azure B1s (1 vCPU, 1 GiB RAM) · ~$8–$10/mo"
+      }
+    },
+    {
+      "pendingBundles": 10000,
+      "uniquePoolsMonitored": 5,
+      "memory": {
+        "heapUsedMb": 57.86,
+        "rssMb": 194.68,
+        "estimatedPayloadPerBundleBytes": 2245
+      },
+      "illiquidMonitoringTick": {
+        "wallLatencyMs": 7.104,
+        "cpuTimeMs": 6.552,
+        "expiredLocallyZeroRpc": 200,
+        "skippedByPoolCashCache": 9800,
+        "rpcReadsThisLedger": 6,
+        "deduplicatedRpcPerMin": 72,
+        "naiveRpcPerMinWithoutDedup": 120012,
+        "rpcReductionPct": 99.94,
+        "evaluationThroughputBundlesPerSec": 1407658
+      },
+      "restoredLiquidityBurstTick": {
+        "wallLatencyMs": 6.827,
+        "cpuTimeMs": 7.534,
+        "actionableCandidates": 2000,
+        "landedSimulated": 2000,
+        "mockSubmissions": 2000,
+        "simulatedDispatchThroughputPerSec": 292954
+      },
+      "costModelUsingMeasuredTestnetFees": {
+        "preflightRejectionCostXlm": 0,
+        "measuredBlendV2ExitFeeXlm": 0.0061863,
+        "measuredAzureExitFeeXlm": 0.0036745,
+        "monthlyFeeForScaleBlendExitsXlm": 61.86,
+        "monthlyFeeForScaleAzureExitsXlm": 36.74,
+        "monthlyFeeUsdAt015PerXlm": 9.28,
+        "recommendedAzureVm": "Azure B2s (2 vCPU, 4 GiB RAM) · ~$30/mo"
+      }
+    }
+  ]
+}
