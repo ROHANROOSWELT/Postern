@@ -16,7 +16,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32v1-none
       - uses: Swatinem/rust-cache@v2
+      - name: Build Soroban Wasm fixtures for contractimport! tests
+        run: cargo build --target wasm32v1-none --release -p lending-fixture -p test-token
       - name: Run Soroban workspace & adversarial contract tests
         run: cargo test --workspace
 
