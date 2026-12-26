@@ -27,7 +27,7 @@ import {
 } from "../src/sdk/index.js";
 import type { SignedExitBundle, TryLandResult } from "../src/sdk/types.js";
 import { createRelayerApp, type RelayerApp } from "../src/server/relayer-http.js";
-import { RelayerStore } from "../src/server/relayer-store.js";
+import { GENESIS_PRE_WAL_MARKER, RelayerStore } from "../src/server/relayer-store.js";
 import { runDeduplicatedLedgerTick } from "../src/server/relayer-engine.js";
 import vercelProxyHandler from "../api/relayer.js";
 
@@ -2467,7 +2467,7 @@ describe("Relayer HTTP hardening", () => {
         schemaVersion: 1,
         checkpointId: "genesis-exits",
         sha256: emptySha,
-        genesis: true,
+        genesis: GENESIS_PRE_WAL_MARKER,
         exits: [],
       }),
     );
@@ -2477,7 +2477,7 @@ describe("Relayer HTTP hardening", () => {
         schemaVersion: 1,
         checkpointId: "genesis-spend",
         sha256: emptySha,
-        genesis: true,
+        genesis: GENESIS_PRE_WAL_MARKER,
         records: [],
       }),
     );
@@ -2490,7 +2490,24 @@ describe("Relayer HTTP hardening", () => {
     expect(fs.existsSync(path.join(dir, "exits.json.bak"))).toBe(false);
     expect(fs.existsSync(path.join(dir, "spend-budget.json.bak"))).toBe(false);
 
-    // 2. Non-genesis backup without WAL MUST STILL fail closed!
+    // 2. Lone legacy v0.1.15 `genesis: true` backup (ambiguous provenance) MUST fail closed!
+    fs.writeFileSync(
+      path.join(dir, "spend-budget.json.bak"),
+      JSON.stringify({
+        schemaVersion: 1,
+        checkpointId: "legacy-v0115-spend",
+        sha256: emptySha,
+        genesis: true,
+        records: [],
+      }),
+    );
+    const legacyLoneStore = new RelayerStore({ dataDir: dir });
+    legacyLoneStore.load();
+    expect(legacyLoneStore.getStateLoadError()).toMatch(/incomplete backup\/wal pair/i);
+    expect(fs.existsSync(path.join(dir, "spend-budget.json.bak"))).toBe(true);
+    fs.rmSync(path.join(dir, "spend-budget.json.bak"), { force: true });
+
+    // 3. Non-genesis backup without WAL MUST STILL fail closed!
     fs.writeFileSync(
       path.join(dir, "exits.json.bak"),
       JSON.stringify({
@@ -2596,5 +2613,200 @@ describe("Relayer HTTP hardening", () => {
     restarted.load();
     expect(restarted.getStateLoadError()).toMatch(/incomplete backup\/wal pair/i);
     expect(fs.existsSync(path.join(dir, "spend-budget.json.bak"))).toBe(true);
+  });
+
+  it("clears genesis marker during spend WAL recovery so post-WAL kill + reservation + primary/WAL loss fails closed (503)", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "postern-spend-postwal-kill-"));
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const signer = Keypair.random();
+    const emptySha = "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945";
+    const cid = "c0-spend-postwal";
+
+    // Simulate SIGKILL right after creating spend-budget.json.bak (genesis) + spend-budget.wal.jsonl (before clearing genesis)
+    fs.writeFileSync(
+      path.join(dir, "spend-budget.json.bak"),
+      JSON.stringify({
+        schemaVersion: 1,
+        checkpointId: cid,
+        sha256: emptySha,
+        genesis: GENESIS_PRE_WAL_MARKER,
+        records: [],
+      }),
+    );
+    fs.writeFileSync(
+      path.join(dir, "spend-budget.wal.jsonl"),
+      `${JSON.stringify({ op: "checkpoint", checkpointId: cid, sha256: emptySha, ts: Date.now() })}\n`,
+    );
+
+    // Recovery MUST succeed cleanly AND durably strip genesis from spend-budget.json.bak
+    const recovered = new RelayerStore({ dataDir: dir });
+    recovered.load();
+    expect(recovered.getStateLoadError()).toBeNull();
+    const bakAfterRecover = JSON.parse(
+      fs.readFileSync(path.join(dir, "spend-budget.json.bak"), "utf8"),
+    ) as { genesis?: unknown };
+    expect(bakAfterRecover.genesis).toBeUndefined();
+
+    // Reserve 2,100,000 stroops, then lose primary + WAL
+    recovered.reserveSpend(2_100_000n, signer.publicKey());
+    fs.rmSync(path.join(dir, "spend-budget.json"), { force: true });
+    fs.rmSync(path.join(dir, "spend-budget.wal.jsonl"), { force: true });
+
+    // Next restart MUST fail closed (503) instead of resetting spend to 0
+    const afterLoss = new RelayerStore({ dataDir: dir });
+    afterLoss.load();
+    expect(afterLoss.getStateLoadError()).toMatch(/incomplete backup\/wal pair/i);
+    expect(fs.existsSync(path.join(dir, "spend-budget.json.bak"))).toBe(true);
+  });
+
+  it("migrates intact legacy v0.1.15 spend stores by clearing genesis:true on load so later primary+WAL loss fails closed (503)", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "postern-v0115-upgrade-"));
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const signer = Keypair.random();
+    const emptySha = "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945";
+    const cid = "c0-v0115-legacy";
+    const ts = Date.now();
+    const record = {
+      id: "res-1",
+      ts,
+      stroops: "2100000",
+      status: "reserved" as const,
+      signer: signer.publicKey(),
+    };
+
+    // Exact on-disk shape written by v0.1.15 after a 2,100,000-stroop reservation on a fresh store
+    fs.writeFileSync(
+      path.join(dir, "spend-budget.json.bak"),
+      JSON.stringify({
+        schemaVersion: 1,
+        checkpointId: cid,
+        sha256: emptySha,
+        genesis: true,
+        records: [],
+      }),
+    );
+    fs.writeFileSync(
+      path.join(dir, "spend-budget.wal.jsonl"),
+      [
+        JSON.stringify({ op: "checkpoint", checkpointId: cid, sha256: emptySha, ts }),
+        JSON.stringify({
+          op: "reserve",
+          id: record.id,
+          ts,
+          stroops: record.stroops,
+          signer: record.signer,
+        }),
+      ].join("\n") + "\n",
+    );
+    fs.writeFileSync(
+      path.join(dir, "spend-budget.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        checkpointId: cid,
+        sha256: "0000000000000000000000000000000000000000000000000000000000000000",
+        records: [record],
+      }),
+    );
+    // Compute exact sha256 for primary so parseSpendSnapshot validates intact v0.1.15 primary
+    const { createHash } = await import("node:crypto");
+    const recordsSha = createHash("sha256").update(JSON.stringify([record])).digest("hex");
+    fs.writeFileSync(
+      path.join(dir, "spend-budget.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        checkpointId: cid,
+        sha256: recordsSha,
+        records: [record],
+      }),
+    );
+
+    // Loading intact v0.1.15 store under v0.1.17 recovers 2,100,000 stroops AND strips legacy genesis:true
+    const upgraded = new RelayerStore({ dataDir: dir });
+    upgraded.load();
+    expect(upgraded.getStateLoadError()).toBeNull();
+    expect(upgraded.pruneSpendRecords()).toBe(2_100_000n);
+    const bakAfterUpgrade = JSON.parse(
+      fs.readFileSync(path.join(dir, "spend-budget.json.bak"), "utf8"),
+    ) as { genesis?: unknown };
+    expect(bakAfterUpgrade.genesis).toBeUndefined();
+
+    // Subsequent loss of primary + WAL MUST fail closed (503)
+    fs.rmSync(path.join(dir, "spend-budget.json"), { force: true });
+    fs.rmSync(path.join(dir, "spend-budget.wal.jsonl"), { force: true });
+    const afterLoss = new RelayerStore({ dataDir: dir });
+    afterLoss.load();
+    expect(afterLoss.getStateLoadError()).toMatch(/incomplete backup\/wal pair/i);
+  });
+
+  it("clears genesis marker during exits WAL recovery so post-WAL kill + queued exit + primary/WAL loss fails closed (503)", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "postern-exits-postwal-kill-"));
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const signer = Keypair.random();
+    const emptySha = "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945";
+    const cid = "c0-exits-postwal";
+
+    // Simulate SIGKILL right after writing exits.json.bak (genesis) + exits.wal.jsonl (before clearing genesis)
+    fs.writeFileSync(
+      path.join(dir, "exits.json.bak"),
+      JSON.stringify({
+        schemaVersion: 1,
+        checkpointId: cid,
+        sha256: emptySha,
+        genesis: GENESIS_PRE_WAL_MARKER,
+        exits: [],
+      }),
+    );
+    fs.writeFileSync(
+      path.join(dir, "exits.wal.jsonl"),
+      `${JSON.stringify({ op: "checkpoint", checkpointId: cid, sha256: emptySha, ts: Date.now() })}\n`,
+    );
+
+    // Recovery MUST succeed cleanly AND durably clear genesis from exits.json.bak
+    const recovered = new RelayerStore({ dataDir: dir });
+    recovered.load();
+    expect(recovered.getStateLoadError()).toBeNull();
+    const bakAfterRecover = JSON.parse(
+      fs.readFileSync(path.join(dir, "exits.json.bak"), "utf8"),
+    ) as { genesis?: unknown };
+    expect(bakAfterRecover.genesis).toBeUndefined();
+
+    // Append an exit snapshot to WAL (without compaction replacing exits.json.bak), then lose primary + WAL
+    const bundle = await makeSignedBundle(signer, "7e".repeat(32), 6_510_000);
+    const now = Date.now();
+    fs.appendFileSync(
+      path.join(dir, "exits.wal.jsonl"),
+      `${JSON.stringify({
+        op: "snapshot",
+        ts: now,
+        exits: [
+          {
+            ticketHex: "7e".repeat(32),
+            bundle,
+            state: "watching",
+            addedAt: now,
+            updatedAt: now,
+            attempts: 0,
+            lastCheckedLedger: null,
+            lastReason: null,
+            txHash: null,
+            landedLedger: null,
+            gainStroops: null,
+          },
+        ],
+      })}\n`,
+    );
+    // Verify restart with WAL still present recovers the 1 queued exit cleanly
+    const afterWalRestart = new RelayerStore({ dataDir: dir });
+    afterWalRestart.load();
+    expect(afterWalRestart.getStateLoadError()).toBeNull();
+    expect(afterWalRestart.exits.size).toBe(1);
+
+    // Now lose primary + WAL leaving only exits.json.bak -> MUST fail closed (503), NOT drop the exit!
+    fs.rmSync(path.join(dir, "exits.json"), { force: true });
+    fs.rmSync(path.join(dir, "exits.wal.jsonl"), { force: true });
+    const afterLoss = new RelayerStore({ dataDir: dir });
+    afterLoss.load();
+    expect(afterLoss.getStateLoadError()).toMatch(/incomplete backup\/wal pair/i);
+    expect(fs.existsSync(path.join(dir, "exits.json.bak"))).toBe(true);
   });
 });

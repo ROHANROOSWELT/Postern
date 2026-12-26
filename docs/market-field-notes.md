@@ -1,6 +1,6 @@
 # Postern Market Fit, TAM, Business Model & Distribution Notes
 
-*Updated 26 December 2026 (IST) with live reproducible DefiLlama Stellar/Blend TVL data ([`docs/evidence/stellar-defi-tam.json`](evidence/stellar-defi-tam.json)), measured Azure/Blend relayer unit economics, live hosted app (`https://postern-phi.vercel.app` + `#embed` preview), and published `@postern/sdk` v0.1.16.*
+*Updated 26 December 2026 (IST) with live reproducible DefiLlama Stellar/Blend TVL data ([`docs/evidence/stellar-defi-tam.json`](evidence/stellar-defi-tam.json)), measured Azure/Blend relayer unit economics, live hosted app (`https://postern-phi.vercel.app` + `#embed` preview), and published `@postern/sdk` v0.1.17.*
 
 > [!NOTE]
 > **Intellectual honesty status:** All on-chain demand data, TVL figures, smart-contract audits, and relayer unit economics below are 100% live-queried and reproducible. **External lender and maintainer interviews currently stand at `0` logged sessions** — the outreach kit and usability test log below are ready to record real responses before final judging.
@@ -39,7 +39,7 @@ Reproduce live anytime via `node scripts/market/stellar-tam.mjs`. Snapshot captu
 
 1. **Recurring Liquidity Lockups:** Fixed v2.1 USDC spent **43 of 1,829 observed readings (>95% utilization)** across 7 episodes between **Oct 9 and Dec 3, 2026** (`1,802` readings through Dec 23 in `blend-demand.md`; `1,829` through Dec 24 in `backtest-report.md`, including `8` readings on Dec 3). On November 2, the pool held **53.88 USDC for 2 hours 31 minutes 45 seconds** ([ledger evidence](blend-demand.md#what-actually-happened-on-chain-on-november-2)).
 2. **Silent Payout Clamping After Bad Debt:** Blend V2's production contract ([`actions.rs:312`](https://github.com/blend-capital/blend-contracts-v2/blob/main/pool/src/pool/actions.rs#L312), [`reserve.rs:133`](https://github.com/blend-capital/blend-contracts-v2/blob/main/pool/src/pool/reserve.rs#L133), [`bad_debt.rs`](https://github.com/blend-capital/blend-contracts-v2/blob/main/pool/src/pool/bad_debt.rs)) clamps withdrawals down to lowered `b_rate` share value instead of reverting. Plain pre-signed exits silently accept haircuts; Postern's on-chain `min_gain` floor rolls back atomically.
-3. **Zero-Custody Automation Without Migration:** Existing Blend/SEP-56 lenders refuse to move funds into new custodial wrapper contracts or grant unlimited token allowances to bots. Postern is a **6.2 KB immutable, adminless contract** with **0% on-chain fee** and **CAP-85 Wasm code pinning**.
+3. **Zero-Custody Automation Without Migration (Design Hypothesis):** We hypothesize that existing Blend/SEP-56 lenders prefer not to move funds into custodial wrapper contracts or grant unlimited token allowances to bots—and once a pool is illiquid, a stuck lender cannot withdraw to migrate anyway (to be validated in lender interviews; `0` logged yet). Postern is a **6.2 KB immutable, adminless contract** with **0% on-chain fee** and **CAP-85 Wasm code pinning**.
 4. **Honest Boundary Cases:** Rapid single-ledger exploits (e.g., the Feb 2026 [YieldBlox drain](https://www.halborn.com/blog/post/explained-the-yieldblox-hack-february-2026)) can empty liquidity faster than an `Early`-mode watcher can react; Postern protects against multi-ledger utilization crunches, bad-debt write-down haircuts, and unexpected pool upgrades, not single-tx flash drains.
 
 ---
@@ -59,7 +59,7 @@ Because the on-chain Postern contract is intentionally **immutable, adminless, a
 
 | Tier | Customer Segment | Product / Integration | Pricing & Fee Sponsorship |
 | :--- | :--- | :--- | :--- |
-| **1. Public Good / Self-Hosted (Free)** | Power lenders, DAOs, open-source devs | `@postern/sdk` (`v0.1.16`) + `npm run watch` / `npm run relayer` | **$0** — user pays their own `~0.006 XLM` fee; guarantees zero vendor lock-in |
+| **1. Public Good / Self-Hosted (Free)** | Power lenders, DAOs, open-source devs | `@postern/sdk` (`v0.1.17`) + `npm run watch` / `npm run relayer` | **$0** — user pays their own `~0.006 XLM` fee; guarantees zero vendor lock-in |
 | **2. B2B2C Dashboard & Wallet Sponsorship (Primary Wedge)** | **Smoothie**, **Meru**, **Varial** | Drop-in **"Arm Protected Exit"** button (`examples/smoothie-arm-exit-button.tsx`) via `@postern/sdk` + hosted Relayer API | **$49–$199/mo SaaS** *(unvalidated pricing hypothesis)* |
 | **3. Curator & Institutional Risk Guardrails (Expansion)** | **DeFindex**, **Gami Labs**, **Upshift**, Stellar treasuries | Multi-pool `Early`-mode policies, CAP-85 upgrade alerts, dedicated redundant watchers, webhook/Telegram alerts | **$499–$1,500/mo SaaS** (zero on-chain bps tax; pure off-chain risk infrastructure) |
 
@@ -69,7 +69,7 @@ Because the on-chain Postern contract is intentionally **immutable, adminless, a
 
 We now ship **zero-friction distribution assets** for every partner below:
 - **Clickable Testnet App (no install):** https://postern-phi.vercel.app (Freighter on-chain + 1-click sandbox + live Azure relayer)
-- **Installable SDK (`v0.1.16`):** `npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.16/postern-sdk-0.1.16.tgz @stellar/stellar-sdk`
+- **Installable SDK (`v0.1.17`):** Add `"overrides": { "axios": ">=1.22.0 <2.0.0" }` to your consumer `package.json` (upstream `@stellar/stellar-sdk@17.5.0` pins `axios@1.20.0`), then run `npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.17/postern-sdk-0.1.17.tgz @stellar/stellar-sdk`
 
 | Candidate | Existing Fit | Specific Pilot Ask | Integration Effort |
 | :--- | :--- | :--- | :--- |
@@ -112,7 +112,7 @@ We now ship **zero-friction distribution assets** for every partner below:
 > Hi Bruno — I built **Postern** for Stellar Full Orbit: an immutable, zero-custody Soroban contract + TypeScript SDK (`@postern/sdk`) that lets Blend lenders pre-sign a withdrawal with an on-chain minimum payout floor (`min_gain`) and let any relayer land it once cash returns.
 >
 > Live Testnet app (works with Freighter or 1-click sandbox): https://postern-phi.vercel.app
-> Installable SDK (`buildBlendExit` + drop-in React example): https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.16
+> Installable SDK (`buildBlendExit` + drop-in React example): https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.17
 >
 > In Nov 2 Fixed v2.1 USDC ledgers we measured 2.5 hours at `~54 USDC` cash, and Blend V2's `apply_withdraw` clamps payouts on bad debt instead of reverting. Would you have 5–10 minutes to try the live Testnet flow and tell me whether Smoothie users would want a 1-click **"Arm Exit"** button next to Blend positions (with either a downloadable JSON file or a sponsored relayer at `~0.006 XLM`/exit)?
 
@@ -124,8 +124,8 @@ We now ship **zero-friction distribution assets** for every partner below:
 > If you have 3 minutes, you can try it live on Testnet with **no wallet or funds required** (1-click sandbox or Freighter Testnet): https://postern-phi.vercel.app — brutal feedback on UX and whether you'd trust a dashboard-sponsored relayer vs. self-hosting is hugely appreciated!
 
 ### C. DeFindex / Vault Curator Outreach
-> Hi team — we built **Postern** (immutable Soroban exit guardrails + `@postern/sdk` v0.1.16) with native adapters for both unmodified **Blend V2** pools and **OpenZeppelin SEP-56** vaults (`buildSep56WithdrawExit` / `buildSep56RedeemExit`), enforcing `min_gain`, optional `cash_below` early-exit triggers, and **CAP-85 Wasm code pinning** on-chain.
+> Hi team — we built **Postern** (immutable Soroban exit guardrails + `@postern/sdk` v0.1.17) with native adapters for both unmodified **Blend V2** pools and **OpenZeppelin SEP-56** vaults (`buildSep56WithdrawExit` / `buildSep56RedeemExit`), enforcing `min_gain`, optional `cash_below` early-exit triggers, and **CAP-85 Wasm code pinning** on-chain.
 >
-> Live demo: https://postern-phi.vercel.app · SDK release: https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.16
+> Live demo: https://postern-phi.vercel.app · SDK release: https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.17
 >
 > Would a strategist/curator be open to a 5-minute Testnet run comparing Postern's atomic payout floor & CAP-85 pinning against your current strategy unwind guardrails?

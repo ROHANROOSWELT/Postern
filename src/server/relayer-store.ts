@@ -5,6 +5,7 @@ import { inspectBundleOffline, type SignedExitBundle } from "../sdk/index.js";
 import type { TrackedExitItem as StoredExit } from "./relayer-engine.js";
 
 export const STORE_SCHEMA_VERSION = 1;
+export const GENESIS_PRE_WAL_MARKER = "pre-wal-v2" as const;
 
 export const VALID_EXIT_STATES = new Set<StoredExit["state"]>([
   "watching",
@@ -53,7 +54,7 @@ interface VersionedExitsFile {
   checkpointId?: string;
   sha256?: string;
   /** Present ONLY on an empty initial bootstrap backup written before any WAL or record existed. */
-  genesis?: true;
+  genesis?: typeof GENESIS_PRE_WAL_MARKER;
   exits: StoredExit[];
 }
 
@@ -62,8 +63,17 @@ interface VersionedSpendFile {
   checkpointId?: string;
   sha256?: string;
   /** Present ONLY on an empty initial bootstrap backup written before any WAL or record existed. */
-  genesis?: true;
+  genesis?: typeof GENESIS_PRE_WAL_MARKER;
   records: SpendRecord[];
+}
+
+function backupHasGenesisMarker(filePath: string): boolean {
+  try {
+    const raw = JSON.parse(fs.readFileSync(filePath, "utf8")) as Record<string, unknown>;
+    return Boolean(raw && typeof raw === "object" && "genesis" in raw && raw.genesis !== undefined);
+  } catch {
+    return false;
+  }
 }
 
 function isEmptyGenesisBackup(filePath: string, listKey: "exits" | "records"): boolean {
@@ -71,9 +81,12 @@ function isEmptyGenesisBackup(filePath: string, listKey: "exits" | "records"): b
     const raw = JSON.parse(fs.readFileSync(filePath, "utf8")) as Record<string, unknown>;
     if (!raw || typeof raw !== "object") return false;
     const list = raw[listKey];
+    // Only the strict v2 pre-WAL bootstrap marker is eligible for orphan cleanup.
+    // Legacy v0.1.15 backups with `genesis: true` have ambiguous provenance if found alone
+    // without a WAL/primary and therefore MUST fail closed (503).
     return (
       raw.schemaVersion === STORE_SCHEMA_VERSION &&
-      raw.genesis === true &&
+      raw.genesis === GENESIS_PRE_WAL_MARKER &&
       typeof raw.checkpointId === "string" &&
       raw.checkpointId.length > 0 &&
       Array.isArray(list) &&
@@ -741,6 +754,36 @@ export class RelayerStore {
    * migration from an empty WAL) leaves a resumable state and never leaves a checkpointed
    * primary paired with a zero-byte WAL.
    */
+  private stripSpendBackupGenesisIfPresent(backup?: ParsedSnapshot<SpendRecord>) {
+    if (!fs.existsSync(this.spendBackupFile) || !backupHasGenesisMarker(this.spendBackupFile)) {
+      return;
+    }
+    const parsed = backup ?? parseSpendSnapshot(this.spendBackupFile);
+    if (!parsed.checkpointId) return;
+    const cleanPayload: VersionedSpendFile = {
+      schemaVersion: STORE_SCHEMA_VERSION,
+      checkpointId: parsed.checkpointId,
+      sha256: parsed.sha256 ?? sha256Payload(parsed.items),
+      records: parsed.items,
+    };
+    atomicWriteJsonSync(this.dataDir, this.spendBackupFile, cleanPayload);
+  }
+
+  private stripExitsBackupGenesisIfPresent(backup?: ParsedSnapshot<StoredExit>) {
+    if (!fs.existsSync(this.exitsBackupFile) || !backupHasGenesisMarker(this.exitsBackupFile)) {
+      return;
+    }
+    const parsed = backup ?? parseExitsSnapshot(this.exitsBackupFile);
+    if (!parsed.checkpointId) return;
+    const cleanPayload: VersionedExitsFile = {
+      schemaVersion: STORE_SCHEMA_VERSION,
+      checkpointId: parsed.checkpointId,
+      sha256: parsed.sha256 ?? sha256Payload(parsed.items),
+      exits: parsed.items,
+    };
+    atomicWriteJsonSync(this.dataDir, this.exitsBackupFile, cleanPayload);
+  }
+
   private writeSpendCheckpointPair(records: SpendRecord[]) {
     const wasEmptyStore =
       !fs.existsSync(this.spendFile) &&
@@ -752,7 +795,7 @@ export class RelayerStore {
       schemaVersion: STORE_SCHEMA_VERSION,
       checkpointId,
       sha256,
-      ...(wasEmptyStore && records.length === 0 ? { genesis: true as const } : {}),
+      ...(wasEmptyStore && records.length === 0 ? { genesis: GENESIS_PRE_WAL_MARKER } : {}),
       records,
     };
     const primaryPayload: VersionedSpendFile = {
@@ -777,7 +820,7 @@ export class RelayerStore {
       throw err;
     }
     // Clear `genesis` marker immediately once the matching WAL exists — BEFORE writing
-    // primary or appending any spend record — so a populated store can NEVER retain genesis:true.
+    // primary or appending any spend record — so a populated store can NEVER retain genesis.
     if (backupPayload.genesis) {
       atomicWriteJsonSync(this.dataDir, this.spendBackupFile, primaryPayload);
     }
@@ -796,7 +839,7 @@ export class RelayerStore {
       schemaVersion: STORE_SCHEMA_VERSION,
       checkpointId,
       sha256,
-      ...(wasEmptyStore && items.length === 0 ? { genesis: true as const } : {}),
+      ...(wasEmptyStore && items.length === 0 ? { genesis: GENESIS_PRE_WAL_MARKER } : {}),
       exits: items,
     };
     const primaryPayload: VersionedExitsFile = {
@@ -832,6 +875,7 @@ export class RelayerStore {
       fs.existsSync(this.spendBackupFile) &&
       fs.existsSync(this.spendWalFile)
     ) {
+      this.stripSpendBackupGenesisIfPresent();
       return;
     }
     this.writeSpendCheckpointPair(this.spendRecords);
@@ -874,6 +918,9 @@ export class RelayerStore {
         const backup = parseSpendSnapshot(this.spendBackupFile);
         this.spendRecords = replaySpendWalStrict(backup, this.spendWalFile, true);
         this.pruneSpendRecords();
+        // Durably clear any genesis marker (including post-WAL crash or legacy v0.1.15 stores)
+        // before writing primary or allowing future spend writes.
+        this.stripSpendBackupGenesisIfPresent(backup);
         this.activeSpendCheckpointId = backup.checkpointId;
         this.writePrimarySpendSnapshot();
         return null;
@@ -898,6 +945,7 @@ export class RelayerStore {
             const backup = parseSpendSnapshot(this.spendBackupFile);
             this.spendRecords = replaySpendWalStrict(backup, this.spendWalFile, true);
             this.pruneSpendRecords();
+            this.stripSpendBackupGenesisIfPresent(backup);
             this.activeSpendCheckpointId = backup.checkpointId;
             this.writePrimarySpendSnapshot();
             return null;
@@ -920,7 +968,8 @@ export class RelayerStore {
       this.pruneSpendRecords();
       this.activeSpendCheckpointId = primary.checkpointId;
       // Heal any interrupted checkpoint write where primary, backup, and WAL header diverged
-      // (e.g., crash after updating backup to C1 before rotating WAL C0 -> C1, or missing backup).
+      // (e.g., crash after updating backup to C1 before rotating WAL C0 -> C1, or missing backup),
+      // and migrate any intact older store whose backup still carries a genesis marker.
       if (primary.checkpointId) {
         let needsSeal = !hasBackup;
         if (!needsSeal && hasBackup) {
@@ -928,6 +977,8 @@ export class RelayerStore {
             const backup = parseSpendSnapshot(this.spendBackupFile);
             if (backup.checkpointId !== primary.checkpointId) {
               needsSeal = true;
+            } else {
+              this.stripSpendBackupGenesisIfPresent(backup);
             }
           } catch {
             needsSeal = true;
@@ -957,6 +1008,7 @@ export class RelayerStore {
           const backup = parseSpendSnapshot(this.spendBackupFile);
           this.spendRecords = replaySpendWalStrict(backup, this.spendWalFile, true);
           this.pruneSpendRecords();
+          this.stripSpendBackupGenesisIfPresent(backup);
           this.activeSpendCheckpointId = backup.checkpointId;
           this.writePrimarySpendSnapshot();
           return null;
@@ -996,6 +1048,7 @@ export class RelayerStore {
               const backup = parseExitsSnapshot(this.exitsBackupFile);
               const currentItems = replayExitsWalStrict(backup, this.exitsWalFile, true);
               this.hydrateExits(currentItems);
+              this.stripExitsBackupGenesisIfPresent(backup);
               const payload: VersionedExitsFile = {
                 schemaVersion: STORE_SCHEMA_VERSION,
                 checkpointId: backup.checkpointId ?? undefined,
@@ -1020,7 +1073,8 @@ export class RelayerStore {
           this.hydrateExits(currentItems);
           this.activeExitsCheckpointId = primary.checkpointId;
           // Heal any interrupted checkpoint write where primary, backup, and WAL header diverged
-          // (e.g., crash after updating backup to C1 before rotating WAL C0 -> C1, or missing backup).
+          // (e.g., crash after updating backup to C1 before rotating WAL C0 -> C1, or missing backup),
+          // and migrate any intact older store whose backup still carries a genesis marker.
           if (primary.checkpointId) {
             let needsSeal = !hasBackup;
             if (!needsSeal && hasBackup) {
@@ -1028,6 +1082,8 @@ export class RelayerStore {
                 const backup = parseExitsSnapshot(this.exitsBackupFile);
                 if (backup.checkpointId !== primary.checkpointId) {
                   needsSeal = true;
+                } else {
+                  this.stripExitsBackupGenesisIfPresent(backup);
                 }
               } catch {
                 needsSeal = true;
@@ -1058,6 +1114,7 @@ export class RelayerStore {
             const backup = parseExitsSnapshot(this.exitsBackupFile);
             const currentItems = replayExitsWalStrict(backup, this.exitsWalFile, true);
             this.hydrateExits(currentItems);
+            this.stripExitsBackupGenesisIfPresent(backup);
             const payload: VersionedExitsFile = {
               schemaVersion: STORE_SCHEMA_VERSION,
               checkpointId: backup.checkpointId ?? undefined,
@@ -1094,6 +1151,7 @@ export class RelayerStore {
           const backup = parseExitsSnapshot(this.exitsBackupFile);
           const currentItems = replayExitsWalStrict(backup, this.exitsWalFile, true);
           this.hydrateExits(currentItems);
+          this.stripExitsBackupGenesisIfPresent(backup);
           const payload: VersionedExitsFile = {
             schemaVersion: STORE_SCHEMA_VERSION,
             checkpointId: backup.checkpointId ?? undefined,
@@ -1153,7 +1211,7 @@ export class RelayerStore {
         schemaVersion: STORE_SCHEMA_VERSION,
         checkpointId: genesisId,
         sha256: genesisSha,
-        ...(wasEmptyStore ? { genesis: true as const } : {}),
+        ...(wasEmptyStore ? { genesis: GENESIS_PRE_WAL_MARKER } : {}),
         exits: [],
       } satisfies VersionedExitsFile);
       try {
@@ -1180,6 +1238,8 @@ export class RelayerStore {
         } satisfies VersionedExitsFile);
       }
       this.activeExitsCheckpointId = genesisId;
+    } else {
+      this.stripExitsBackupGenesisIfPresent();
     }
 
     const toPersist = [...watching, ...keptTerminal];

@@ -6,7 +6,7 @@
 
 - **Live Cloud App (Vercel + Azure Relayer):** https://postern-phi.vercel.app
 - **30-Second Judge Guide:** [JUDGE.md](../JUDGE.md)
-- **Standalone SDK (`@postern/sdk` v0.1.16):** https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.16
+- **Standalone SDK (`@postern/sdk` v0.1.17):** https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.17
 
 ---
 
@@ -31,5 +31,5 @@
 
 - **Live Clickable App (zero setup):** Open **https://postern-phi.vercel.app** — click **0-Wait Verified Receipts** for instant explorer proof, open **[Blend Portfolio Embed Preview (`/#embed`)](https://postern-phi.vercel.app/#embed)** to test live Wait-mode arm → top-up → Azure auto-land on unmodified Blend V2 with zero wallet, click **Launch Testnet Sandbox** (`~43–60s` live run using a disposable browser relayer), or connect Freighter on Testnet for real Blend V2 (`XLM` funded via Friendbot).
 - **Offline Cryptographic Audit (~2–3s after `npm ci`):** `npm ci && npm run verify`
-- **Install Standalone SDK:** Add `"overrides": { "axios": ">=1.22.0 <2.0.0" }` to `package.json` (for upstream `@stellar/stellar-sdk@17.5.0`), then run `npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.16/postern-sdk-0.1.16.tgz @stellar/stellar-sdk`
+- **Install Standalone SDK:** Add `"overrides": { "axios": ">=1.22.0 <2.0.0" }` to `package.json` (for upstream `@stellar/stellar-sdk@17.5.0`), then run `npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.17/postern-sdk-0.1.17.tgz @stellar/stellar-sdk`
 - **Reproduce Live Stellar TAM Snapshot:** `node scripts/market/stellar-tam.mjs`
