@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { Address, Keypair } from "@stellar/stellar-sdk";
@@ -76,13 +77,30 @@ async function ensureRelayerFunded(relayer: Keypair): Promise<void> {
   }
 }
 
+function resolveGitSha(): string | null {
+  if (process.env.POSTERN_GIT_SHA?.trim()) {
+    return process.env.POSTERN_GIT_SHA.trim();
+  }
+  try {
+    const sha = execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    return sha || null;
+  } catch {
+    return null;
+  }
+}
+
 async function main() {
   const relayer = loadOrCreateRelayerKeypair();
   await ensureRelayerFunded(relayer);
+  const gitSha = resolveGitSha();
 
   const app = createRelayerApp({
     dataDir: DATA_DIR,
     relayerPublicKey: relayer.publicKey(),
+    gitSha,
     allowedPosternId: ALLOWED_POSTERN_ID,
     maxExpiryLedgers: MAX_EXPIRY_LEDGERS,
     maxOnChainFailures: MAX_ONCHAIN_FAILURES,

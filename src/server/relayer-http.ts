@@ -1,7 +1,5 @@
 import crypto from "node:crypto";
-import fs from "node:fs";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
-import path from "node:path";
 import { Networks, TransactionBuilder } from "@stellar/stellar-sdk";
 import {
   inspectBundleOffline,
@@ -12,8 +10,10 @@ import {
   runDeduplicatedLedgerTick,
   type TrackedExitItem as StoredExit,
 } from "./relayer-engine.js";
+import { RelayerStore, exitStoreKey } from "./relayer-store.js";
 
 export type { StoredExit };
+export { exitStoreKey };
 
 export interface RelayerAppOptions {
   dataDir: string;
@@ -48,6 +48,8 @@ export interface RelayerAppOptions {
   proxySecret?: string;
   /** When true (and proxySecret is configured), reject direct /api/* requests missing the proxy secret with 403. */
   requireProxySecret?: boolean;
+  /** Deployed Git commit SHA reported on GET /health for verifiable deployment provenance. */
+  gitSha?: string | null;
 }
 
 export interface RelayerSummary {
@@ -76,13 +78,6 @@ export interface RelayerApp {
   getDailySpentStroops: () => bigint;
 }
 
-interface SpendRecord {
-  id: string;
-  ts: number;
-  stroops: string;
-  status: "reserved" | "reconciled";
-}
-
 function extractEnvelopeMaxFeeStroops(
   envelopeXdr: string | undefined,
   networkPassphrase: string,
@@ -96,10 +91,6 @@ function extractEnvelopeMaxFeeStroops(
   } catch {
     return fallback;
   }
-}
-
-export function exitStoreKey(signer: string, ticketHex: string): string {
-  return `${signer}:${ticketHex.toLowerCase()}`;
 }
 
 function timingSafeMatch(a: string, b: string): boolean {
@@ -260,11 +251,13 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
   const requireProxySecret = Boolean(options.requireProxySecret && proxySecret);
 
   const startedAt = Date.now();
-  const exitsFile = path.join(options.dataDir, "exits.json");
-  const exitsBackupFile = path.join(options.dataDir, "exits.json.bak");
-  const spendFile = path.join(options.dataDir, "spend-budget.json");
-  const spendBackupFile = path.join(options.dataDir, "spend-budget.json.bak");
-  const exits = new Map<string, StoredExit>();
+  const gitSha = options.gitSha?.trim() || process.env.POSTERN_GIT_SHA?.trim() || null;
+  const store = new RelayerStore({
+    dataDir: options.dataDir,
+    maxCompletedHistory,
+    spendWindowMs,
+  });
+  const exits = store.exits;
   const inFlightKeys = new Set<string>();
   const lastManualLandAt = new Map<string, number>();
   const readLimiter = new SlidingWindowLimiter();
@@ -276,234 +269,18 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
   let latestObservedLedger = 0;
   let lastProcessedLedger = 0;
   let polling = false;
-  let stateLoadError: string | null = null;
-  let spendRecords: SpendRecord[] = [];
   // Serializes all on-chain submissions per fee-payer account to prevent sequence collisions.
   let submissionChain: Promise<void> = Promise.resolve();
 
-  function ensureDataDir() {
-    fs.mkdirSync(options.dataDir, { recursive: true, mode: 0o700 });
-  }
-
-  function atomicWriteJson(targetPath: string, data: unknown, backupPath?: string) {
-    ensureDataDir();
-    if (backupPath && fs.existsSync(targetPath)) {
-      try {
-        fs.copyFileSync(targetPath, backupPath);
-        fs.chmodSync(backupPath, 0o600);
-      } catch {
-        // Best-effort backup snapshot.
-      }
-    }
-    const tmpFile = `${targetPath}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2, 8)}.tmp`;
-    fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2), { mode: 0o600 });
-    fs.renameSync(tmpFile, targetPath);
-  }
-
-  function pruneSpendRecords(now = Date.now()): bigint {
-    const cutoff = now - spendWindowMs;
-    spendRecords = spendRecords.filter((r) => r.ts > cutoff);
-    let total = 0n;
-    for (const r of spendRecords) {
-      total += BigInt(r.stroops);
-    }
-    return total;
-  }
-
-  function parseSpendFile(filePath: string): SpendRecord[] {
-    const raw = JSON.parse(fs.readFileSync(filePath, "utf8")) as unknown;
-    if (!Array.isArray(raw)) {
-      throw new Error("Spend file root is not an array.");
-    }
-    const out: SpendRecord[] = [];
-    for (const entry of raw) {
-      if (
-        !entry ||
-        typeof entry !== "object" ||
-        typeof (entry as SpendRecord).ts !== "number" ||
-        typeof (entry as SpendRecord).stroops !== "string"
-      ) {
-        throw new Error("Spend file contains invalid entry.");
-      }
-      BigInt((entry as SpendRecord).stroops); // validate integer string
-      out.push({
-        id:
-          typeof (entry as SpendRecord).id === "string"
-            ? (entry as SpendRecord).id
-            : `legacy-${(entry as SpendRecord).ts}`,
-        ts: (entry as SpendRecord).ts,
-        stroops: (entry as SpendRecord).stroops,
-        status:
-          (entry as SpendRecord).status === "reserved" ? "reserved" : "reconciled",
-      });
-    }
-    return out;
-  }
-
-  function persistSpendRecords() {
-    atomicWriteJson(spendFile, spendRecords, spendBackupFile);
-  }
-
-  function loadSpendRecords(): string | null {
-    spendRecords = [];
-    if (!fs.existsSync(spendFile)) return null;
-    try {
-      spendRecords = parseSpendFile(spendFile);
-      pruneSpendRecords();
-      return null;
-    } catch (err) {
-      const reason = err instanceof Error ? err.message : "Corrupt spend-budget.json";
-      try {
-        const corruptCopy = `${spendFile}.corrupt.${Date.now()}`;
-        fs.copyFileSync(spendFile, corruptCopy);
-        fs.chmodSync(corruptCopy, 0o600);
-      } catch {
-        // Best-effort snapshot.
-      }
-      if (fs.existsSync(spendBackupFile)) {
-        try {
-          spendRecords = parseSpendFile(spendBackupFile);
-          pruneSpendRecords();
-          atomicWriteJson(spendFile, spendRecords);
-          return null;
-        } catch {
-          // Fall through to degraded state.
-        }
-      }
-      return `Failed to load persisted spend budget (${reason})`;
-    }
-  }
-
-  function reserveSpend(stroops: bigint): string {
-    pruneSpendRecords();
-    const id = `${Date.now()}-${crypto.randomBytes(6).toString("hex")}`;
-    spendRecords.push({
-      id,
-      ts: Date.now(),
-      stroops: stroops.toString(),
-      status: "reserved",
-    });
-    persistSpendRecords();
-    return id;
-  }
-
-  function releaseSpend(id: string) {
-    spendRecords = spendRecords.filter((r) => r.id !== id);
-    pruneSpendRecords();
-    persistSpendRecords();
-  }
-
-  function reconcileSpend(id: string, actualMaxFeeStroops: bigint) {
-    const rec = spendRecords.find((r) => r.id === id);
-    if (rec) {
-      rec.stroops = actualMaxFeeStroops.toString();
-      rec.status = "reconciled";
-    }
-    pruneSpendRecords();
-    persistSpendRecords();
-  }
-
-  function parseExitsFile(filePath: string): StoredExit[] {
-    const raw = JSON.parse(fs.readFileSync(filePath, "utf8")) as unknown;
-    if (!Array.isArray(raw)) {
-      throw new Error("State file root is not an array.");
-    }
-    for (const item of raw) {
-      if (
-        !item ||
-        typeof item !== "object" ||
-        typeof (item as StoredExit).ticketHex !== "string" ||
-        !/^[0-9a-fA-F]{64}$/u.test((item as StoredExit).ticketHex) ||
-        typeof (item as StoredExit).bundle?.authEntryXdr !== "string" ||
-        typeof (item as StoredExit).bundle?.signer !== "string" ||
-        typeof (item as StoredExit).state !== "string"
-      ) {
-        throw new Error("State file contains malformed exit entry.");
-      }
-    }
-    return raw as StoredExit[];
-  }
-
-  function hydrateExits(items: StoredExit[]) {
-    exits.clear();
-    for (const item of items) {
-      const normalizedTicket = item.ticketHex.toLowerCase();
-      const key = exitStoreKey(item.bundle.signer, normalizedTicket);
-      exits.set(key, { ...item, ticketHex: normalizedTicket });
-    }
-  }
-
   function loadExits() {
-    exits.clear();
-    const errors: string[] = [];
-    const spendErr = loadSpendRecords();
-    if (spendErr) errors.push(spendErr);
-
-    if (fs.existsSync(exitsFile)) {
-      try {
-        hydrateExits(parseExitsFile(exitsFile));
-      } catch (err) {
-        const reason = err instanceof Error ? err.message : "Corrupt exits.json";
-        try {
-          const corruptCopy = `${exitsFile}.corrupt.${Date.now()}`;
-          fs.copyFileSync(exitsFile, corruptCopy);
-          fs.chmodSync(corruptCopy, 0o600);
-        } catch {
-          // Best-effort snapshot of corrupt state file.
-        }
-        // Attempt atomic recovery from last known good backup snapshot.
-        // If backup is complete and valid, commit recovered snapshot and clear readiness error.
-        let recovered = false;
-        if (fs.existsSync(exitsBackupFile)) {
-          try {
-            const backupItems = parseExitsFile(exitsBackupFile);
-            hydrateExits(backupItems);
-            atomicWriteJson(exitsFile, backupItems);
-            recovered = true;
-          } catch {
-            // Backup also unusable -> remain degraded.
-          }
-        }
-        if (!recovered) {
-          errors.push(`Failed to load persisted watch queue (${reason})`);
-        }
-      }
-    }
-
-    stateLoadError = errors.length > 0 ? errors.join("; ") : null;
+    store.load();
   }
 
-  /**
-   * Persists EVERY active ("watching") exit without ever dropping or truncating them,
-   * plus up to `maxCompletedHistory` of the newest terminal exits.
-   * Writes a recoverable `.bak` snapshot and uses atomic temp-file rename.
-   */
   function saveExits() {
-    const watching: StoredExit[] = [];
-    const terminal: StoredExit[] = [];
-
-    for (const item of exits.values()) {
-      if (item.state === "watching") {
-        watching.push(item);
-      } else {
-        terminal.push(item);
-      }
-    }
-
-    watching.sort((a, b) => a.addedAt - b.addedAt);
-    terminal.sort((a, b) => b.updatedAt - a.updatedAt);
-
-    // Prune ONLY oldest terminal records beyond maxCompletedHistory; NEVER drop active exits.
-    const keptTerminal = terminal.slice(0, maxCompletedHistory);
-    const prunedTerminal = terminal.slice(maxCompletedHistory);
-    for (const old of prunedTerminal) {
-      const oldKey = exitStoreKey(old.bundle.signer, old.ticketHex);
-      exits.delete(oldKey);
+    const prunedKeys = store.saveExits();
+    for (const oldKey of prunedKeys) {
       lastManualLandAt.delete(oldKey);
     }
-
-    const toPersist = [...watching, ...keptTerminal];
-    atomicWriteJson(exitsFile, toPersist, exitsBackupFile);
   }
 
   function countWatching(): number {
@@ -555,7 +332,7 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
   function checkCapacityForNewExit(
     signer: string,
   ): { ok: true } | { ok: false; status: number; error: string } {
-    if (stateLoadError) {
+    if (store.getStateLoadError()) {
       return {
         ok: false,
         status: 503,
@@ -659,6 +436,8 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     item: StoredExit,
     persist = true,
   ): Promise<StoredExit> {
+    // Fail closed: NEVER submit on-chain while persisted queue or spend accounting is degraded!
+    if (store.getStateLoadError() !== null) return item;
     if (item.state !== "watching") return item;
     const key = exitStoreKey(item.bundle.signer, item.ticketHex);
     if (inFlightKeys.has(key)) return item;
@@ -666,10 +445,11 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
 
     try {
       return await runSerialized(async () => {
+        if (store.getStateLoadError() !== null) return item;
         if (item.state !== "watching") return item;
 
         // Enforce durable rolling aggregate sponsor budget via pre-send max-fee reservation
-        const spent = pruneSpendRecords();
+        const spent = store.pruneSpendRecords();
         if (spent + maxFeePerTxStroops > maxDailySpendStroops) {
           item.lastReason = `Relayer daily sponsorship budget reached (${spent}/${maxDailySpendStroops} stroops reserved/spent). Self-relay via npm run watch.`;
           item.updatedAt = Date.now();
@@ -677,13 +457,13 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
           return item;
         }
 
-        const reservationId = reserveSpend(maxFeePerTxStroops);
+        const reservationId = store.reserveSpend(maxFeePerTxStroops);
         item.attempts += 1;
         item.updatedAt = Date.now();
         try {
           const result = await options.executeLand(item.bundle);
           if (item.state !== "watching") {
-            releaseSpend(reservationId);
+            store.releaseSpend(reservationId);
             return item;
           }
           if (result.status === "landed") {
@@ -692,22 +472,22 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
               item.bundle.networkPassphrase,
               maxFeePerTxStroops,
             );
-            reconcileSpend(reservationId, actualMaxFee);
+            store.reconcileSpend(reservationId, actualMaxFee);
             item.state = "landed";
             item.txHash = result.txHash;
             item.ledger = result.ledger;
             item.gain = result.gain.toString();
             item.lastReason = undefined;
           } else if (result.status === "cancelled" || result.status === "expired") {
-            releaseSpend(reservationId);
+            store.releaseSpend(reservationId);
             item.state = result.status;
             item.lastReason = result.reason;
           } else if (result.status === "already_used") {
-            releaseSpend(reservationId);
+            store.releaseSpend(reservationId);
             item.state = "used";
             item.lastReason = result.reason;
           } else if (result.status === "preflight_rejected") {
-            releaseSpend(reservationId);
+            store.releaseSpend(reservationId);
             item.lastReason = result.errorName
               ? `#${result.contractErrorCode} ${result.errorName}: ${result.reason}`
               : result.reason;
@@ -720,7 +500,7 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
               item.bundle.networkPassphrase,
               maxFeePerTxStroops,
             );
-            reconcileSpend(reservationId, actualMaxFee);
+            store.reconcileSpend(reservationId, actualMaxFee);
             item.onChainFailures = (item.onChainFailures ?? 0) + 1;
             item.lastReason = result.error;
             if (item.onChainFailures >= maxOnChainFailures) {
@@ -745,6 +525,8 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
 
   async function pollOnce(): Promise<void> {
     if (polling) return;
+    // Fail closed: pause all background submissions while state/accounting is degraded
+    if (store.getStateLoadError() !== null) return;
     const watchingItems = Array.from(exits.values()).filter(
       (e) => e.state === "watching",
     );
@@ -829,13 +611,15 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
             // Use cached observed ledger.
           }
           const all = Array.from(exits.values());
-          const dailySpent = pruneSpendRecords();
-          const healthy = stateLoadError === null;
+          const dailySpent = store.pruneSpendRecords();
+          const loadErr = store.getStateLoadError();
+          const healthy = loadErr === null;
           sendJson(res, healthy ? 200 : 503, {
             ok: healthy,
             degraded: !healthy,
-            stateLoadError,
+            stateLoadError: loadErr,
             service: "postern-relayer",
+            gitSha,
             network: "testnet",
             relayerPublicKey: options.relayerPublicKey,
             latestLedger: latestObservedLedger,
@@ -852,6 +636,13 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
         }
 
         if (req.method === "POST" && pathname === "/api/exits") {
+          if (store.getStateLoadError() !== null) {
+            sendJson(res, 503, {
+              ok: false,
+              error: "Relayer state is degraded; submissions paused until recovered.",
+            });
+            return;
+          }
           const body = (await readJsonBody(req, maxBodyBytes)) as {
             bundle?: SignedExitBundle;
           };
@@ -971,6 +762,13 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
 
         const landMatch = pathname.match(/^\/api\/exits\/([0-9a-fA-F]{64})\/land$/u);
         if (req.method === "POST" && landMatch?.[1]) {
+          if (store.getStateLoadError() !== null) {
+            sendJson(res, 503, {
+              ok: false,
+              error: "Relayer state is degraded; manual landing paused until recovered.",
+            });
+            return;
+          }
           const urlTicketHex = landMatch[1].toLowerCase();
           const body = (await readJsonBody(req, maxBodyBytes)) as {
             bundle?: SignedExitBundle;
@@ -1140,7 +938,7 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     attemptExit,
     getLatestLedgerCached: () => latestObservedLedger,
     getLastProcessedLedger: () => lastProcessedLedger,
-    getStateLoadError: () => stateLoadError,
-    getDailySpentStroops: () => pruneSpendRecords(),
+    getStateLoadError: () => store.getStateLoadError(),
+    getDailySpentStroops: () => store.pruneSpendRecords(),
   };
 }

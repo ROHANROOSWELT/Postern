@@ -61,7 +61,7 @@ export const EXPLORER_URL = "https://stellar.expert/explorer/testnet";
 const STORAGE_KEY = "postern-demo-exits-v1";
 const WALLET_POOL_STORAGE_KEY = "postern-wallet-pool-v1";
 
-export type PageRoute = "console" | "exits" | "protocol";
+export type PageRoute = "console" | "embed" | "exits" | "protocol";
 export type ExitState =
   | "open"
   | "landed"
@@ -199,6 +199,7 @@ function readSavedWalletPool(): string | null {
 
 function readRouteFromHash(): PageRoute {
   const raw = window.location.hash.replace(/^#\/?/u, "").toLowerCase();
+  if (raw === "embed" || raw === "portfolio" || raw === "blend") return "embed";
   if (raw === "exits" || raw === "verifier") return "exits";
   if (raw === "protocol" || raw === "architecture") return "protocol";
   return "console";

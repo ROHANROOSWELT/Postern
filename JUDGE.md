@@ -2,10 +2,10 @@
 
 > **Sign once. Get at least your minimum payout straight to your wallet, or the withdrawal reverts — zero vault, zero custody, works on unmodified Blend V2 pools.**
 
-- **Live Cloud App:** https://postern-phi.vercel.app
+- **Live Cloud App:** https://postern-phi.vercel.app (**[Blend Portfolio Embed Preview](https://postern-phi.vercel.app/#embed)**)
 - **Immutable Testnet Contract:** [`CBXSEN44U6VC7UXJWK46WWQQ7B5Z6DNUGS4AEGBDSYFK5H3MT5LWETQH`](https://stellar.expert/explorer/testnet/contract/CBXSEN44U6VC7UXJWK46WWQQ7B5Z6DNUGS4AEGBDSYFK5H3MT5LWETQH) (`6,218` bytes, zero admin keys, zero upgrade path)
-- **Live Cloud Relayer Health (Vercel → Azure):** https://postern-phi.vercel.app/api/relayer/health (`GCENJUKUZNZGVKVAP46LVSDPGDY32G3KJS2TB3MJWFSLDSR5HGXTU5MC`)
-- **Standalone SDK Release:** https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.4
+- **Live Cloud Relayer Health (Vercel → Azure, reports deployed `gitSha`):** https://postern-phi.vercel.app/api/relayer/health (`GCENJUKUZNZGVKVAP46LVSDPGDY32G3KJS2TB3MJWFSLDSR5HGXTU5MC`)
+- **Standalone SDK Release:** https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.5
 
 ---
 
@@ -41,8 +41,8 @@ Runs 100% offline after `npm ci` against the saved `evidence/` JSON files: recom
 
 ---
 
-## Path 2 — Real Unmodified Blend V2 Pool (Freighter on Stellar Testnet)
+## Path 2 — Proposed Blend Portfolio Embed Preview (Real Unmodified Blend V2 + Hosted Azure Relayer, No Wallet Required)
 
-1. Click **Connect Wallet** (Freighter switched to **Stellar Testnet**; click Friendbot if unfunded).
-2. Postern **automatically discovers all 4 live Blend V2 Testnet reserves** (`XLM`, `USDC`, `wETH`, `wBTC`) via `get_reserve_list()` + `get_positions()` with zero manual contract IDs.
-3. Select **XLM** *(funded via Friendbot; `USDC`/`wETH`/`wBTC` require Testnet token balances)*, supply e.g. `10 XLM`, sign an exit with Freighter `signAuthEntry`, and let the **Azure Cloud Relayer** (`GCENJU…U5MC`) land your withdrawal atomically back into your wallet.
+1. Open **https://postern-phi.vercel.app/#embed** (clearly labeled preview of our proposed Smoothie / Meru integration).
+2. Click **1. Supply 5 XLM (No Wallet)** — funds a fresh Testnet account via Friendbot, supplies `5 XLM` to the **real unmodified Blend V2 Testnet pool** (`CCEBVDYM…`), and auto-discovers all 4 live Blend reserves (`XLM`, `USDC`, `wETH`, `wBTC`). *(Or connect Freighter on Testnet to use your own wallet.)*
+3. Click the inline **Arm Protected Exit** button on the `XLM` position row → **Sign Protected Exit Offline (0 Gas)** → verify the offline Ed25519 signature, test durable on-chain **Cancel**, or click **Land via Azure Relayer** to watch `GCENJU…U5MC` land **`+4 XLM`** directly from unmodified Blend V2 with a live Stellar.Expert receipt.

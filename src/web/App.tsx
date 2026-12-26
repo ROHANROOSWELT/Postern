@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   Cpu,
   FileKey2,
+  Layers,
   Moon,
   Sun,
   TerminalSquare,
@@ -14,6 +15,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { LiquidityBackdrop } from "@/components/LiquidityBackdrop";
 import { DynamicStatusPill } from "@/components/DynamicStatusPill";
 import { WalletModal } from "@/components/WalletModal";
+import { BlendEmbedPreviewPage } from "@/pages/BlendEmbedPreviewPage";
 import { ConsolePage } from "@/pages/ConsolePage";
 import { ExitsVerifierPage } from "@/pages/ExitsVerifierPage";
 import { ProtocolPage } from "@/pages/ProtocolPage";
@@ -41,6 +43,7 @@ const NAV_ITEMS: Array<{
   icon: typeof TerminalSquare;
 }> = [
   { id: "console", label: "Exit", mobileLabel: "Exit", icon: TerminalSquare },
+  { id: "embed", label: "Blend Embed", mobileLabel: "Blend", icon: Layers },
   { id: "exits", label: "Activity", mobileLabel: "Activity", icon: FileKey2 },
   { id: "protocol", label: "How it works", mobileLabel: "Guide", icon: Cpu },
 ];
@@ -247,6 +250,7 @@ function PosternShell() {
             className="w-full"
           >
             {route === "console" ? <ConsolePage /> : null}
+            {route === "embed" ? <BlendEmbedPreviewPage /> : null}
             {route === "exits" ? <ExitsVerifierPage /> : null}
             {route === "protocol" ? <ProtocolPage /> : null}
           </motion.div>
@@ -279,7 +283,7 @@ function PosternShell() {
         >
           <nav
             aria-label="Mobile navigation"
-            className="grid grid-cols-3 items-center gap-1"
+            className="grid grid-cols-4 items-center gap-1"
           >
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
@@ -291,7 +295,7 @@ function PosternShell() {
                   onClick={() => setRoute(item.id)}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "relative flex min-h-11 min-w-24 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-full px-4 py-1.5 text-[11px] font-semibold transition-colors active:scale-95",
+                    "relative flex min-h-11 min-w-18 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-full px-3 py-1.5 text-[11px] font-semibold transition-colors active:scale-95",
                     active
                       ? "text-primary-foreground"
                       : "text-muted-foreground hover:text-foreground",

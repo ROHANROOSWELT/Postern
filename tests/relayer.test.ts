@@ -4,7 +4,15 @@ import path from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { Address, Keypair, nativeToScVal } from "@stellar/stellar-sdk";
+import {
+  Account,
+  Address,
+  Keypair,
+  Networks,
+  Operation,
+  TransactionBuilder,
+  nativeToScVal,
+} from "@stellar/stellar-sdk";
 import { buildExit, signExit } from "../src/sdk/index.js";
 import type { SignedExitBundle, TryLandResult } from "../src/sdk/types.js";
 import { createRelayerApp, type RelayerApp } from "../src/server/relayer-http.js";
@@ -125,12 +133,13 @@ describe("Relayer HTTP hardening", () => {
     expect(body3.ok).toBe(false);
     expect(body3.error).toMatch(/queue is full/i);
 
-    // Verify both accepted active exits are persisted on disk and survive reload
-    const persisted = JSON.parse(
+    // Verify both accepted active exits are persisted on disk (schemaVersion: 1) and survive reload
+    const disk = JSON.parse(
       fs.readFileSync(path.join(dataDir, "exits.json"), "utf8"),
-    ) as Array<{ ticketHex: string; state: string }>;
-    expect(persisted.filter((x) => x.state === "watching")).toHaveLength(2);
-    expect(persisted.map((x) => x.ticketHex).sort()).toEqual([
+    ) as { schemaVersion: number; exits: Array<{ ticketHex: string; state: string }> };
+    expect(disk.schemaVersion).toBe(1);
+    expect(disk.exits.filter((x) => x.state === "watching")).toHaveLength(2);
+    expect(disk.exits.map((x) => x.ticketHex).sort()).toEqual([
       "aa".repeat(32),
       "bb".repeat(32),
     ]);
@@ -666,25 +675,58 @@ describe("Relayer HTTP hardening", () => {
     expect(proxyStatus).toBe(413);
   });
 
-  it("reserves max fee durably before send, releases on preflight refusal, and retains reservation on RPC throw", async () => {
+  it("reserves max fee durably before send, reconciles against a real Stellar envelope fee, persists pending reservations across restart, and fails closed when degraded", async () => {
     const signer = Keypair.random();
-    let mode: "preflight" | "throw" = "preflight";
+    const feePayer = Keypair.random();
+    const realEnvelopeXdr = new TransactionBuilder(
+      new Account(feePayer.publicKey(), "100"),
+      {
+        fee: "74321",
+        networkPassphrase: Networks.TESTNET,
+      },
+    )
+      .addOperation(Operation.bumpSequence({ bumpTo: "101" }))
+      .setTimeout(30)
+      .build()
+      .toXDR();
+
+    let mode: "preflight" | "land" | "throw" = "preflight";
     let sawReservationDuringSend = false;
+    let sendCount = 0;
     let spendFileRef = "";
+    let currentLedger = 6_500_000;
 
     const { app, baseUrl, dataDir } = await startTestRelayer({
+      gitSha: "deadbeef",
       maxDailySpendStroops: 300_000n,
       maxFeePerTxStroops: 210_000n,
-      executeLand: async (): Promise<TryLandResult> => {
-        const persisted = JSON.parse(fs.readFileSync(spendFileRef, "utf8")) as Array<{
-          status: string;
-          stroops: string;
-        }>;
-        sawReservationDuringSend = persisted.some(
-          (r) => r.status === "reserved" && r.stroops === "210000",
-        );
+      getLatestLedger: async () => currentLedger,
+      readPoolCash: async () => 500_0000000n,
+      executeLand: async (bundle): Promise<TryLandResult> => {
+        sendCount += 1;
+        const disk = JSON.parse(fs.readFileSync(spendFileRef, "utf8")) as {
+          schemaVersion: number;
+          records: Array<{ status: string; stroops: string }>;
+        };
+        sawReservationDuringSend =
+          disk.schemaVersion === 1 &&
+          disk.records.some((r) => r.status === "reserved" && r.stroops === "210000");
+
         if (mode === "throw") {
           throw new Error("Simulated RPC timeout after broadcast");
+        }
+        if (mode === "land") {
+          return {
+            status: "landed",
+            txHash: "cc".repeat(32),
+            ledger: currentLedger,
+            gain: 100_0000000n,
+            feePayer: feePayer.publicKey(),
+            authEntryXdr: bundle.authEntryXdr,
+            envelopeXdr: realEnvelopeXdr,
+            resultXdr: "",
+            resultMetaXdr: "",
+          };
         }
         return {
           status: "preflight_rejected",
@@ -697,6 +739,12 @@ describe("Relayer HTTP hardening", () => {
     });
     spendFileRef = path.join(dataDir, "spend-budget.json");
 
+    // 0. Health reports gitSha for verifiable deployed provenance
+    const health0 = (await (await fetch(`${baseUrl}/health`)).json()) as {
+      gitSha: string | null;
+    };
+    expect(health0.gitSha).toBe("deadbeef");
+
     // 1. Preflight rejection -> pre-send reservation written to disk, then released back to 0
     const b1 = await makeSignedBundle(signer, "f1".repeat(32), 6_510_000);
     const r1 = await fetch(`${baseUrl}/api/exits`, {
@@ -708,7 +756,18 @@ describe("Relayer HTTP hardening", () => {
     expect(sawReservationDuringSend).toBe(true);
     expect(app.getDailySpentStroops()).toBe(0n);
 
-    // 2. Ambiguous RPC throw -> reservation is conservatively retained on disk against daily budget
+    // 2. Real envelope landing -> reconciles reservation from 210,000 down to exact tx.fee 74,321
+    mode = "land";
+    const bLand = await makeSignedBundle(signer, "f0".repeat(32), 6_510_000);
+    const rLand = await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bundle: bLand }),
+    });
+    expect(rLand.status).toBe(200);
+    expect(app.getDailySpentStroops()).toBe(74_321n);
+
+    // 3. Ambiguous RPC throw -> 210,000 reservation is conservatively retained on disk
     mode = "throw";
     const b2 = await makeSignedBundle(signer, "f2".repeat(32), 6_510_000);
     const r2 = await fetch(`${baseUrl}/api/exits`, {
@@ -717,17 +776,43 @@ describe("Relayer HTTP hardening", () => {
       body: JSON.stringify({ bundle: b2 }),
     });
     expect(r2.status).toBe(200);
-    expect(app.getDailySpentStroops()).toBe(210_000n);
+    expect(app.getDailySpentStroops()).toBe(74_321n + 210_000n);
 
-    // 3. Another ticket would exceed 300k cap (210k + 210k > 300k) -> blocked before send
-    const b3 = await makeSignedBundle(signer, "f3".repeat(32), 6_510_000);
-    const r3 = await fetch(`${baseUrl}/api/exits`, {
+    // 4. Process restart with a pending reservation preserves full 284,321 stroops on fresh instance
+    const restarted = createRelayerApp({
+      dataDir,
+      relayerPublicKey: feePayer.publicKey(),
+      maxDailySpendStroops: 300_000n,
+      maxFeePerTxStroops: 210_000n,
+      getLatestLedger: async () => currentLedger,
+      readPoolCash: async () => 500_0000000n,
+      executeLand: async () => {
+        throw new Error("should not be called");
+      },
+    });
+    restarted.loadExits();
+    expect(restarted.getStateLoadError()).toBeNull();
+    expect(restarted.getDailySpentStroops()).toBe(284_321n);
+
+    // 5. Degraded accounting MUST fail closed for ALREADY-QUEUED watching exits on BOTH pollOnce() AND /land!
+    fs.rmSync(path.join(dataDir, "spend-budget.json.bak"), { force: true });
+    fs.rmSync(path.join(dataDir, "spend-budget.wal.jsonl"), { force: true });
+    fs.writeFileSync(spendFileRef, "{corrupt-while-queued", "utf8");
+    app.loadExits();
+    expect(app.getStateLoadError()).toMatch(/spend budget/i);
+    expect(app.exits.size).toBeGreaterThan(0); // b1 & b2 remain watching in queue
+
+    const sendsBeforeDegraded = sendCount;
+    currentLedger += 1;
+    await app.pollOnce();
+    expect(sendCount).toBe(sendsBeforeDegraded); // poller refused to submit while degraded!
+
+    const rLandDegraded = await fetch(`${baseUrl}/api/exits/${b1.terms.ticketHex}/land`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ bundle: b3 }),
+      body: JSON.stringify({ signer: signer.publicKey() }),
     });
-    expect(r3.status).toBe(200);
-    const body3 = (await r3.json()) as { exit: { lastReason: string } };
-    expect(body3.exit.lastReason).toMatch(/daily sponsorship budget/i);
+    expect(rLandDegraded.status).toBe(503);
+    expect(sendCount).toBe(sendsBeforeDegraded); // manual /land refused to submit while degraded!
   });
 });

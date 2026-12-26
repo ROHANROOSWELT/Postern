@@ -1,6 +1,6 @@
 {
-  "generated_at_utc": "2026-12-25T17:21:43.889497+00:00",
-  "methodology_note": "Observed reserve utilization and available cash are derived directly from Lendwise Stellar Mainnet Blend Fixed v2.1 hourly series. Wait-mode fill rates, median wait times, Early-mode escape rates, competing-withdrawal sensitivity, and bad-debt floor outcomes are SIMULATED over that historical data and must not be conflated with live Mainnet usage.",
+  "generated_at_utc": "2026-12-26T05:48:13.920917+00:00",
+  "methodology_note": "Observed reserve utilization and available cash are derived directly from Lendwise Stellar Mainnet Blend Fixed v2.1 hourly series. Wait-mode fill rates, manual-retry schedule comparisons, median wait times, Early-mode escape rates, competing-withdrawal sensitivity, and bad-debt floor outcomes are SIMULATED over that historical data and must not be conflated with live Mainnet usage.",
   "observed_mainnet_reserves": {
     "USDC": {
       "asset": "USDC",
@@ -1273,6 +1273,1076 @@
         "success_rate_pct": null,
         "median_wait_hours": null,
         "p90_wait_hours": null
+      }
+    ]
+  },
+  "simulated_wait_vs_manual_retry": {
+    "USDC": [
+      {
+        "withdraw_amount": 1000,
+        "expiry_hours": 24,
+        "competing_capture_pct": 0,
+        "schedules": {
+          "postern_wait_24x7": {
+            "starts_n": 16,
+            "landed": 16,
+            "expired": 0,
+            "fill_rate_pct": 100.0,
+            "median_wait_hours": 2.5,
+            "median_extra_delay_vs_postern_hours": 0.0,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 5,
+            "independent_episodes_filled": 5,
+            "independent_episode_fill_rate_pct": 100.0,
+            "independent_median_wait_hours": 2.0
+          },
+          "manual_2h_sleep": {
+            "starts_n": 16,
+            "landed": 16,
+            "expired": 0,
+            "fill_rate_pct": 100.0,
+            "median_wait_hours": 4.0,
+            "median_extra_delay_vs_postern_hours": 1.0,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 5,
+            "independent_episodes_filled": 5,
+            "independent_episode_fill_rate_pct": 100.0,
+            "independent_median_wait_hours": 6.0
+          },
+          "manual_4h_sleep": {
+            "starts_n": 16,
+            "landed": 16,
+            "expired": 0,
+            "fill_rate_pct": 100.0,
+            "median_wait_hours": 4.0,
+            "median_extra_delay_vs_postern_hours": 2.0,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 5,
+            "independent_episodes_filled": 5,
+            "independent_episode_fill_rate_pct": 100.0,
+            "independent_median_wait_hours": 8.0
+          },
+          "manual_8h_fixed": {
+            "starts_n": 16,
+            "landed": 16,
+            "expired": 0,
+            "fill_rate_pct": 100.0,
+            "median_wait_hours": 8.0,
+            "median_extra_delay_vs_postern_hours": 5.5,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 5,
+            "independent_episodes_filled": 5,
+            "independent_episode_fill_rate_pct": 100.0,
+            "independent_median_wait_hours": 8.0
+          }
+        }
+      },
+      {
+        "withdraw_amount": 1000,
+        "expiry_hours": 24,
+        "competing_capture_pct": 50,
+        "schedules": {
+          "postern_wait_24x7": {
+            "starts_n": 16,
+            "landed": 16,
+            "expired": 0,
+            "fill_rate_pct": 100.0,
+            "median_wait_hours": 3.0,
+            "median_extra_delay_vs_postern_hours": 0.0,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 5,
+            "independent_episodes_filled": 5,
+            "independent_episode_fill_rate_pct": 100.0,
+            "independent_median_wait_hours": 2.0
+          },
+          "manual_2h_sleep": {
+            "starts_n": 16,
+            "landed": 16,
+            "expired": 0,
+            "fill_rate_pct": 100.0,
+            "median_wait_hours": 4.0,
+            "median_extra_delay_vs_postern_hours": 1.0,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 5,
+            "independent_episodes_filled": 5,
+            "independent_episode_fill_rate_pct": 100.0,
+            "independent_median_wait_hours": 6.0
+          },
+          "manual_4h_sleep": {
+            "starts_n": 16,
+            "landed": 16,
+            "expired": 0,
+            "fill_rate_pct": 100.0,
+            "median_wait_hours": 4.0,
+            "median_extra_delay_vs_postern_hours": 2.0,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 5,
+            "independent_episodes_filled": 5,
+            "independent_episode_fill_rate_pct": 100.0,
+            "independent_median_wait_hours": 8.0
+          },
+          "manual_8h_fixed": {
+            "starts_n": 16,
+            "landed": 16,
+            "expired": 0,
+            "fill_rate_pct": 100.0,
+            "median_wait_hours": 8.0,
+            "median_extra_delay_vs_postern_hours": 5.0,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 5,
+            "independent_episodes_filled": 5,
+            "independent_episode_fill_rate_pct": 100.0,
+            "independent_median_wait_hours": 8.0
+          }
+        }
+      },
+      {
+        "withdraw_amount": 5000,
+        "expiry_hours": 24,
+        "competing_capture_pct": 0,
+        "schedules": {
+          "postern_wait_24x7": {
+            "starts_n": 345,
+            "landed": 180,
+            "expired": 165,
+            "fill_rate_pct": 52.17,
+            "median_wait_hours": 10.0,
+            "median_extra_delay_vs_postern_hours": 0.0,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 12,
+            "independent_episodes_filled": 6,
+            "independent_episode_fill_rate_pct": 50.0,
+            "independent_median_wait_hours": 7.0
+          },
+          "manual_2h_sleep": {
+            "starts_n": 345,
+            "landed": 178,
+            "expired": 167,
+            "fill_rate_pct": 51.59,
+            "median_wait_hours": 10.0,
+            "median_extra_delay_vs_postern_hours": 1.0,
+            "missed_windows_where_postern_filled": 2,
+            "independent_episodes_n": 12,
+            "independent_episodes_filled": 6,
+            "independent_episode_fill_rate_pct": 50.0,
+            "independent_median_wait_hours": 7.0
+          },
+          "manual_4h_sleep": {
+            "starts_n": 345,
+            "landed": 172,
+            "expired": 173,
+            "fill_rate_pct": 49.86,
+            "median_wait_hours": 12.0,
+            "median_extra_delay_vs_postern_hours": 2.0,
+            "missed_windows_where_postern_filled": 8,
+            "independent_episodes_n": 12,
+            "independent_episodes_filled": 5,
+            "independent_episode_fill_rate_pct": 41.67,
+            "independent_median_wait_hours": 8.0
+          },
+          "manual_8h_fixed": {
+            "starts_n": 345,
+            "landed": 170,
+            "expired": 175,
+            "fill_rate_pct": 49.28,
+            "median_wait_hours": 16.0,
+            "median_extra_delay_vs_postern_hours": 4.0,
+            "missed_windows_where_postern_filled": 10,
+            "independent_episodes_n": 12,
+            "independent_episodes_filled": 5,
+            "independent_episode_fill_rate_pct": 41.67,
+            "independent_median_wait_hours": 8.0
+          }
+        }
+      },
+      {
+        "withdraw_amount": 5000,
+        "expiry_hours": 24,
+        "competing_capture_pct": 50,
+        "schedules": {
+          "postern_wait_24x7": {
+            "starts_n": 345,
+            "landed": 106,
+            "expired": 239,
+            "fill_rate_pct": 30.72,
+            "median_wait_hours": 13.0,
+            "median_extra_delay_vs_postern_hours": 0.0,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 12,
+            "independent_episodes_filled": 5,
+            "independent_episode_fill_rate_pct": 41.67,
+            "independent_median_wait_hours": 6.0
+          },
+          "manual_2h_sleep": {
+            "starts_n": 345,
+            "landed": 98,
+            "expired": 247,
+            "fill_rate_pct": 28.41,
+            "median_wait_hours": 14.0,
+            "median_extra_delay_vs_postern_hours": 1.0,
+            "missed_windows_where_postern_filled": 8,
+            "independent_episodes_n": 12,
+            "independent_episodes_filled": 4,
+            "independent_episode_fill_rate_pct": 33.33,
+            "independent_median_wait_hours": 4.0
+          },
+          "manual_4h_sleep": {
+            "starts_n": 345,
+            "landed": 93,
+            "expired": 252,
+            "fill_rate_pct": 26.96,
+            "median_wait_hours": 16.0,
+            "median_extra_delay_vs_postern_hours": 2.0,
+            "missed_windows_where_postern_filled": 13,
+            "independent_episodes_n": 12,
+            "independent_episodes_filled": 4,
+            "independent_episode_fill_rate_pct": 33.33,
+            "independent_median_wait_hours": 8.0
+          },
+          "manual_8h_fixed": {
+            "starts_n": 345,
+            "landed": 104,
+            "expired": 241,
+            "fill_rate_pct": 30.14,
+            "median_wait_hours": 16.0,
+            "median_extra_delay_vs_postern_hours": 4.0,
+            "missed_windows_where_postern_filled": 2,
+            "independent_episodes_n": 12,
+            "independent_episodes_filled": 5,
+            "independent_episode_fill_rate_pct": 41.67,
+            "independent_median_wait_hours": 8.0
+          }
+        }
+      },
+      {
+        "withdraw_amount": 25000,
+        "expiry_hours": 24,
+        "competing_capture_pct": 0,
+        "schedules": {
+          "postern_wait_24x7": {
+            "starts_n": 355,
+            "landed": 129,
+            "expired": 226,
+            "fill_rate_pct": 36.34,
+            "median_wait_hours": 11.0,
+            "median_extra_delay_vs_postern_hours": 0.0,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 9,
+            "independent_episodes_filled": 4,
+            "independent_episode_fill_rate_pct": 44.44,
+            "independent_median_wait_hours": 5.5
+          },
+          "manual_2h_sleep": {
+            "starts_n": 355,
+            "landed": 111,
+            "expired": 244,
+            "fill_rate_pct": 31.27,
+            "median_wait_hours": 12.0,
+            "median_extra_delay_vs_postern_hours": 1.0,
+            "missed_windows_where_postern_filled": 18,
+            "independent_episodes_n": 9,
+            "independent_episodes_filled": 3,
+            "independent_episode_fill_rate_pct": 33.33,
+            "independent_median_wait_hours": 4.0
+          },
+          "manual_4h_sleep": {
+            "starts_n": 355,
+            "landed": 100,
+            "expired": 255,
+            "fill_rate_pct": 28.17,
+            "median_wait_hours": 16.0,
+            "median_extra_delay_vs_postern_hours": 3.0,
+            "missed_windows_where_postern_filled": 29,
+            "independent_episodes_n": 9,
+            "independent_episodes_filled": 3,
+            "independent_episode_fill_rate_pct": 33.33,
+            "independent_median_wait_hours": 4.0
+          },
+          "manual_8h_fixed": {
+            "starts_n": 355,
+            "landed": 105,
+            "expired": 250,
+            "fill_rate_pct": 29.58,
+            "median_wait_hours": 16.0,
+            "median_extra_delay_vs_postern_hours": 4.0,
+            "missed_windows_where_postern_filled": 24,
+            "independent_episodes_n": 9,
+            "independent_episodes_filled": 4,
+            "independent_episode_fill_rate_pct": 44.44,
+            "independent_median_wait_hours": 8.0
+          }
+        }
+      },
+      {
+        "withdraw_amount": 25000,
+        "expiry_hours": 24,
+        "competing_capture_pct": 50,
+        "schedules": {
+          "postern_wait_24x7": {
+            "starts_n": 355,
+            "landed": 122,
+            "expired": 233,
+            "fill_rate_pct": 34.37,
+            "median_wait_hours": 11.0,
+            "median_extra_delay_vs_postern_hours": 0.0,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 9,
+            "independent_episodes_filled": 3,
+            "independent_episode_fill_rate_pct": 33.33,
+            "independent_median_wait_hours": 7.0
+          },
+          "manual_2h_sleep": {
+            "starts_n": 355,
+            "landed": 102,
+            "expired": 253,
+            "fill_rate_pct": 28.73,
+            "median_wait_hours": 14.0,
+            "median_extra_delay_vs_postern_hours": 1.0,
+            "missed_windows_where_postern_filled": 20,
+            "independent_episodes_n": 9,
+            "independent_episodes_filled": 2,
+            "independent_episode_fill_rate_pct": 22.22,
+            "independent_median_wait_hours": 6.0
+          },
+          "manual_4h_sleep": {
+            "starts_n": 355,
+            "landed": 94,
+            "expired": 261,
+            "fill_rate_pct": 26.48,
+            "median_wait_hours": 16.0,
+            "median_extra_delay_vs_postern_hours": 3.0,
+            "missed_windows_where_postern_filled": 28,
+            "independent_episodes_n": 9,
+            "independent_episodes_filled": 2,
+            "independent_episode_fill_rate_pct": 22.22,
+            "independent_median_wait_hours": 6.0
+          },
+          "manual_8h_fixed": {
+            "starts_n": 355,
+            "landed": 99,
+            "expired": 256,
+            "fill_rate_pct": 27.89,
+            "median_wait_hours": 16.0,
+            "median_extra_delay_vs_postern_hours": 3.0,
+            "missed_windows_where_postern_filled": 23,
+            "independent_episodes_n": 9,
+            "independent_episodes_filled": 2,
+            "independent_episode_fill_rate_pct": 22.22,
+            "independent_median_wait_hours": 8.0
+          }
+        }
+      }
+    ],
+    "EURC": [
+      {
+        "withdraw_amount": 500,
+        "expiry_hours": 24,
+        "competing_capture_pct": 0,
+        "schedules": {
+          "postern_wait_24x7": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": 0.0,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          },
+          "manual_2h_sleep": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": null,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          },
+          "manual_4h_sleep": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": null,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          },
+          "manual_8h_fixed": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": null,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          }
+        }
+      },
+      {
+        "withdraw_amount": 500,
+        "expiry_hours": 24,
+        "competing_capture_pct": 50,
+        "schedules": {
+          "postern_wait_24x7": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": 0.0,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          },
+          "manual_2h_sleep": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": null,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          },
+          "manual_4h_sleep": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": null,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          },
+          "manual_8h_fixed": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": null,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          }
+        }
+      },
+      {
+        "withdraw_amount": 2000,
+        "expiry_hours": 24,
+        "competing_capture_pct": 0,
+        "schedules": {
+          "postern_wait_24x7": {
+            "starts_n": 9,
+            "landed": 9,
+            "expired": 0,
+            "fill_rate_pct": 100.0,
+            "median_wait_hours": 4.0,
+            "median_extra_delay_vs_postern_hours": 0.0,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 2,
+            "independent_episodes_filled": 2,
+            "independent_episode_fill_rate_pct": 100.0,
+            "independent_median_wait_hours": 4.5
+          },
+          "manual_2h_sleep": {
+            "starts_n": 9,
+            "landed": 9,
+            "expired": 0,
+            "fill_rate_pct": 100.0,
+            "median_wait_hours": 4.0,
+            "median_extra_delay_vs_postern_hours": 1.0,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 2,
+            "independent_episodes_filled": 2,
+            "independent_episode_fill_rate_pct": 100.0,
+            "independent_median_wait_hours": 5.0
+          },
+          "manual_4h_sleep": {
+            "starts_n": 9,
+            "landed": 9,
+            "expired": 0,
+            "fill_rate_pct": 100.0,
+            "median_wait_hours": 8.0,
+            "median_extra_delay_vs_postern_hours": 3.0,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 2,
+            "independent_episodes_filled": 2,
+            "independent_episode_fill_rate_pct": 100.0,
+            "independent_median_wait_hours": 6.0
+          },
+          "manual_8h_fixed": {
+            "starts_n": 9,
+            "landed": 9,
+            "expired": 0,
+            "fill_rate_pct": 100.0,
+            "median_wait_hours": 8.0,
+            "median_extra_delay_vs_postern_hours": 4.0,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 2,
+            "independent_episodes_filled": 2,
+            "independent_episode_fill_rate_pct": 100.0,
+            "independent_median_wait_hours": 8.0
+          }
+        }
+      },
+      {
+        "withdraw_amount": 2000,
+        "expiry_hours": 24,
+        "competing_capture_pct": 50,
+        "schedules": {
+          "postern_wait_24x7": {
+            "starts_n": 9,
+            "landed": 9,
+            "expired": 0,
+            "fill_rate_pct": 100.0,
+            "median_wait_hours": 4.0,
+            "median_extra_delay_vs_postern_hours": 0.0,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 2,
+            "independent_episodes_filled": 2,
+            "independent_episode_fill_rate_pct": 100.0,
+            "independent_median_wait_hours": 4.5
+          },
+          "manual_2h_sleep": {
+            "starts_n": 9,
+            "landed": 9,
+            "expired": 0,
+            "fill_rate_pct": 100.0,
+            "median_wait_hours": 4.0,
+            "median_extra_delay_vs_postern_hours": 1.0,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 2,
+            "independent_episodes_filled": 2,
+            "independent_episode_fill_rate_pct": 100.0,
+            "independent_median_wait_hours": 5.0
+          },
+          "manual_4h_sleep": {
+            "starts_n": 9,
+            "landed": 9,
+            "expired": 0,
+            "fill_rate_pct": 100.0,
+            "median_wait_hours": 8.0,
+            "median_extra_delay_vs_postern_hours": 3.0,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 2,
+            "independent_episodes_filled": 2,
+            "independent_episode_fill_rate_pct": 100.0,
+            "independent_median_wait_hours": 6.0
+          },
+          "manual_8h_fixed": {
+            "starts_n": 9,
+            "landed": 9,
+            "expired": 0,
+            "fill_rate_pct": 100.0,
+            "median_wait_hours": 8.0,
+            "median_extra_delay_vs_postern_hours": 4.0,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 2,
+            "independent_episodes_filled": 2,
+            "independent_episode_fill_rate_pct": 100.0,
+            "independent_median_wait_hours": 8.0
+          }
+        }
+      },
+      {
+        "withdraw_amount": 5000,
+        "expiry_hours": 24,
+        "competing_capture_pct": 0,
+        "schedules": {
+          "postern_wait_24x7": {
+            "starts_n": 472,
+            "landed": 48,
+            "expired": 424,
+            "fill_rate_pct": 10.17,
+            "median_wait_hours": 12.5,
+            "median_extra_delay_vs_postern_hours": 0.0,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 2,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": 0.0,
+            "independent_median_wait_hours": null
+          },
+          "manual_2h_sleep": {
+            "starts_n": 472,
+            "landed": 48,
+            "expired": 424,
+            "fill_rate_pct": 10.17,
+            "median_wait_hours": 13.0,
+            "median_extra_delay_vs_postern_hours": 0.5,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 2,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": 0.0,
+            "independent_median_wait_hours": null
+          },
+          "manual_4h_sleep": {
+            "starts_n": 472,
+            "landed": 32,
+            "expired": 440,
+            "fill_rate_pct": 6.78,
+            "median_wait_hours": 16.0,
+            "median_extra_delay_vs_postern_hours": 1.0,
+            "missed_windows_where_postern_filled": 16,
+            "independent_episodes_n": 2,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": 0.0,
+            "independent_median_wait_hours": null
+          },
+          "manual_8h_fixed": {
+            "starts_n": 472,
+            "landed": 48,
+            "expired": 424,
+            "fill_rate_pct": 10.17,
+            "median_wait_hours": 16.0,
+            "median_extra_delay_vs_postern_hours": 3.5,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 2,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": 0.0,
+            "independent_median_wait_hours": null
+          }
+        }
+      },
+      {
+        "withdraw_amount": 5000,
+        "expiry_hours": 24,
+        "competing_capture_pct": 50,
+        "schedules": {
+          "postern_wait_24x7": {
+            "starts_n": 472,
+            "landed": 45,
+            "expired": 427,
+            "fill_rate_pct": 9.53,
+            "median_wait_hours": 13.0,
+            "median_extra_delay_vs_postern_hours": 0.0,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 2,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": 0.0,
+            "independent_median_wait_hours": null
+          },
+          "manual_2h_sleep": {
+            "starts_n": 472,
+            "landed": 45,
+            "expired": 427,
+            "fill_rate_pct": 9.53,
+            "median_wait_hours": 14.0,
+            "median_extra_delay_vs_postern_hours": 0.0,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 2,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": 0.0,
+            "independent_median_wait_hours": null
+          },
+          "manual_4h_sleep": {
+            "starts_n": 472,
+            "landed": 29,
+            "expired": 443,
+            "fill_rate_pct": 6.14,
+            "median_wait_hours": 16.0,
+            "median_extra_delay_vs_postern_hours": 1.0,
+            "missed_windows_where_postern_filled": 16,
+            "independent_episodes_n": 2,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": 0.0,
+            "independent_median_wait_hours": null
+          },
+          "manual_8h_fixed": {
+            "starts_n": 472,
+            "landed": 30,
+            "expired": 442,
+            "fill_rate_pct": 6.36,
+            "median_wait_hours": 16.0,
+            "median_extra_delay_vs_postern_hours": 2.0,
+            "missed_windows_where_postern_filled": 15,
+            "independent_episodes_n": 2,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": 0.0,
+            "independent_median_wait_hours": null
+          }
+        }
+      }
+    ],
+    "XLM": [
+      {
+        "withdraw_amount": 100000,
+        "expiry_hours": 24,
+        "competing_capture_pct": 0,
+        "schedules": {
+          "postern_wait_24x7": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": 0.0,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          },
+          "manual_2h_sleep": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": null,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          },
+          "manual_4h_sleep": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": null,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          },
+          "manual_8h_fixed": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": null,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          }
+        }
+      },
+      {
+        "withdraw_amount": 100000,
+        "expiry_hours": 24,
+        "competing_capture_pct": 50,
+        "schedules": {
+          "postern_wait_24x7": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": 0.0,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          },
+          "manual_2h_sleep": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": null,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          },
+          "manual_4h_sleep": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": null,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          },
+          "manual_8h_fixed": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": null,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          }
+        }
+      },
+      {
+        "withdraw_amount": 1000000,
+        "expiry_hours": 24,
+        "competing_capture_pct": 0,
+        "schedules": {
+          "postern_wait_24x7": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": 0.0,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          },
+          "manual_2h_sleep": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": null,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          },
+          "manual_4h_sleep": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": null,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          },
+          "manual_8h_fixed": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": null,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          }
+        }
+      },
+      {
+        "withdraw_amount": 1000000,
+        "expiry_hours": 24,
+        "competing_capture_pct": 50,
+        "schedules": {
+          "postern_wait_24x7": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": 0.0,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          },
+          "manual_2h_sleep": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": null,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          },
+          "manual_4h_sleep": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": null,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          },
+          "manual_8h_fixed": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": null,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          }
+        }
+      },
+      {
+        "withdraw_amount": 5000000,
+        "expiry_hours": 24,
+        "competing_capture_pct": 0,
+        "schedules": {
+          "postern_wait_24x7": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": 0.0,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          },
+          "manual_2h_sleep": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": null,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          },
+          "manual_4h_sleep": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": null,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          },
+          "manual_8h_fixed": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": null,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          }
+        }
+      },
+      {
+        "withdraw_amount": 5000000,
+        "expiry_hours": 24,
+        "competing_capture_pct": 50,
+        "schedules": {
+          "postern_wait_24x7": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": 0.0,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          },
+          "manual_2h_sleep": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": null,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          },
+          "manual_4h_sleep": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": null,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          },
+          "manual_8h_fixed": {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "fill_rate_pct": null,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": null,
+            "missed_windows_where_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_episode_fill_rate_pct": null,
+            "independent_median_wait_hours": null
+          }
+        }
       }
     ]
   },

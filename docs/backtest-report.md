@@ -67,6 +67,40 @@ At every historical hour `t` where an ordinary immediate withdrawal was **blocke
 
 ---
 
+## 2b. Measured Advantage Over Explicit Manual Retry Schedules (24h Window)
+
+To quantify Postern Wait mode's concrete advantage over manually refreshing a Blend dashboard, we compare **Postern Wait (24/7 automatic)** against three explicit human checking schedules on the exact same historical blocked periods:
+- **Manual 2h + Sleep:** checks every 2h while awake, asleep `23:00–06:59 UTC` (8h/day).
+- **Manual 4h + Sleep:** checks every 4h while awake, asleep `23:00–06:59 UTC` (8h/day).
+- **Manual 8h Fixed:** checks once every 8h (`8h`, `16h`, `24h`).
+
+Both **overlapping hourly starts (`n`)** and **strictly non-overlapping independent blocked episodes (`k`)** are reported below (alongside 50% rival capture stress). Remember two key caveats upfront: (1) on Nov 2, the clearest archived `3,730 USDC` withdrawal sequence was one position replenishing its own liquidity ([`blend-demand.md`](blend-demand.md)), and (2) after Dec 11 (`336` hours through Dec 24), gross USDC supply grew to `$5.0M–$26.88M` with **`0` crunches (`>=95%`)**.
+
+| Reserve & Size (Rival Stress) | Schedule | Overlapping Fill Rate (`n`) | Independent Episodes Filled (`k`) | Median Wait (All / Indep. Onset) | Median Extra Delay vs. Postern | Brief Windows Missed vs. Postern |
+| :--- | :--- | ---: | ---: | :---: | ---: | ---: |
+| **USDC $1,000** *(0% rival)* | **Postern Wait (24/7)** | **100.00%** (`16/16`) | **5/5** (`100%`) | **2.5 h / 2.0 h** | `0.0 h` | `0` |
+| **USDC $1,000** *(0% rival)* | Manual 2h + 8h sleep | 100.00% (`16/16`) | 5/5 (`100%`) | 4.0 h / 6.0 h | `+1.0 h` | `0` |
+| **USDC $1,000** *(0% rival)* | Manual 4h + 8h sleep | 100.00% (`16/16`) | 5/5 (`100%`) | 4.0 h / 8.0 h | `+2.0 h` | `0` |
+| **USDC $1,000** *(0% rival)* | Manual every 8h | 100.00% (`16/16`) | 5/5 (`100%`) | 8.0 h / 8.0 h | `+5.5 h` | `0` |
+| **USDC $5,000** *(0% rival)* | **Postern Wait (24/7)** | **52.17%** (`180/345`) | **6/12** (`50.0%`) | **10.0 h / 7.0 h** | `0.0 h` | `0` |
+| **USDC $5,000** *(0% rival)* | Manual 4h + 8h sleep | 49.86% (`172/345`) | 5/12 (`41.7%`) | 12.0 h / 8.0 h | `+2.0 h` | **8** |
+| **USDC $5,000** *(50% rival)* | **Postern Wait (24/7)** | **30.72%** (`106/345`) | **5/12** (`41.7%`) | **13.0 h / 6.0 h** | `0.0 h` | `0` |
+| **USDC $5,000** *(50% rival)* | Manual 4h + 8h sleep | 26.96% (`93/345`) | 4/12 (`33.3%`) | 16.0 h / 8.0 h | `+2.0 h` | **13** |
+| **USDC $25,000** *(0% rival)* | **Postern Wait (24/7)** | **36.34%** (`129/355`) | **4/9** (`44.4%`) | **11.0 h / 5.5 h** | `0.0 h` | `0` |
+| **USDC $25,000** *(0% rival)* | Manual 4h + 8h sleep | 28.17% (`100/355`) | 3/9 (`33.3%`) | 16.0 h / 4.0 h | `+3.0 h` | **29** |
+| **USDC $25,000** *(50% rival)* | **Postern Wait (24/7)** | **34.37%** (`122/355`) | **3/9** (`33.3%`) | **11.0 h / 7.0 h** | `0.0 h` | `0` |
+| **USDC $25,000** *(50% rival)* | Manual 4h + 8h sleep | 26.48% (`94/355`) | 2/9 (`22.2%`) | 16.0 h / 6.0 h | `+3.0 h` | **28** |
+| **EURC 2,000** *(0% rival)* | **Postern Wait (24/7)** | **100.00%** (`9/9`) | **2/2** (`100%`) | **4.0 h / 4.5 h** | `0.0 h` | `0` |
+| **EURC 2,000** *(0% rival)* | Manual 4h + 8h sleep | 100.00% (`9/9`) | 2/2 (`100%`) | 8.0 h / 6.0 h | `+3.0 h` | `0` |
+| **EURC 5,000** *(0% rival)* | **Postern Wait (24/7)** | **10.17%** (`48/472`) | 0/2 (`0%`) | 12.5 h / — | `0.0 h` | `0` |
+| **EURC 5,000** *(0% rival)* | Manual 4h + 8h sleep | 6.78% (`32/472`) | 0/2 (`0%`) | 16.0 h / — | `+1.0 h` | **16** |
+
+**What this shows honestly:**
+- For small `$1,000 USDC` exits (`n=16`, `5` independent runs), manual checking every 2h–8h also eventually fills within 24h (`100%`), so Postern's primary advantage is **cutting independent-onset wait time from `6–8h` down to `2.0h`** (and eliminating overnight UI babysitting) with **zero manual retries**.
+- For `$5,000`–`$25,000 USDC` and `5,000 EURC` exits, brief liquidity windows open and close between manual checks: `Manual 4h + 8h sleep` **misses `8`–`29` fillable windows** (`13`–`28` under 50% rival drain) and waits **`+2.0h` to `+3.0h` longer** even when it does fill.
+
+---
+
 ## 3. Simulated Postern Early-Mode Exits (`cash_below` Zero-Lookahead 24h Simulation)
 
 Unlike utilization triggers, the deployed `contracts/postern` contract checks **token cash (`cash < cash_below`)**. To match the contract without lookahead, at every healthy signing hour `i` where `cash[i] >= cash_below` and `supply[i] >= 2 * amount`, we fix `cash_below = amount * multiplier` using **only data available at signing time `i`**, walk forward up to the **24h expiry (`17,280` ledgers)**, require the trigger to fire while the pool can still pay (`amount <= cash[j] < cash_below`), and count both **gapped misses** and **false alarms** (trigger fires even though cash never drops below `amount` within 24h):

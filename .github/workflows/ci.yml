@@ -43,7 +43,7 @@ jobs:
         run: npm run build:ts
       - name: SDK compilation check
         run: npm run build:sdk
-      - name: Vitest unit, relayer & adversarial security suite (28 tests)
+      - name: Vitest unit, store, relayer & adversarial security suite (32 tests)
         run: npm run test:ts
       - name: Offline cryptographic & XDR verification
         run: npm run verify
@@ -66,5 +66,5 @@ jobs:
           EOF
           npm --prefix "$TMP_CONSUMER" install "$PWD/release-artifacts/postern-sdk-${VER}.tgz" @stellar/stellar-sdk@17.5.0
           npm --prefix "$TMP_CONSUMER" audit --omit=dev
-          node --input-type=module -e "import('${TMP_CONSUMER}/node_modules/@postern/sdk/dist/index.js').then(m => { if (m.DEFAULT_EXIT_EXPIRY_LEDGERS !== 17280) process.exit(1); console.log('Consumer SDK smoke OK'); })"
+          node --input-type=module -e "Promise.all([import('${TMP_CONSUMER}/node_modules/@postern/sdk/dist/index.js'), import('${TMP_CONSUMER}/node_modules/@postern/sdk/dist/adapters/index.js'), import('${TMP_CONSUMER}/node_modules/@postern/sdk/dist/watcher/index.js')]).then(([root, adapters, watcher]) => { if (root.DEFAULT_EXIT_EXPIRY_LEDGERS !== 17280 || typeof adapters.buildBlendExit !== 'function' || typeof watcher.PosternLedgerWatcher !== 'function') process.exit(1); console.log('Consumer SDK 3-entrypoint smoke OK'); })"
           rm -rf "$TMP_CONSUMER"

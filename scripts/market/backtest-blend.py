@@ -223,6 +223,133 @@ def simulate_wait_mode(
     }
 
 
+def simulate_wait_vs_manual_retry(
+    rows: list[dict],
+    amount: float,
+    expiry_hours: int = 24,
+    competing_capture: float = 0.0,
+) -> dict:
+    """Compare Postern Wait mode (24/7 automatic) against explicit human manual-retry schedules.
+
+    Evaluates every blocked hour `i` (`cash[i] < amount` and `supply[i] >= 2 * amount`) over the
+    next `expiry_hours` (24h), tracking BOTH overlapping hourly starts AND strictly non-overlapping
+    independent blocked-episode onsets (`cash[i] < amount` and `(i == 0 or cash[i-1] >= amount)`).
+
+    Manual schedules checked:
+      - postern_wait_24x7: automatic check every hour (0..23 UTC)
+      - manual_2h_sleep: human checks every 2h when awake, asleep 23:00–06:59 UTC (8h/day)
+      - manual_4h_sleep: human checks every 4h when awake, asleep 23:00–06:59 UTC (8h/day)
+      - manual_8h_fixed: human checks every 8h (steps 8, 16, 24)
+    """
+    n = len(rows)
+
+    def is_sleep_utc(dt: datetime) -> bool:
+        return dt.hour >= 23 or dt.hour < 7
+
+    schedules = {
+        "postern_wait_24x7": lambda step, dt: True,
+        "manual_2h_sleep": lambda step, dt: (step % 2 == 0) and (not is_sleep_utc(dt)),
+        "manual_4h_sleep": lambda step, dt: (step % 4 == 0) and (not is_sleep_utc(dt)),
+        "manual_8h_fixed": lambda step, dt: (step % 8 == 0),
+    }
+
+    per_schedule = {
+        name: {
+            "starts_n": 0,
+            "landed": 0,
+            "expired": 0,
+            "waits": [],
+            "extra_delay_vs_postern": [],
+            "missed_while_postern_filled": 0,
+            "independent_episodes_n": 0,
+            "independent_episodes_filled": 0,
+            "independent_waits": [],
+        }
+        for name in schedules
+    }
+
+    for i in range(n - expiry_hours):
+        if rows[i]["cash"] >= amount or rows[i]["supply"] < amount * 2:
+            continue
+        is_episode_onset = i == 0 or rows[i - 1]["cash"] >= amount or rows[i - 1]["supply"] < amount * 2
+        start_cash = rows[i]["cash"]
+
+        fills: dict[str, float | None] = {}
+        for name, can_check in schedules.items():
+            filled_at = None
+            for step in range(1, expiry_hours + 1):
+                j = i + step
+                elapsed_h = (rows[j]["dt"] - rows[i]["dt"]).total_seconds() / 3600.0
+                if elapsed_h > expiry_hours + 0.5:
+                    break
+                if not can_check(step, rows[j]["dt"]):
+                    continue
+                curr_cash = rows[j]["cash"]
+                if competing_capture > 0.0:
+                    net_inflow = max(0.0, curr_cash - start_cash)
+                    effective_cash = start_cash + net_inflow * (1.0 - competing_capture)
+                else:
+                    effective_cash = curr_cash
+                if effective_cash >= amount:
+                    filled_at = elapsed_h
+                    break
+            fills[name] = filled_at
+
+        postern_fill = fills["postern_wait_24x7"]
+        for name, filled_at in fills.items():
+            st = per_schedule[name]
+            st["starts_n"] += 1
+            if is_episode_onset:
+                st["independent_episodes_n"] += 1
+            if filled_at is not None:
+                st["landed"] += 1
+                st["waits"].append(filled_at)
+                if is_episode_onset:
+                    st["independent_episodes_filled"] += 1
+                    st["independent_waits"].append(filled_at)
+                if postern_fill is not None and name != "postern_wait_24x7":
+                    st["extra_delay_vs_postern"].append(max(0.0, filled_at - postern_fill))
+            else:
+                st["expired"] += 1
+                if postern_fill is not None and name != "postern_wait_24x7":
+                    st["missed_while_postern_filled"] += 1
+
+    summary = {}
+    for name, st in per_schedule.items():
+        starts = st["starts_n"]
+        ind_n = st["independent_episodes_n"]
+        summary[name] = {
+            "starts_n": starts,
+            "landed": st["landed"],
+            "expired": st["expired"],
+            "fill_rate_pct": round(st["landed"] / starts * 100.0, 2) if starts > 0 else None,
+            "median_wait_hours": round(statistics.median(st["waits"]), 2) if st["waits"] else None,
+            "median_extra_delay_vs_postern_hours": (
+                round(statistics.median(st["extra_delay_vs_postern"]), 2)
+                if st["extra_delay_vs_postern"]
+                else (0.0 if name == "postern_wait_24x7" else None)
+            ),
+            "missed_windows_where_postern_filled": st["missed_while_postern_filled"],
+            "independent_episodes_n": ind_n,
+            "independent_episodes_filled": st["independent_episodes_filled"],
+            "independent_episode_fill_rate_pct": (
+                round(st["independent_episodes_filled"] / ind_n * 100.0, 2) if ind_n > 0 else None
+            ),
+            "independent_median_wait_hours": (
+                round(statistics.median(st["independent_waits"]), 2)
+                if st["independent_waits"]
+                else None
+            ),
+        }
+
+    return {
+        "withdraw_amount": amount,
+        "expiry_hours": expiry_hours,
+        "competing_capture_pct": int(competing_capture * 100),
+        "schedules": summary,
+    }
+
+
 def simulate_early_mode(
     rows: list[dict],
     amount: float,
@@ -494,44 +621,55 @@ def generate_chart(series_by_asset: dict[str, list[dict]], backtest_results: dic
     ax1.grid(True, axis="y", alpha=0.5)
     ax1.legend(loc="upper right", fontsize=7.8, frameon=True, facecolor="#0B110D", edgecolor="#28382C")
 
-    # Panel 3: Simulated Median Wait Time vs Early-Mode Pre-Crunch Escape
+    # Panel 3: Simulated Median Time-to-Exit — Postern Wait (24/7) vs Manual Retry Schedules (24h Window)
     ax2 = axes[2]
-    med_waits = []
-    labels = []
-    for asset, sz in (("USDC", 1_000), ("USDC", 5_000), ("USDC", 25_000), ("EURC", 2_000), ("EURC", 5_000)):
-        match = next(
+    compare_cases = [
+        ("USDC", 1_000, "USDC $1k\n(n=16, 5 runs)"),
+        ("USDC", 5_000, "USDC $5k\n(n=345, 12 runs)"),
+        ("USDC", 25_000, "USDC $25k\n(n=355, 9 runs)"),
+        ("EURC", 2_000, "EURC 2k\n(n=9, 2 runs)"),
+    ]
+    y_pos = list(range(len(compare_cases)))
+    h = 0.24
+    p_vals, m4_vals, m8_vals, labels = [], [], [], []
+    for asset, sz, lbl in compare_cases:
+        row = next(
             (
                 r
-                for r in backtest_results["simulated_wait_mode"][asset]
-                if r["withdraw_amount"] == sz
-                and r["expiry_hours"] == 24
-                and r["competing_capture_pct"] == 0
-                and r["relayer_delay_hours"] == 0
+                for r in backtest_results["simulated_wait_vs_manual_retry"][asset]
+                if r["withdraw_amount"] == sz and r["competing_capture_pct"] == 0
             ),
             None,
         )
-        if match and match["median_wait_hours"] is not None:
-            med_waits.append(match["median_wait_hours"])
-            labels.append(f"{asset} {sz:,}\n(n={match['blocked_start_hours']})")
+        if row:
+            p_vals.append(row["schedules"]["postern_wait_24x7"]["median_wait_hours"] or 0.0)
+            m4_vals.append(row["schedules"]["manual_4h_sleep"]["median_wait_hours"] or 0.0)
+            m8_vals.append(row["schedules"]["manual_8h_fixed"]["median_wait_hours"] or 0.0)
+            labels.append(lbl)
 
-    y_pos = list(range(len(labels)))
-    bars = ax2.barh(y_pos, med_waits, color="#A3E635", height=0.52, alpha=0.9)
-    for bar, val in zip(bars, med_waits):
-        ax2.text(
-            val + 0.15,
-            bar.get_y() + bar.get_height() / 2,
-            f"{val:.1f}h median",
-            va="center",
-            fontsize=8.2,
-            color="#E5F2E8",
-        )
+    b_p = ax2.barh([y - h for y in y_pos], p_vals, height=h, color="#A3E635", label="Postern Wait (24/7)")
+    b_m4 = ax2.barh(y_pos, m4_vals, height=h, color="#38BDF8", label="Manual 4h + 8h sleep")
+    b_m8 = ax2.barh([y + h for y in y_pos], m8_vals, height=h, color="#F59E0B", label="Manual every 8h")
+
+    for bars in (b_p, b_m4, b_m8):
+        for bar in bars:
+            val = bar.get_width()
+            ax2.text(
+                val + 0.25,
+                bar.get_y() + bar.get_height() / 2,
+                f"{val:.1f}h",
+                va="center",
+                fontsize=7.3,
+                color="#E5F2E8",
+            )
     ax2.set_yticks(y_pos)
     ax2.set_yticklabels(labels)
     ax2.invert_yaxis()
-    ax2.set_xlabel("Median Wait Until Liquidity Returns (Hours)")
-    ax2.set_title("3. Simulated Median Wait (24h Window)", fontsize=10.5, pad=8, color="#D9F99D")
-    ax2.set_xlim(0, max(med_waits + [4.0]) * 1.35)
+    ax2.set_xlabel("Median Time-to-Exit (Hours, Conditional on Fill)")
+    ax2.set_title("3. Wait Mode vs. Manual Retry (24h Window)", fontsize=10.0, pad=8, color="#D9F99D")
+    ax2.set_xlim(0, max(m8_vals + [8.0]) * 1.25)
     ax2.grid(True, axis="x", alpha=0.5)
+    ax2.legend(loc="lower right", fontsize=7.5, frameon=True, facecolor="#0B110D", edgecolor="#28382C")
 
     fig.text(
         0.5,
@@ -550,6 +688,7 @@ def main():
     series_by_asset = {}
     observed = {}
     simulated_wait = {}
+    simulated_wait_vs_manual = {}
     simulated_early = {}
 
     for asset, cfg in RESERVE_CONFIGS.items():
@@ -569,6 +708,12 @@ def main():
                     wait_runs.append(simulate_wait_mode(rows, sz, exp, 0.0, 1))
         simulated_wait[asset] = wait_runs
 
+        manual_runs = []
+        for sz in cfg["withdraw_sizes"][:3]:
+            manual_runs.append(simulate_wait_vs_manual_retry(rows, sz, 24, 0.0))
+            manual_runs.append(simulate_wait_vs_manual_retry(rows, sz, 24, 0.50))
+        simulated_wait_vs_manual[asset] = manual_runs
+
         simulated_early[asset] = [
             simulate_early_mode(
                 rows, cfg["early_size"], cash_multiplier=mult, expiry_hours=24
@@ -584,13 +729,15 @@ def main():
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "methodology_note": (
             "Observed reserve utilization and available cash are derived directly from Lendwise "
-            "Stellar Mainnet Blend Fixed v2.1 hourly series. Wait-mode fill rates, median wait times, "
-            "Early-mode escape rates, competing-withdrawal sensitivity, and bad-debt floor outcomes "
-            "are SIMULATED over that historical data and must not be conflated with live Mainnet usage."
+            "Stellar Mainnet Blend Fixed v2.1 hourly series. Wait-mode fill rates, manual-retry "
+            "schedule comparisons, median wait times, Early-mode escape rates, competing-withdrawal "
+            "sensitivity, and bad-debt floor outcomes are SIMULATED over that historical data and "
+            "must not be conflated with live Mainnet usage."
         ),
         "observed_mainnet_reserves": observed,
         "observed_nov2_ledger_archive_available": nov2_observed is not None,
         "simulated_wait_mode": simulated_wait,
+        "simulated_wait_vs_manual_retry": simulated_wait_vs_manual,
         "simulated_early_mode": simulated_early,
         "simulated_payout_floor_vs_bad_debt": simulate_payout_floor_protection(),
     }
