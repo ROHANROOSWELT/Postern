@@ -930,8 +930,33 @@ export class RelayerStore {
       }
     }
 
+    let primary: ParsedSnapshot<SpendRecord>;
     try {
-      const primary = parseSpendSnapshot(this.spendFile);
+      primary = parseSpendSnapshot(this.spendFile);
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : "Corrupt spend-budget.json";
+      this.snapshotCorrupt(this.spendFile);
+      if (hasBackup && hasWal) {
+        try {
+          const backup = parseSpendSnapshot(this.spendBackupFile);
+          this.spendRecords = replaySpendWalStrict(backup, this.spendWalFile, true);
+          this.pruneSpendRecords();
+          this.stripSpendBackupGenesisIfPresent(backup);
+          this.activeSpendCheckpointId = backup.checkpointId;
+          this.writePrimarySpendSnapshot();
+          return null;
+        } catch (recErr) {
+          const recReason =
+            recErr instanceof Error ? recErr.message : "Corrupt spend backup or WAL";
+          return `Failed to load persisted spend budget (${reason}; recovery failed: ${recReason})`;
+        }
+      }
+      return `Failed to load persisted spend budget (${reason})`;
+    }
+
+    // `primary` parsed and passed digest verification. Do NOT quarantine or overwrite valid
+    // snapshots if WAL/backup disagree without proving an interrupted compaction.
+    try {
       if (primary.checkpointId === null) {
         // Legacy pre-checkpoint primary: check whether a previous migration already
         // committed backup + WAL checkpoint (Step 1 + Step 2) before crashing prior to Step 3 (primary).
@@ -960,64 +985,76 @@ export class RelayerStore {
         return null;
       }
 
-      if (hasWal) {
-        this.spendRecords = replaySpendWalStrict(primary, this.spendWalFile, false);
-      } else {
-        this.spendRecords = primary.items;
+      if (!hasWal) {
+        return "Failed to load persisted spend budget (missing spend WAL for checkpointed primary; cannot prove complete spend history)";
       }
-      this.pruneSpendRecords();
-      this.activeSpendCheckpointId = primary.checkpointId;
-      // Heal any interrupted checkpoint write where primary, backup, and WAL header diverged
-      // (e.g., crash after updating backup to C1 before rotating WAL C0 -> C1, or missing backup),
-      // and migrate any intact older store whose backup still carries a genesis marker.
-      if (primary.checkpointId) {
-        let needsSeal = !hasBackup;
-        if (!needsSeal && hasBackup) {
-          try {
-            const backup = parseSpendSnapshot(this.spendBackupFile);
-            if (backup.checkpointId !== primary.checkpointId) {
-              needsSeal = true;
-            } else {
-              this.stripSpendBackupGenesisIfPresent(backup);
-            }
-          } catch {
-            needsSeal = true;
-          }
-        }
-        if (!needsSeal && hasWal) {
-          try {
-            const walLines = readWalLinesStrict(this.spendWalFile, "spend");
-            const header = walLines[0];
-            if (!isCheckpointHeader(header) || header.checkpointId !== primary.checkpointId) {
-              needsSeal = true;
-            }
-          } catch {
-            // Handled by outer catch if WAL is unreadable.
-          }
-        }
-        if (needsSeal) {
-          this.writeSpendCheckpointPair(this.spendRecords);
-        }
+
+      const walLines = readWalLinesStrict(this.spendWalFile, "spend");
+      const walHeader = walLines[0];
+      if (!isCheckpointHeader(walHeader)) {
+        return "Failed to load persisted spend budget (spend WAL line 1 is missing a valid checkpoint header)";
       }
-      return null;
-    } catch (err) {
-      const reason = err instanceof Error ? err.message : "Corrupt spend-budget.json";
-      this.snapshotCorrupt(this.spendFile);
-      if (hasBackup && hasWal) {
-        try {
+
+      const primarySha = sha256Payload(primary.items);
+      if (walHeader.checkpointId === primary.checkpointId) {
+        if (hasBackup) {
           const backup = parseSpendSnapshot(this.spendBackupFile);
-          this.spendRecords = replaySpendWalStrict(backup, this.spendWalFile, true);
+          if (backup.checkpointId === primary.checkpointId) {
+            if (sha256Payload(backup.items) !== walHeader.sha256) {
+              return "Failed to load persisted spend budget (spend backup digest does not match WAL checkpoint sha256)";
+            }
+            if (walLines.length === 1 && primarySha !== walHeader.sha256) {
+              return "Failed to load persisted spend budget (spend primary digest does not match empty WAL checkpoint header)";
+            }
+            this.spendRecords = replaySpendWalStrict(backup, this.spendWalFile, true);
+            this.pruneSpendRecords();
+            this.stripSpendBackupGenesisIfPresent(backup);
+            this.activeSpendCheckpointId = primary.checkpointId;
+            return null;
+          }
+          // Backup has a different checkpointId while primary+WAL agree: only heal if backup
+          // proves an interrupted writeSpendCheckpointPair Step 1 (identical settled records).
+          const replayed = replaySpendWalStrict(primary, this.spendWalFile, false);
+          if (sha256Payload(backup.items) !== sha256Payload(replayed)) {
+            return `Failed to load persisted spend budget (spend backup checkpoint mismatch: backup=${backup.checkpointId ?? "none"}, primary=${primary.checkpointId}; preserving snapshots)`;
+          }
+          this.spendRecords = replayed;
+          this.pruneSpendRecords();
+          this.writeSpendCheckpointPair(this.spendRecords);
+          return null;
+        }
+
+        if (walLines.length === 1 && primarySha !== walHeader.sha256) {
+          return "Failed to load persisted spend budget (spend primary digest does not match empty WAL checkpoint header)";
+        }
+        this.spendRecords = replaySpendWalStrict(primary, this.spendWalFile, false);
+        this.pruneSpendRecords();
+        this.writeSpendCheckpointPair(this.spendRecords);
+        return null;
+      }
+
+      // walHeader.checkpointId !== primary.checkpointId:
+      // Only provable as an interrupted writeSpendCheckpointPair (Step 2->3) if backup+WAL match
+      // with zero WAL ops AND identical payload digest to primary. Any older/mismatched WAL fails closed.
+      if (hasBackup && walLines.length === 1) {
+        const backup = parseSpendSnapshot(this.spendBackupFile);
+        const backupSha = sha256Payload(backup.items);
+        if (
+          backup.checkpointId === walHeader.checkpointId &&
+          backupSha === walHeader.sha256 &&
+          backupSha === primarySha
+        ) {
+          this.spendRecords = backup.items;
           this.pruneSpendRecords();
           this.stripSpendBackupGenesisIfPresent(backup);
           this.activeSpendCheckpointId = backup.checkpointId;
           this.writePrimarySpendSnapshot();
           return null;
-        } catch (recErr) {
-          const recReason =
-            recErr instanceof Error ? recErr.message : "Corrupt spend backup or WAL";
-          return `Failed to load persisted spend budget (${reason}; recovery failed: ${recReason})`;
         }
       }
+      return `Failed to load persisted spend budget (spend WAL checkpoint mismatch: primary=${primary.checkpointId}, wal=${walHeader.checkpointId}; cannot prove interrupted compaction; preserving valid snapshots)`;
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : "Spend WAL/backup verification failed";
       return `Failed to load persisted spend budget (${reason})`;
     }
   }
@@ -1035,76 +1072,9 @@ export class RelayerStore {
     const hasWal = fs.existsSync(this.exitsWalFile);
 
     if (hasPrimary) {
+      let primary: ParsedSnapshot<StoredExit> | null = null;
       try {
-        const primary = parseExitsSnapshot(this.exitsFile);
-        if (primary.checkpointId === null) {
-          const walRaw = hasWal ? fs.readFileSync(this.exitsWalFile, "utf8").trim() : "";
-          if (hasWal && walRaw.length > 0) {
-            const firstLine = JSON.parse(walRaw.split(/\r?\n/u)[0]!) as unknown;
-            if (isCheckpointHeader(firstLine)) {
-              if (!hasBackup) {
-                throw new Error("Migrated exits WAL checkpoint exists without matching backup.");
-              }
-              const backup = parseExitsSnapshot(this.exitsBackupFile);
-              const currentItems = replayExitsWalStrict(backup, this.exitsWalFile, true);
-              this.hydrateExits(currentItems);
-              this.stripExitsBackupGenesisIfPresent(backup);
-              const payload: VersionedExitsFile = {
-                schemaVersion: STORE_SCHEMA_VERSION,
-                checkpointId: backup.checkpointId ?? undefined,
-                sha256: sha256Payload(currentItems),
-                exits: currentItems,
-              };
-              atomicWriteJsonSync(this.dataDir, this.exitsFile, payload);
-              this.activeExitsCheckpointId = backup.checkpointId;
-            } else {
-              const currentItems = replayExitsWalStrict(primary, this.exitsWalFile, false);
-              this.hydrateExits(currentItems);
-              this.writeExitsCheckpointPair(currentItems);
-            }
-          } else {
-            this.hydrateExits(primary.items);
-            this.writeExitsCheckpointPair(primary.items);
-          }
-        } else {
-          const currentItems = hasWal
-            ? replayExitsWalStrict(primary, this.exitsWalFile, false)
-            : primary.items;
-          this.hydrateExits(currentItems);
-          this.activeExitsCheckpointId = primary.checkpointId;
-          // Heal any interrupted checkpoint write where primary, backup, and WAL header diverged
-          // (e.g., crash after updating backup to C1 before rotating WAL C0 -> C1, or missing backup),
-          // and migrate any intact older store whose backup still carries a genesis marker.
-          if (primary.checkpointId) {
-            let needsSeal = !hasBackup;
-            if (!needsSeal && hasBackup) {
-              try {
-                const backup = parseExitsSnapshot(this.exitsBackupFile);
-                if (backup.checkpointId !== primary.checkpointId) {
-                  needsSeal = true;
-                } else {
-                  this.stripExitsBackupGenesisIfPresent(backup);
-                }
-              } catch {
-                needsSeal = true;
-              }
-            }
-            if (!needsSeal && hasWal) {
-              try {
-                const walLines = readWalLinesStrict(this.exitsWalFile, "exits");
-                const header = walLines[0];
-                if (!isCheckpointHeader(header) || header.checkpointId !== primary.checkpointId) {
-                  needsSeal = true;
-                }
-              } catch {
-                // Handled by outer catch if WAL is unreadable.
-              }
-            }
-            if (needsSeal) {
-              this.writeExitsCheckpointPair(currentItems);
-            }
-          }
-        }
+        primary = parseExitsSnapshot(this.exitsFile);
       } catch (err) {
         const reason = err instanceof Error ? err.message : "Corrupt exits.json";
         this.snapshotCorrupt(this.exitsFile);
@@ -1129,6 +1099,154 @@ export class RelayerStore {
           }
         }
         if (!recovered) {
+          errors.push(`Failed to load persisted watch queue (${reason})`);
+        }
+      }
+
+      // `primary` parsed and passed digest verification. Never quarantine or overwrite valid
+      // snapshots if WAL/backup disagree without proving an interrupted compaction.
+      if (primary) {
+        try {
+          if (primary.checkpointId === null) {
+            const walRaw = hasWal ? fs.readFileSync(this.exitsWalFile, "utf8").trim() : "";
+            if (hasWal && walRaw.length > 0) {
+              const firstLine = JSON.parse(walRaw.split(/\r?\n/u)[0]!) as unknown;
+              if (isCheckpointHeader(firstLine)) {
+                if (!hasBackup) {
+                  throw new Error("Migrated exits WAL checkpoint exists without matching backup.");
+                }
+                const backup = parseExitsSnapshot(this.exitsBackupFile);
+                const currentItems = replayExitsWalStrict(backup, this.exitsWalFile, true);
+                this.hydrateExits(currentItems);
+                this.stripExitsBackupGenesisIfPresent(backup);
+                const payload: VersionedExitsFile = {
+                  schemaVersion: STORE_SCHEMA_VERSION,
+                  checkpointId: backup.checkpointId ?? undefined,
+                  sha256: sha256Payload(currentItems),
+                  exits: currentItems,
+                };
+                atomicWriteJsonSync(this.dataDir, this.exitsFile, payload);
+                this.activeExitsCheckpointId = backup.checkpointId;
+              } else {
+                const currentItems = replayExitsWalStrict(primary, this.exitsWalFile, false);
+                this.hydrateExits(currentItems);
+                this.writeExitsCheckpointPair(currentItems);
+              }
+            } else {
+              this.hydrateExits(primary.items);
+              this.writeExitsCheckpointPair(primary.items);
+            }
+          } else if (!hasWal) {
+            errors.push(
+              "Failed to load persisted watch queue (missing exits WAL for checkpointed primary; cannot prove complete exit queue)",
+            );
+          } else {
+            const walLines = readWalLinesStrict(this.exitsWalFile, "exits");
+            const walHeader = walLines[0];
+            if (!isCheckpointHeader(walHeader)) {
+              errors.push(
+                "Failed to load persisted watch queue (exits WAL line 1 is missing a valid checkpoint header)",
+              );
+            } else {
+              const primarySha = sha256Payload(primary.items);
+              if (walHeader.checkpointId === primary.checkpointId) {
+                if (walLines.length === 1 && primarySha !== walHeader.sha256) {
+                  errors.push(
+                    "Failed to load persisted watch queue (exits primary digest does not match empty WAL checkpoint header)",
+                  );
+                } else {
+                  const currentItems =
+                    walLines.length === 1
+                      ? primary.items
+                      : replayExitsWalStrict(primary, this.exitsWalFile, false);
+                  if (hasBackup) {
+                    const backup = parseExitsSnapshot(this.exitsBackupFile);
+                    if (backup.checkpointId === primary.checkpointId) {
+                      if (sha256Payload(backup.items) !== walHeader.sha256) {
+                        errors.push(
+                          "Failed to load persisted watch queue (exits backup digest does not match WAL checkpoint sha256)",
+                        );
+                      } else {
+                        this.hydrateExits(currentItems);
+                        this.stripExitsBackupGenesisIfPresent(backup);
+                        this.activeExitsCheckpointId = primary.checkpointId;
+                      }
+                    } else if (sha256Payload(backup.items) === sha256Payload(currentItems)) {
+                      // Interrupted writeExitsCheckpointPair Step 1: backup holds exact settled state.
+                      this.hydrateExits(currentItems);
+                      this.writeExitsCheckpointPair(currentItems);
+                    } else {
+                      errors.push(
+                        `Failed to load persisted watch queue (exits backup checkpoint mismatch: backup=${backup.checkpointId ?? "none"}, primary=${primary.checkpointId}; preserving snapshots)`,
+                      );
+                    }
+                  } else {
+                    this.hydrateExits(currentItems);
+                    this.writeExitsCheckpointPair(currentItems);
+                  }
+                }
+              } else {
+                // walHeader.checkpointId !== primary.checkpointId:
+                // Proof 1: interrupted saveExits() compaction after primary (and optional backup)
+                // update before WAL rotation -> WAL MUST contain appended snapshot(s) whose final
+                // replayed state digest matches primary, and backup (if present) must match either
+                // primary or walHeader.
+                let healed = false;
+                if (walLines.length > 1) {
+                  const walItems = replayExitsWalStrict(primary, this.exitsWalFile, false);
+                  if (sha256Payload(walItems) === primarySha) {
+                    let backupConsistent = !hasBackup;
+                    if (hasBackup) {
+                      const backup = parseExitsSnapshot(this.exitsBackupFile);
+                      const backupSha = sha256Payload(backup.items);
+                      backupConsistent =
+                        (backup.checkpointId === primary.checkpointId &&
+                          backupSha === primarySha) ||
+                        (backup.checkpointId === walHeader.checkpointId &&
+                          backupSha === walHeader.sha256);
+                    }
+                    if (backupConsistent) {
+                      this.hydrateExits(primary.items);
+                      this.writeExitsCheckpointPair(primary.items);
+                      healed = true;
+                    }
+                  }
+                } else if (hasBackup) {
+                  // Proof 2: interrupted writeExitsCheckpointPair() after backup+WAL rotation
+                  // before updating primary -> backup matches WAL header AND primary payload digest.
+                  const backup = parseExitsSnapshot(this.exitsBackupFile);
+                  const backupSha = sha256Payload(backup.items);
+                  if (
+                    backup.checkpointId === walHeader.checkpointId &&
+                    backupSha === walHeader.sha256 &&
+                    backupSha === primarySha
+                  ) {
+                    this.hydrateExits(backup.items);
+                    this.stripExitsBackupGenesisIfPresent(backup);
+                    const payload: VersionedExitsFile = {
+                      schemaVersion: STORE_SCHEMA_VERSION,
+                      checkpointId: backup.checkpointId ?? undefined,
+                      sha256: backupSha,
+                      exits: backup.items,
+                    };
+                    atomicWriteJsonSync(this.dataDir, this.exitsFile, payload);
+                    this.activeExitsCheckpointId = backup.checkpointId;
+                    healed = true;
+                  }
+                }
+
+                if (!healed) {
+                  errors.push(
+                    `Failed to load persisted watch queue (exits WAL checkpoint mismatch: primary=${primary.checkpointId}, wal=${walHeader.checkpointId}; cannot prove interrupted compaction; preserving valid snapshots)`,
+                  );
+                }
+              }
+            }
+          }
+        } catch (err) {
+          const reason = err instanceof Error ? err.message : "Exits WAL/backup verification failed";
+          this.exits.clear();
+          this.activeExitsCheckpointId = null;
           errors.push(`Failed to load persisted watch queue (${reason})`);
         }
       }

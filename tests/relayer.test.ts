@@ -2809,4 +2809,139 @@ describe("Relayer HTTP hardening", () => {
     expect(afterLoss.getStateLoadError()).toMatch(/incomplete backup\/wal pair/i);
     expect(fs.existsSync(path.join(dir, "exits.json.bak"))).toBe(true);
   });
+
+  it("fails closed (503) and preserves valid 2-exit primary+backup when an older exits WAL is restored", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "postern-stale-exits-wal-"));
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const signer = Keypair.random();
+
+    const store = new RelayerStore({ dataDir: dir });
+    store.load();
+    const b1 = await makeSignedBundle(signer, "a1".repeat(32), 6_510_000);
+    const b2 = await makeSignedBundle(signer, "a2".repeat(32), 6_510_000);
+    const now = Date.now();
+    const item1 = {
+      ticketHex: "a1".repeat(32),
+      bundle: b1,
+      state: "watching" as const,
+      addedAt: now,
+      updatedAt: now,
+      attempts: 0,
+    };
+    const item2 = {
+      ticketHex: "a2".repeat(32),
+      bundle: b2,
+      state: "watching" as const,
+      addedAt: now + 1,
+      updatedAt: now + 1,
+      attempts: 0,
+    };
+
+    // Save 1 exit -> capture older WAL (both header-only C1 and C1 + 1-exit snapshot)
+    store.exits.set(`${b1.signer}:${item1.ticketHex}`, item1);
+    store.saveExits();
+    const olderHeaderOnlyWal = fs.readFileSync(path.join(dir, "exits.wal.jsonl"), "utf8");
+    const olderWithSnapshotWal = `${olderHeaderOnlyWal}${JSON.stringify({
+      op: "snapshot",
+      ts: now,
+      exits: [item1],
+    })}\n`;
+
+    // Save 2nd exit -> primary + backup now both hold 2 exits at C2
+    store.exits.set(`${b2.signer}:${item2.ticketHex}`, item2);
+    store.saveExits();
+    const primaryBefore = fs.readFileSync(path.join(dir, "exits.json"), "utf8");
+    const backupBefore = fs.readFileSync(path.join(dir, "exits.json.bak"), "utf8");
+
+    // Case A: Restore older WAL containing a 1-exit snapshot -> MUST fail closed & NOT overwrite primary/backup!
+    fs.writeFileSync(path.join(dir, "exits.wal.jsonl"), olderWithSnapshotWal, "utf8");
+    const restartA = new RelayerStore({ dataDir: dir });
+    restartA.load();
+    expect(restartA.getStateLoadError()).toMatch(/WAL checkpoint mismatch/i);
+    expect(fs.readFileSync(path.join(dir, "exits.json"), "utf8")).toBe(primaryBefore);
+    expect(fs.readFileSync(path.join(dir, "exits.json.bak"), "utf8")).toBe(backupBefore);
+
+    // Case B: Restore older header-only WAL (C1) -> MUST fail closed & preserve both valid snapshots!
+    fs.writeFileSync(path.join(dir, "exits.wal.jsonl"), olderHeaderOnlyWal, "utf8");
+    const restartB = new RelayerStore({ dataDir: dir });
+    restartB.load();
+    expect(restartB.getStateLoadError()).toMatch(/WAL checkpoint mismatch/i);
+    expect(fs.readFileSync(path.join(dir, "exits.json"), "utf8")).toBe(primaryBefore);
+    expect(fs.readFileSync(path.join(dir, "exits.json.bak"), "utf8")).toBe(backupBefore);
+  });
+
+  it("recovers cleanly when saveExits compaction is interrupted after primary/backup write and before WAL rotation", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "postern-exits-compact-crash-"));
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const signer = Keypair.random();
+
+    const store = new RelayerStore({ dataDir: dir });
+    store.load();
+    const b1 = await makeSignedBundle(signer, "b1".repeat(32), 6_510_000);
+    const b2 = await makeSignedBundle(signer, "b2".repeat(32), 6_510_000);
+    const now = Date.now();
+    const item1 = {
+      ticketHex: "b1".repeat(32),
+      bundle: b1,
+      state: "watching" as const,
+      addedAt: now,
+      updatedAt: now,
+      attempts: 0,
+    };
+    const item2 = {
+      ticketHex: "b2".repeat(32),
+      bundle: b2,
+      state: "watching" as const,
+      addedAt: now + 1,
+      updatedAt: now + 1,
+      attempts: 0,
+    };
+
+    store.exits.set(`${b1.signer}:${item1.ticketHex}`, item1);
+    store.saveExits();
+    const prevWalHeader = fs.readFileSync(path.join(dir, "exits.wal.jsonl"), "utf8");
+
+    store.exits.set(`${b2.signer}:${item2.ticketHex}`, item2);
+    store.saveExits();
+
+    // Simulate crash right after writing C2 primary+backup, while WAL still has C1 header + C2 snapshot [item1, item2]
+    const currentPrimary = JSON.parse(
+      fs.readFileSync(path.join(dir, "exits.json"), "utf8"),
+    ) as { exits: unknown[] };
+    fs.writeFileSync(
+      path.join(dir, "exits.wal.jsonl"),
+      `${prevWalHeader}${JSON.stringify({ op: "snapshot", ts: now + 1, exits: currentPrimary.exits })}\n`,
+      "utf8",
+    );
+
+    const recovered = new RelayerStore({ dataDir: dir });
+    recovered.load();
+    expect(recovered.getStateLoadError()).toBeNull();
+    expect(recovered.exits.size).toBe(2);
+  });
+
+  it("fails closed (503) and preserves valid spend primary+backup when an older spend WAL is restored", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "postern-stale-spend-wal-"));
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const signer = Keypair.random();
+
+    const store = new RelayerStore({ dataDir: dir });
+    store.load();
+    const id1 = store.reserveSpend(500_000n, signer.publicKey());
+    store.reconcileSpend(id1, 500_000n);
+    const olderSpendWal = fs.readFileSync(path.join(dir, "spend-budget.wal.jsonl"), "utf8");
+
+    const id2 = store.reserveSpend(2_100_000n, signer.publicKey());
+    store.reconcileSpend(id2, 2_100_000n);
+    const primaryBefore = fs.readFileSync(path.join(dir, "spend-budget.json"), "utf8");
+    const backupBefore = fs.readFileSync(path.join(dir, "spend-budget.json.bak"), "utf8");
+
+    // Restore older spend WAL (C1) alongside newer C2 primary+backup -> MUST fail closed & preserve snapshots!
+    fs.writeFileSync(path.join(dir, "spend-budget.wal.jsonl"), olderSpendWal, "utf8");
+    const restarted = new RelayerStore({ dataDir: dir });
+    restarted.load();
+    expect(restarted.getStateLoadError()).toMatch(/spend WAL checkpoint mismatch/i);
+    expect(fs.readFileSync(path.join(dir, "spend-budget.json"), "utf8")).toBe(primaryBefore);
+    expect(fs.readFileSync(path.join(dir, "spend-budget.json.bak"), "utf8")).toBe(backupBefore);
+  });
 });
