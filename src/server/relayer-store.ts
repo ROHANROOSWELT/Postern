@@ -632,6 +632,37 @@ function spendRecordsMatchPrimary(
   return true;
 }
 
+function computeEffectiveSpendPruneCutoff(
+  walLines: unknown[],
+  primary: ParsedSnapshot<SpendRecord>,
+  spendWindowMs: number,
+  now = Date.now(),
+): number {
+  let maxObservedTs = -Infinity;
+  for (const r of primary.items) {
+    if (r.ts > maxObservedTs) maxObservedTs = r.ts;
+  }
+  const header = walLines[0];
+  if (isCheckpointHeader(header) && Number.isFinite(header.ts)) {
+    maxObservedTs = Math.max(maxObservedTs, header.ts);
+  }
+  const startIdx = isCheckpointHeader(walLines[0]) ? 1 : 0;
+  for (let idx = startIdx; idx < walLines.length; idx += 1) {
+    const ev = walLines[idx] as SpendWalLine;
+    if (ev && typeof ev === "object" && typeof ev.ts === "number" && Number.isFinite(ev.ts)) {
+      maxObservedTs = Math.max(maxObservedTs, ev.ts);
+    }
+  }
+  const persistedCutoff =
+    typeof primary.prunedCutoffTs === "number" && Number.isFinite(primary.prunedCutoffTs)
+      ? Math.min(primary.prunedCutoffTs, now - spendWindowMs)
+      : -Infinity;
+  return Math.max(
+    persistedCutoff,
+    Number.isFinite(maxObservedTs) ? maxObservedTs - spendWindowMs : -Infinity,
+  );
+}
+
 /**
  * Verifies that replaying `walLines` onto `baseItems` actually passes through `primaryItems`
  * at some prefix step (preventing a restored older/truncated same-checkpoint WAL from silently
@@ -1194,9 +1225,18 @@ export class RelayerStore {
             return null;
           }
           // Backup has a different checkpointId while primary+WAL agree: only heal if backup
-          // proves an interrupted writeSpendCheckpointPair Step 1 (identical settled records).
+          // proves an interrupted writeSpendCheckpointPair Step 1 (identical settled records
+          // after accounting for normal spend-window expiry pruning).
           const replayed = replaySpendWalStrict(primary, this.spendWalFile, false);
-          if (sha256Payload(backup.items) !== sha256Payload(replayed)) {
+          const replayedById = new Map<string, SpendRecord>();
+          for (const r of replayed) {
+            replayedById.set(r.id, r);
+          }
+          const cutoff = computeEffectiveSpendPruneCutoff(walLines, primary, this.spendWindowMs);
+          if (
+            !spendRecordsMatchPrimary(replayedById, primary.items, cutoff) ||
+            !spendRecordsMatchPrimary(replayedById, backup.items, cutoff)
+          ) {
             return `Failed to load persisted spend budget (spend backup checkpoint mismatch: backup=${backup.checkpointId ?? "none"}, primary=${primary.checkpointId}; preserving snapshots)`;
           }
           this.spendRecords = replayed;
@@ -1208,7 +1248,16 @@ export class RelayerStore {
         if (walLines.length === 1 && primarySha !== walHeader.sha256) {
           return "Failed to load persisted spend budget (spend primary digest does not match empty WAL checkpoint header)";
         }
-        this.spendRecords = replaySpendWalStrict(primary, this.spendWalFile, false);
+        const replayed = replaySpendWalStrict(primary, this.spendWalFile, false);
+        const replayedById = new Map<string, SpendRecord>();
+        for (const r of replayed) {
+          replayedById.set(r.id, r);
+        }
+        const cutoff = computeEffectiveSpendPruneCutoff(walLines, primary, this.spendWindowMs);
+        if (!spendRecordsMatchPrimary(replayedById, primary.items, cutoff)) {
+          return "Failed to load persisted spend budget (spend WAL does not cover reservations recorded in primary; preserving valid snapshots)";
+        }
+        this.spendRecords = replayed;
         this.pruneSpendRecords();
         this.writeSpendCheckpointPair(this.spendRecords);
         return null;

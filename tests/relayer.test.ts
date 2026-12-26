@@ -3099,4 +3099,77 @@ describe("Relayer HTTP hardening", () => {
     expect(restartedLegacy.getStateLoadError()).toBeNull();
     expect(restartedLegacy.pruneSpendRecords(now)).toBe(900_000n);
   });
+
+  it("recovers cleanly (HTTP 200) when spend compaction is interrupted after backup write and before WAL rotation following expiry pruning", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "postern-spend-compact-expiry-"));
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const signer = Keypair.random();
+    const windowMs = 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    const expiredTs = now - windowMs - 60_000; // 24h + 1m ago (aged out)
+    const survivingTs = now - 60 * 60 * 1000; // 1h ago (surviving)
+
+    const store = new RelayerStore({ dataDir: dir, spendWindowMs: windowMs });
+    store.load();
+    // Keep 2.6M reserved so reconcile of 900k stays in the same checkpoint, then reserve+release 100k at `now`
+    store.reserveSpend(2_600_000n, signer.publicKey(), expiredTs);
+    const id900 = store.reserveSpend(900_000n, signer.publicKey(), survivingTs);
+    store.reconcileSpend(id900, 900_000n, survivingTs);
+
+    // Capture pre-compaction primary+WAL right before release triggers compaction after pruning expired 2.6M
+    const transientId = store.reserveSpend(100_000n, signer.publicKey(), now);
+    const walBeforeRelease = fs.readFileSync(path.join(dir, "spend-budget.wal.jsonl"), "utf8");
+    const primaryBeforeCompact = JSON.parse(
+      fs.readFileSync(path.join(dir, "spend-budget.json"), "utf8"),
+    ) as { checkpointId: string };
+
+    // Release 100k -> prunes expired 2.6M, writes primary [900k] at old checkpoint, then compacts to new checkpoint
+    store.releaseSpend(transientId, now);
+    expect(store.pruneSpendRecords(now)).toBe(900_000n);
+
+    // Simulate interruption right after writeSpendCheckpointPair wrote new backup (C_new, [900k])
+    // and BEFORE WAL rotated (WAL still C_old with expired 2.6M + 900k + 100k + release 100k, primary still C_old [900k])!
+    const compactedPrimary = JSON.parse(
+      fs.readFileSync(path.join(dir, "spend-budget.json"), "utf8"),
+    ) as { schemaVersion: number; sha256: string; records: unknown[] };
+    fs.writeFileSync(
+      path.join(dir, "spend-budget.json"),
+      JSON.stringify(
+        {
+          schemaVersion: compactedPrimary.schemaVersion,
+          checkpointId: primaryBeforeCompact.checkpointId,
+          sha256: compactedPrimary.sha256,
+          walLineCount: walBeforeRelease.trim().split("\n").length + 1,
+          prunedCutoffTs: now - windowMs,
+          records: compactedPrimary.records,
+        },
+        null,
+        2,
+      ),
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(dir, "spend-budget.wal.jsonl"),
+      `${walBeforeRelease}${JSON.stringify({ op: "release", id: transientId, ts: now })}\n`,
+      "utf8",
+    );
+
+    const recovered = new RelayerStore({ dataDir: dir, spendWindowMs: windowMs });
+    recovered.load();
+    expect(recovered.getStateLoadError()).toBeNull();
+    expect(recovered.pruneSpendRecords(now)).toBe(900_000n);
+
+    // Verify all 3 files are now re-aligned on a fresh checkpoint
+    const pAfter = JSON.parse(fs.readFileSync(path.join(dir, "spend-budget.json"), "utf8")) as {
+      checkpointId: string;
+    };
+    const bAfter = JSON.parse(
+      fs.readFileSync(path.join(dir, "spend-budget.json.bak"), "utf8"),
+    ) as { checkpointId: string };
+    const wAfter = JSON.parse(
+      fs.readFileSync(path.join(dir, "spend-budget.wal.jsonl"), "utf8").split("\n")[0]!,
+    ) as { checkpointId: string };
+    expect(pAfter.checkpointId).toBe(bAfter.checkpointId);
+    expect(pAfter.checkpointId).toBe(wAfter.checkpointId);
+  });
 });
