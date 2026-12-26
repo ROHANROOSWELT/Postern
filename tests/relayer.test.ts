@@ -1305,4 +1305,220 @@ describe("Relayer HTTP hardening", () => {
     expect(bakAfter.checkpointId).toBe(primaryAfter.checkpointId);
     expect(walFirstLine.checkpointId).toBe(primaryAfter.checkpointId);
   });
+
+  it("rejects non-retryable, cancelled, and already-used bundles during pre-persistence preflight without writing disk or evicting landed receipts", async () => {
+    const signer = Keypair.random();
+    let mode: "ready" | "refused" | "cancelled" | "used" = "ready";
+
+    const { baseUrl, dataDir } = await startTestRelayer({
+      maxCompletedHistory: 2,
+      preflightExit: async () => {
+        if (mode === "ready") return { status: "ready" };
+        if (mode === "cancelled") {
+          return { status: "cancelled", reason: "Ticket cancelled on-chain" };
+        }
+        if (mode === "used") {
+          return { status: "already_used", reason: "Ticket already consumed on-chain" };
+        }
+        return {
+          status: "preflight_rejected",
+          retryable: false,
+          contractErrorCode: 7,
+          errorName: "CodeHashMismatch",
+          reason: "Target code hash mismatch",
+        };
+      },
+      executeLand: async (bundle) => ({
+        status: "landed",
+        txHash: "dd".repeat(32),
+        ledger: 6_500_005,
+        gain: 100_0000000n,
+        feePayer: Keypair.random().publicKey(),
+        authEntryXdr: bundle.authEntryXdr,
+        envelopeXdr: "",
+        resultXdr: "",
+        resultMetaXdr: "",
+      }),
+    });
+
+    // 1. Land a legitimate exit first
+    const goodBundle = await makeSignedBundle(signer, "1a".repeat(32), 6_510_000);
+    const rGood = await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bundle: goodBundle }),
+    });
+    expect(rGood.status).toBe(200);
+    expect(((await rGood.json()) as { exit: { state: string } }).exit.state).toBe("landed");
+
+    const exitsFile = path.join(dataDir, "exits.json");
+    const rawAfterGood = fs.readFileSync(exitsFile, "utf8");
+
+    // 2. Spam 4 terminal bogus bundles (non-retryable #7, cancelled, already_used) > maxCompletedHistory=2
+    const spamModes: Array<"refused" | "cancelled" | "used"> = [
+      "refused",
+      "cancelled",
+      "used",
+      "refused",
+    ];
+    for (let i = 0; i < spamModes.length; i += 1) {
+      mode = spamModes[i]!;
+      const bad = await makeSignedBundle(signer, `2${i}`.repeat(32), 6_510_000);
+      const rBad = await fetch(`${baseUrl}/api/exits`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bundle: bad }),
+      });
+      expect(rBad.status).toBe(400);
+    }
+
+    // Disk file was NEVER touched and the legitimate landed receipt is still intact (not evicted)!
+    expect(fs.readFileSync(exitsFile, "utf8")).toBe(rawAfterGood);
+    const rLookup = await fetch(
+      `${baseUrl}/api/exits/${goodBundle.terms.ticketHex}?signer=${signer.publicKey()}`,
+    );
+    expect(rLookup.status).toBe(200);
+    expect(((await rLookup.json()) as { exit: { state: string } }).exit.state).toBe("landed");
+  });
+
+  it("caps uniquePairs cash-read concurrency & per-tick reads, and re-filters inFlightKeys after awaiting getLatestLedger", async () => {
+    // Part A: Bounded uniquePairs cash reads & concurrency in runDeduplicatedLedgerTick
+    const signer = Keypair.random();
+    const items = [];
+    for (let i = 1; i <= 6; i += 1) {
+      const target = StrKey.encodeContract(Buffer.alloc(32, i + 10));
+      const b = await signExit(
+        buildExit({
+          posternId: POSTERN_ID,
+          signer: signer.publicKey(),
+          target,
+          func: "withdraw",
+          args: [Address.fromString(signer.publicKey()).toScVal()],
+          terms: {
+            token: TOKEN_ID,
+            minGain: 100_0000000n,
+            cashBelow: null,
+            code: CODE_HEX,
+            validUntil: 6_510_000,
+            ticket: `3${i}`.repeat(32),
+          },
+        }),
+        signer,
+      );
+      items.push({
+        ticketHex: b.terms.ticketHex,
+        bundle: b,
+        state: "watching" as const,
+        addedAt: Date.now(),
+        updatedAt: Date.now(),
+        attempts: 0,
+      });
+    }
+
+    let activeReads = 0;
+    let peakConcurrency = 0;
+    const readTargets: string[] = [];
+    const cashReadCursor = { index: 0 };
+
+    const stats1 = await runDeduplicatedLedgerTick({
+      ledger: 6_500_000,
+      items,
+      maxCashReadsPerTick: 4,
+      cashReadCursor,
+      maxCashReadConcurrency: 2,
+      readPoolCash: async (target) => {
+        activeReads += 1;
+        peakConcurrency = Math.max(peakConcurrency, activeReads);
+        readTargets.push(target);
+        await new Promise((r) => setTimeout(r, 15));
+        activeReads -= 1;
+        return 0n;
+      },
+      onActionable: async () => {},
+    });
+
+    expect(stats1.uniquePoolTokenReads).toBe(4);
+    expect(peakConcurrency).toBeLessThanOrEqual(2);
+    expect(stats1.deferredByPreflightCap).toBe(2);
+
+    // Part B: If an exit enters inFlightKeys WHILE pollOnce awaits getLatestLedger(), pollOnce MUST NOT expire it!
+    let ledgerCalls = 0;
+    let releaseLedger!: (seq: number) => void;
+    let ledgerGateReached!: () => void;
+    const ledgerGatePromise = new Promise<void>((r) => {
+      ledgerGateReached = r;
+    });
+    let releaseLand!: (res: TryLandResult) => void;
+    const landGate = new Promise<TryLandResult>((r) => {
+      releaseLand = r;
+    });
+    const feePayer = Keypair.random();
+
+    const { app, baseUrl } = await startTestRelayer({
+      getLatestLedger: async () => {
+        ledgerCalls += 1;
+        if (ledgerCalls === 1) return 6_500_005; // registration validateBundlePolicy
+        if (ledgerCalls === 2) {
+          ledgerGateReached();
+          return new Promise<number>((resolve) => {
+            releaseLedger = resolve;
+          });
+        }
+        return 6_500_005;
+      },
+      readPoolCash: async () => 500_0000000n,
+      executeLand: async (bundle) => {
+        // First call during registration returns retryable preflight_rejected; second call (manual /land) blocks in flight!
+        if (ledgerCalls < 2) {
+          return {
+            status: "preflight_rejected",
+            retryable: true,
+            contractErrorCode: 10,
+            errorName: "GainBelowFloor",
+            reason: "Waiting",
+          };
+        }
+        return landGate;
+      },
+    });
+
+    const bRace = await makeSignedBundle(signer, "4a".repeat(32), 6_500_010);
+    const rReg = await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bundle: bRace }),
+    });
+    expect(rReg.status).toBe(200);
+
+    // Start pollOnce() -> pauses inside await getLatestLedger() BEFORE item enters inFlightKeys
+    const pollPromise = app.pollOnce();
+    await ledgerGatePromise;
+
+    // Now start attemptExit() so item enters inFlightKeys WHILE pollOnce() is awaiting getLatestLedger()!
+    const key = `${signer.publicKey()}:${bRace.terms.ticketHex}`;
+    const stored = app.exits.get(key)!;
+    const attemptPromise = app.attemptExit(stored, true);
+
+    // Release getLatestLedger() with ledger PAST validUntil (6_500_020 > 6_500_010)
+    releaseLedger(6_500_020);
+    await pollPromise;
+
+    // Because pollOnce() re-filtered inFlightKeys AFTER await getLatestLedger(), state is STILL "watching" (NOT "expired")!
+    expect(stored.state).toBe("watching");
+
+    // Complete in-flight broadcast -> lands cleanly!
+    releaseLand({
+      status: "landed",
+      txHash: "ef".repeat(32),
+      ledger: 6_500_010,
+      gain: 100_0000000n,
+      feePayer: feePayer.publicKey(),
+      authEntryXdr: bRace.authEntryXdr,
+      envelopeXdr: "",
+      resultXdr: "",
+      resultMetaXdr: "",
+    });
+    await attemptPromise;
+    expect(stored.state).toBe("landed");
+  });
 });

@@ -9,7 +9,7 @@
 [![Live App](https://img.shields.io/badge/Live_App-postern--phi.vercel.app-CBD0CC?style=for-the-badge&logo=vercel&logoColor=black)](https://postern-phi.vercel.app)
 [![Judge Guide](https://img.shields.io/badge/Judge_Guide-Fast_Audit-94D2BD?style=for-the-badge)](JUDGE.md)
 [![SDK Release](https://img.shields.io/badge/%40postern%2Fsdk-v0.1.8-3B82F6?style=for-the-badge&logo=typescript&logoColor=white)](https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.8)
-[![Tests](https://img.shields.io/badge/Tests-53_Passing-22C55E?style=for-the-badge)](docs/security-model.md)
+[![Tests](https://img.shields.io/badge/Tests-58_Passing-22C55E?style=for-the-badge)](docs/security-model.md)
 
 **[🚀 Live App](https://postern-phi.vercel.app)** •
 **[🧩 Blend Embed Demo](https://postern-phi.vercel.app/#embed)** •
@@ -123,7 +123,7 @@ const relayed = await client.submitToRelayer(bundle);
 | `npm ci && npm run verify` | Install dependencies, then run **~2–3s offline** cryptographic & XDR verification of saved `evidence/` receipts (`~6–7s` combined). |
 | `npm run dev:web` | Launch interactive Testnet app locally (`http://localhost:5173`). |
 | `stellar contract build && cargo test --workspace` | Build Protocol 30 Wasm contracts (with CLI `30.1.0`) and run all **16 Rust contract tests**. |
-| `npm run build:ts && npm run test:ts` | Strict TypeScript check (`src/`, `api/`, `examples/*.tsx`, `tests/`) + **40 Vitest SDK, store, relayer, watcher & security tests**. |
+| `npm run build:ts && npm run test:ts` | Strict TypeScript check (`src/`, `api/`, `examples/*.tsx`, `tests/`) + **42 Vitest SDK, store, relayer, watcher & security tests**. |
 | `python3 scripts/market/backtest-blend.py` | Reproduce the `5,487`-reading Mainnet Blend V2.1 exit backtest & chart. |
 | `npx tsx scripts/benchmark/relayer-benchmark.ts` | Reproduce the synthetic `100` / `1,000` / `10,000` in-memory filtering benchmark (local mock RPC). |
 
@@ -131,7 +131,7 @@ const relayed = await client.submitToRelayer(bundle);
 
 ## 🔍 Honest Scope & Limitations
 
-- **Unaudited Testnet Prototype:** `16` Rust + `40` TS tests pass in CI, but no independent third-party audit exists yet ([`docs/security-model.md`](docs/security-model.md)).
+- **Unaudited Testnet Prototype:** `16` Rust + `42` TS tests pass in CI, but no independent third-party audit exists yet ([`docs/security-model.md`](docs/security-model.md)).
 - **Unvalidated External Interviews:** External lender and maintainer interviews stand at **`0`** logged sessions; Smoothie is a proposed integration ([`docs/market-field-notes.md`](docs/market-field-notes.md)).
 - **Observed vs. Simulated:** Historical backtest fill rates (overlapping hourly starts on proxy cash `max(supply - borrow, 0)`) and the `10k` in-memory filtering benchmark (20 cloned templates, sequential submission, not live landing) are strictly separated from live Testnet proofs.
 - **Early-Mode Limit:** Ledger-close watching cannot front-run a single-transaction atomic flash drain.

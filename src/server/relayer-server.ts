@@ -6,7 +6,7 @@ import {
   BLEND_V2_TESTNET_POOL_ID,
   BLEND_V2_TESTNET_RESERVE_TOKEN_IDS,
 } from "../adapters/blend.js";
-import { DEMO_POOL_WASM_HASH, DEMO_TOKEN_ID } from "../demo-network.js";
+import { DEMO_POOL_ID, DEMO_TOKEN_ID } from "../demo-network.js";
 import {
   DEFAULT_EXIT_EXPIRY_LEDGERS,
   POSTERN_TESTNET_CONTRACT_ID,
@@ -49,12 +49,12 @@ const ALLOWED_POSTERN_ID =
 const ALLOWED_TARGET_IDS = (
   process.env.POSTERN_ALLOWED_TARGETS?.split(",")
     .map((s) => s.trim())
-    .filter(Boolean) ?? [BLEND_V2_TESTNET_POOL_ID]
+    .filter(Boolean) ?? [BLEND_V2_TESTNET_POOL_ID, DEMO_POOL_ID]
 );
 const ALLOWED_TARGET_WASM_HASHES = (
   process.env.POSTERN_ALLOWED_CODE_HASHES?.split(",")
     .map((s) => s.trim().toLowerCase())
-    .filter(Boolean) ?? [DEMO_POOL_WASM_HASH.toLowerCase()]
+    .filter(Boolean) ?? []
 );
 const ALLOWED_TOKEN_IDS = (
   process.env.POSTERN_ALLOWED_TOKENS?.split(",")

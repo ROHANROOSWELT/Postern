@@ -55,13 +55,23 @@ export async function runDeduplicatedLedgerTick(params: {
   maxPreflightsPerTick?: number;
   /** Mutable round-robin cursor shared across ticks so deferred exits never starve. */
   preflightCursor?: { index: number };
+  /** Optional cap on unique `(target, token)` cash reads per tick (round-robin via `cashReadCursor`). */
+  maxCashReadsPerTick?: number;
+  /** Mutable round-robin cursor for unique `(target, token)` cash reads. */
+  cashReadCursor?: { index: number };
+  /** Maximum concurrent `readPoolCash` RPC calls in flight at once (default 8). */
+  maxCashReadConcurrency?: number;
+  /** Optional predicate returning true if an item is currently in flight (excluded from expiry mutation & dispatch). */
+  isInFlight?: (item: TrackedExitItem) => boolean;
   /** Optional backoff predicate: returns true to skip an exit on this ledger after repeated retryable rejections. */
   shouldSkipForBackoff?: (item: TrackedExitItem, ledger: number) => boolean;
   /** Invoked when pool cash is not yet ready so backoff resets immediately before cash recovers. */
   onCashNotReady?: (item: TrackedExitItem) => void;
 }): Promise<LedgerTickStats> {
   const start = performance.now();
-  const watching = params.items.filter((i) => i.state === "watching");
+  const watching = params.items.filter(
+    (i) => i.state === "watching" && !(params.isInFlight?.(i) ?? false),
+  );
 
   let expiredLocally = 0;
   let skippedByCashCache = 0;
@@ -70,9 +80,10 @@ export async function runDeduplicatedLedgerTick(params: {
   let actionableCandidates = 0;
   let landedCount = 0;
 
-  // 1. Fast O(N) local expiry filter (0 RPC calls)
+  // 1. Fast O(N) local expiry filter (0 RPC calls), skipping any item currently in flight
   const active: TrackedExitItem[] = [];
   for (const item of watching) {
+    if (params.isInFlight?.(item)) continue;
     if (params.ledger > item.bundle.terms.validUntil) {
       item.state = "expired";
       item.lastReason = `Expired at ledger ${item.bundle.terms.validUntil}`;
@@ -117,19 +128,54 @@ export async function runDeduplicatedLedgerTick(params: {
     }
   }
 
+  const allPairEntries = Array.from(uniquePairs.entries());
+  const cashReadCap =
+    params.maxCashReadsPerTick && params.maxCashReadsPerTick > 0
+      ? Math.min(allPairEntries.length, Math.floor(params.maxCashReadsPerTick))
+      : allPairEntries.length;
+  const cashStart =
+    allPairEntries.length > 0 && params.cashReadCursor
+      ? params.cashReadCursor.index % allPairEntries.length
+      : 0;
+  if (params.cashReadCursor && allPairEntries.length > 0) {
+    params.cashReadCursor.index = (cashStart + cashReadCap) % allPairEntries.length;
+  }
+  const selectedPairs: Array<[string, { target: string; token: string }]> = [];
+  for (let i = 0; i < cashReadCap; i += 1) {
+    selectedPairs.push(allPairEntries[(cashStart + i) % allPairEntries.length]!);
+  }
+  const skippedPairKeys = new Set<string>();
+  if (selectedPairs.length < allPairEntries.length) {
+    const selectedSet = new Set(selectedPairs.map(([k]) => k));
+    for (const [k] of allPairEntries) {
+      if (!selectedSet.has(k)) skippedPairKeys.add(k);
+    }
+  }
+
   const cashCache = new Map<string, bigint | null>();
+  const concurrency = Math.max(1, Math.floor(params.maxCashReadConcurrency ?? 8));
+  let nextPairIdx = 0;
   await Promise.all(
-    Array.from(uniquePairs.entries()).map(async ([key, pair]) => {
-      const cash = await params.readPoolCash(pair.target, pair.token).catch(() => null);
-      cashCache.set(key, cash);
+    Array.from({ length: Math.min(concurrency, selectedPairs.length) }, async () => {
+      while (nextPairIdx < selectedPairs.length) {
+        const idx = nextPairIdx;
+        nextPairIdx += 1;
+        const [key, pair] = selectedPairs[idx]!;
+        const cash = await params.readPoolCash(pair.target, pair.token).catch(() => null);
+        cashCache.set(key, cash);
+      }
     }),
   );
 
   // 3. Collect actionable candidates after cash dedup and retryable-preflight backoff
   const eligible: TrackedExitItem[] = [];
   for (const item of active) {
-    if (item.state !== "watching") continue;
+    if (item.state !== "watching" || params.isInFlight?.(item)) continue;
     const key = `${item.bundle.target}:${item.bundle.terms.token}`;
+    if (usesDirectCashDedup(item) && skippedPairKeys.has(key)) {
+      deferredByPreflightCap += 1;
+      continue;
+    }
     const cachedCash = usesDirectCashDedup(item) ? (cashCache.get(key) ?? null) : null;
 
     if (cachedCash !== null) {
@@ -173,7 +219,7 @@ export async function runDeduplicatedLedgerTick(params: {
       ? Math.floor(params.maxPreflightsPerTick)
       : eligible.length;
   const toRunCount = Math.min(eligible.length, cap);
-  deferredByPreflightCap = eligible.length - toRunCount;
+  deferredByPreflightCap += eligible.length - toRunCount;
 
   const startIndex =
     eligible.length > 0 && params.preflightCursor
@@ -185,7 +231,7 @@ export async function runDeduplicatedLedgerTick(params: {
 
   for (let i = 0; i < toRunCount; i += 1) {
     const item = eligible[(startIndex + i) % eligible.length]!;
-    if (item.state !== "watching") continue;
+    if (item.state !== "watching" || params.isInFlight?.(item)) continue;
     actionableCandidates += 1;
     await params.onActionable(item);
     const nextState = item.state as RelayedState;
@@ -197,7 +243,7 @@ export async function runDeduplicatedLedgerTick(params: {
   return {
     ledger: params.ledger,
     watchingEvaluated: watching.length,
-    uniquePoolTokenReads: uniquePairs.size,
+    uniquePoolTokenReads: selectedPairs.length,
     expiredLocally,
     skippedByCashCache,
     skippedByBackoff,

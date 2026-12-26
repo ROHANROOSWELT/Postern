@@ -47,6 +47,10 @@ export interface RelayerAppOptions {
   allowedTokenIds?: string[];
   /** Maximum actionable preflights evaluated per ledger tick (round-robin; default 16). */
   maxPreflightsPerTick?: number;
+  /** Maximum unique `(target, token)` pool-cash reads per ledger tick (round-robin; default 32). */
+  maxCashReadsPerTick?: number;
+  /** Maximum concurrent `readPoolCash` RPC calls in flight at once (default 4). */
+  maxCashReadConcurrency?: number;
   /** Optional cache TTL in ms for `GET /health` latest-ledger RPC lookups (default 0). */
   healthLedgerCacheMs?: number;
   /** Cap accepted bundle expiry horizon (ledgers ahead of latestObservedLedger; default 17,280 = ~24h). */
@@ -275,6 +279,14 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     options.maxPreflightsPerTick !== undefined
       ? Math.max(0, Math.floor(options.maxPreflightsPerTick))
       : 16;
+  const maxCashReadsPerTick =
+    options.maxCashReadsPerTick !== undefined
+      ? Math.max(0, Math.floor(options.maxCashReadsPerTick))
+      : 32;
+  const maxCashReadConcurrency =
+    options.maxCashReadConcurrency !== undefined
+      ? Math.max(1, Math.floor(options.maxCashReadConcurrency))
+      : 4;
   const healthLedgerCacheMs = Math.max(0, options.healthLedgerCacheMs ?? 0);
   const maxExpiryLedgers = Math.max(5, options.maxExpiryLedgers ?? 17_280);
   const maxOnChainFailures = Math.max(1, options.maxOnChainFailures ?? 3);
@@ -309,6 +321,7 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
   const lastManualLandAt = new Map<string, number>();
   const preflightBackoff = new Map<string, { rejects: number; nextLedger: number }>();
   const preflightCursor = { index: 0 };
+  const cashReadCursor = { index: 0 };
   const readLimiter = new SlidingWindowLimiter();
   const writeIpLimiter = new SlidingWindowLimiter();
   const writeSignerLimiter = new SlidingWindowLimiter();
@@ -504,9 +517,111 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     return next;
   }
 
+  function recordRetryableBackoff(key: string) {
+    const prev = preflightBackoff.get(key);
+    const rejects = (prev?.rejects ?? 0) + 1;
+    // Allow immediate retry on the very next ledger after a single rejection (fast UX for
+    // top-ups), then back off exponentially (2, 4, 8, 16, 32, 64 ledgers) on repeated rejects.
+    const delayLedgers = rejects <= 1 ? 1 : Math.min(64, 2 ** Math.min(6, rejects - 1));
+    const baseLedger = Math.max(latestObservedLedger, lastProcessedLedger);
+    preflightBackoff.set(key, {
+      rejects,
+      nextLedger: baseLedger + delayLedgers,
+    });
+  }
+
+  /**
+   * Admits a newly registered exit bundle, running read-only `preflightExit` BEFORE
+   * writing to disk so immediately-refused / cancelled / already-used bundles return
+   * HTTP 400 with 0 disk churn and cannot evict legitimate landed receipts from history.
+   */
+  async function admitNewExit(
+    bundle: SignedExitBundle,
+    key: string,
+    ticketHex: string,
+  ): Promise<
+    | { ok: false; status: number; error: string }
+    | { ok: true; item: StoredExit; shouldAttempt: boolean; skipPreflight: boolean }
+  > {
+    const initialCap = checkCapacityForNewExit(bundle.signer);
+    if (!initialCap.ok) return initialCap;
+
+    let initialAttempts = 0;
+    let initialReason: string | undefined;
+    let shouldAttempt = true;
+    let skipPreflight = false;
+
+    if (options.preflightExit) {
+      try {
+        const pre = await options.preflightExit(bundle);
+        if (
+          pre.status === "cancelled" ||
+          pre.status === "expired" ||
+          pre.status === "already_used"
+        ) {
+          return { ok: false, status: 400, error: pre.reason };
+        }
+        if (pre.status === "preflight_rejected") {
+          const reason = pre.errorName
+            ? `#${pre.contractErrorCode} ${pre.errorName}: ${pre.reason}`
+            : pre.reason;
+          if (!pre.retryable) {
+            return { ok: false, status: 400, error: reason };
+          }
+          initialAttempts = 1;
+          initialReason = reason;
+          shouldAttempt = false;
+        } else {
+          // pre.status === "ready": proceed straight to serialized execution without double-preflighting
+          skipPreflight = true;
+        }
+      } catch (err) {
+        initialAttempts = 1;
+        initialReason =
+          err instanceof Error ? err.message.split("\n")[0] : "Relayer preflight RPC error";
+        shouldAttempt = false;
+      }
+    }
+
+    // Re-check after async preflight in case a concurrent request registered this key or filled queue
+    const existing = exits.get(key);
+    if (existing) {
+      if (existing.bundle.authEntryXdr !== bundle.authEntryXdr) {
+        return {
+          ok: false,
+          status: 409,
+          error:
+            "Conflicting signed authorization already registered for this (signer, ticket).",
+        };
+      }
+      return { ok: true, item: existing, shouldAttempt: false, skipPreflight: false };
+    }
+    const postCap = checkCapacityForNewExit(bundle.signer);
+    if (!postCap.ok) return postCap;
+
+    const now = Date.now();
+    const item: StoredExit = {
+      ticketHex,
+      bundle,
+      state: "watching",
+      addedAt: now,
+      updatedAt: now,
+      attempts: initialAttempts,
+      lastReason: initialReason,
+    };
+    exits.set(key, item);
+    lastManualLandAt.set(key, now);
+    if (!shouldAttempt) {
+      recordRetryableBackoff(key);
+    }
+    saveExits();
+    return { ok: true, item, shouldAttempt, skipPreflight };
+  }
+
   async function attemptExit(
     item: StoredExit,
     persist = true,
+    attemptOpts?: { skipPreflight?: boolean },
   ): Promise<StoredExit> {
     // Fail closed: NEVER submit on-chain while persisted queue or spend accounting is degraded!
     if (store.getStateLoadError() !== null) return item;
@@ -518,23 +633,10 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     const prevState = item.state;
     const prevFailures = item.onChainFailures ?? 0;
 
-    const recordRetryableBackoff = () => {
-      const prev = preflightBackoff.get(key);
-      const rejects = (prev?.rejects ?? 0) + 1;
-      // Allow immediate retry on the very next ledger after a single rejection (fast UX for
-      // top-ups), then back off exponentially (2, 4, 8, 16, 32, 64 ledgers) on repeated rejects.
-      const delayLedgers = rejects <= 1 ? 1 : Math.min(64, 2 ** Math.min(6, rejects - 1));
-      const baseLedger = Math.max(latestObservedLedger, lastProcessedLedger);
-      preflightBackoff.set(key, {
-        rejects,
-        nextLedger: baseLedger + delayLedgers,
-      });
-    };
-
     try {
       // 1. Run read-only preflight OUTSIDE the fee-payer `submissionChain` mutex so
       //    failing/slow simulations never head-of-line block concurrent submissions!
-      if (options.preflightExit) {
+      if (options.preflightExit && !attemptOpts?.skipPreflight) {
         try {
           const pre = await options.preflightExit(item.bundle);
           if (item.state !== "watching") return item;
@@ -560,7 +662,7 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
               if (persist) saveExits();
             } else {
               // Avoid disk/fsync churn on unchanged retryable preflight rejections; back off instead.
-              recordRetryableBackoff();
+              recordRetryableBackoff(key);
             }
             return item;
           }
@@ -570,7 +672,7 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
           item.updatedAt = Date.now();
           item.lastReason =
             err instanceof Error ? err.message.split("\n")[0] : "Relayer preflight RPC error";
-          recordRetryableBackoff();
+          recordRetryableBackoff(key);
           return item;
         }
       }
@@ -585,14 +687,14 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
         if (spent + maxFeePerTxStroops > maxDailySpendStroops) {
           item.lastReason = `Relayer daily sponsorship budget reached (${spent}/${maxDailySpendStroops} stroops reserved/spent). Self-relay via npm run watch.`;
           item.updatedAt = Date.now();
-          recordRetryableBackoff();
+          recordRetryableBackoff(key);
           return item;
         }
         const signerSpent = store.getDailySpentForSigner(item.bundle.signer);
         if (signerSpent + maxFeePerTxStroops > maxDailySpendPerSignerStroops) {
           item.lastReason = `Per-signer daily sponsorship sub-cap reached (${signerSpent}/${maxDailySpendPerSignerStroops} stroops). Self-relay via npm run watch.`;
           item.updatedAt = Date.now();
-          recordRetryableBackoff();
+          recordRetryableBackoff(key);
           return item;
         }
 
@@ -631,7 +733,7 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
               item.state = "refused";
               item.lastReason = `Refused after ${item.onChainFailures} on-chain failures: ${result.error}`;
             } else {
-              recordRetryableBackoff();
+              recordRetryableBackoff(key);
             }
           } else if (item.state !== "watching") {
             store.releaseSpend(reservationId);
@@ -655,14 +757,14 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
               preflightBackoff.delete(key);
               item.state = "refused";
             } else {
-              recordRetryableBackoff();
+              recordRetryableBackoff(key);
             }
           }
         } catch (err) {
           // Retain reservation conservatively on uncertain RPC/network exception so spend is never undercounted
           item.lastReason =
             err instanceof Error ? err.message.split("\n")[0] : "Relayer RPC error";
-          recordRetryableBackoff();
+          recordRetryableBackoff(key);
         }
         if (
           persist &&
@@ -681,12 +783,12 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     if (polling) return;
     // Fail closed: pause all background submissions while state/accounting is degraded
     if (store.getStateLoadError() !== null) return;
-    const watchingItems = Array.from(exits.values()).filter(
-      (e) =>
-        e.state === "watching" &&
-        !inFlightKeys.has(exitStoreKey(e.bundle.signer, e.ticketHex)),
+    const isItemInFlight = (item: StoredExit) =>
+      inFlightKeys.has(exitStoreKey(item.bundle.signer, item.ticketHex));
+    const initialWatching = Array.from(exits.values()).filter(
+      (e) => e.state === "watching" && !isItemInFlight(e),
     );
-    if (watchingItems.length === 0) return;
+    if (initialWatching.length === 0) return;
 
     polling = true;
     try {
@@ -698,12 +800,23 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
       if (ledger <= lastProcessedLedger) return;
       lastProcessedLedger = ledger;
 
+      // Re-filter against inFlightKeys AFTER awaiting getLatestLedger() so any exit that
+      // entered flight mid-RPC is never mutated to "expired" by runDeduplicatedLedgerTick.
+      const watchingItems = Array.from(exits.values()).filter(
+        (e) => e.state === "watching" && !isItemInFlight(e),
+      );
+      if (watchingItems.length === 0) return;
+
       const stats = await runDeduplicatedLedgerTick({
         ledger,
         items: watchingItems,
         readPoolCash: options.readPoolCash,
         maxPreflightsPerTick,
         preflightCursor,
+        maxCashReadsPerTick,
+        cashReadCursor,
+        maxCashReadConcurrency,
+        isInFlight: isItemInFlight,
         shouldSkipForBackoff: (item, currentLedger) => {
           const b = preflightBackoff.get(exitStoreKey(item.bundle.signer, item.ticketHex));
           return b !== undefined && currentLedger < b.nextLedger;
@@ -867,6 +980,8 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
           const ticketHex = bundle.terms.ticketHex.toLowerCase();
           const key = exitStoreKey(bundle.signer, ticketHex);
           let item = exits.get(key);
+          let shouldAttempt = true;
+          let skipPreflight = false;
           if (item) {
             if (item.bundle.authEntryXdr !== bundle.authEntryXdr) {
               sendJson(res, 409, {
@@ -887,25 +1002,19 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
               return;
             }
           } else {
-            const cap = checkCapacityForNewExit(bundle.signer);
-            if (!cap.ok) {
-              sendJson(res, cap.status, { ok: false, error: cap.error });
+            const admitted = await admitNewExit(bundle, key, ticketHex);
+            if (!admitted.ok) {
+              sendJson(res, admitted.status, { ok: false, error: admitted.error });
               return;
             }
-            item = {
-              ticketHex,
-              bundle,
-              state: "watching",
-              addedAt: Date.now(),
-              updatedAt: Date.now(),
-              attempts: 0,
-            };
-            exits.set(key, item);
-            lastManualLandAt.set(key, Date.now());
-            saveExits();
+            item = admitted.item;
+            shouldAttempt = admitted.shouldAttempt;
+            skipPreflight = admitted.skipPreflight;
           }
 
-          await attemptExit(item, true);
+          if (shouldAttempt) {
+            await attemptExit(item, true, { skipPreflight });
+          }
           sendJson(res, 200, {
             ok: true,
             exit: summarize(item),
@@ -951,6 +1060,8 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
           };
 
           let item: StoredExit | undefined;
+          let shouldAttemptLand = true;
+          let skipPreflightLand = false;
 
           if (body?.bundle !== undefined) {
             const bundle = body.bundle;
@@ -1024,22 +1135,14 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
                 return;
               }
             } else {
-              const cap = checkCapacityForNewExit(bundle.signer);
-              if (!cap.ok) {
-                sendJson(res, cap.status, { ok: false, error: cap.error });
+              const admitted = await admitNewExit(bundle, key, urlTicketHex);
+              if (!admitted.ok) {
+                sendJson(res, admitted.status, { ok: false, error: admitted.error });
                 return;
               }
-              item = {
-                ticketHex: urlTicketHex,
-                bundle,
-                state: "watching",
-                addedAt: Date.now(),
-                updatedAt: Date.now(),
-                attempts: 0,
-              };
-              exits.set(key, item);
-              lastManualLandAt.set(key, Date.now());
-              saveExits();
+              item = admitted.item;
+              shouldAttemptLand = admitted.shouldAttempt;
+              skipPreflightLand = admitted.skipPreflight;
             }
           } else {
             const signerParam =
@@ -1086,7 +1189,9 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
             }
           }
 
-          await attemptExit(item!, true);
+          if (shouldAttemptLand) {
+            await attemptExit(item!, true, { skipPreflight: skipPreflightLand });
+          }
           sendJson(res, 200, {
             ok: true,
             exit: summarize(item!),
