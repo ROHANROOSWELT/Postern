@@ -16,7 +16,7 @@ import {
 } from "@stellar/stellar-sdk";
 import { BLEND_V2_TESTNET_POOL_ID } from "../src/adapters/blend.js";
 import { DEMO_POOL_WASM_HASH } from "../src/demo-network.js";
-import { buildExit, signExit } from "../src/sdk/index.js";
+import { buildExit, prepareExitTransaction, signExit } from "../src/sdk/index.js";
 import type { SignedExitBundle, TryLandResult } from "../src/sdk/types.js";
 import { createRelayerApp, type RelayerApp } from "../src/server/relayer-http.js";
 import { runDeduplicatedLedgerTick } from "../src/server/relayer-engine.js";
@@ -1520,5 +1520,125 @@ describe("Relayer HTTP hardening", () => {
     });
     await attemptPromise;
     expect(stored.state).toBe("landed");
+  });
+
+  it("blocks poison-pill schema mismatches (version!=1, non-32B hex) and preflight RPC throws before disk persistence so restarts stay healthy", async () => {
+    const signer = Keypair.random();
+    const feePayer = Keypair.random();
+    let shouldThrowPreflight = false;
+
+    const { baseUrl, dataDir } = await startTestRelayer({
+      preflightExit: async () => {
+        if (shouldThrowPreflight) {
+          throw new Error("Simulated Soroban RPC 503 outage");
+        }
+        return { status: "ready" };
+      },
+      executeLand: async (bundle) => ({
+        status: "landed",
+        txHash: "12".repeat(32),
+        ledger: 6_500_005,
+        gain: 100_0000000n,
+        feePayer: feePayer.publicKey(),
+        authEntryXdr: bundle.authEntryXdr,
+        envelopeXdr: "",
+        resultXdr: "",
+        resultMetaXdr: "",
+      }),
+    });
+
+    const validBundle = await makeSignedBundle(signer, "5a".repeat(32), 6_510_000);
+
+    // 1. version: 2 poison pill -> HTTP 400 (0 disk writes)
+    const rBadVer = await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bundle: { ...validBundle, version: 2 } }),
+    });
+    expect(rBadVer.status).toBe(400);
+
+    // 2. Missing version poison pill -> HTTP 400 (0 disk writes)
+    const { version: _omitted, ...noVerBundle } = validBundle;
+    const rNoVer = await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bundle: noVerBundle }),
+    });
+    expect(rNoVer.status).toBe(400);
+
+    // 3. Non-32-byte ticketHex / codeHex -> HTTP 400 (0 disk writes)
+    const rShortTicket = await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        bundle: {
+          ...validBundle,
+          terms: { ...validBundle.terms, ticketHex: "aa".repeat(16) },
+        },
+      }),
+    });
+    expect(rShortTicket.status).toBe(400);
+
+    // 4. Preflight RPC throw -> fail closed HTTP 503 (0 disk writes)
+    shouldThrowPreflight = true;
+    const rRpcFail = await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bundle: validBundle }),
+    });
+    expect(rRpcFail.status).toBe(503);
+    expect(fs.existsSync(path.join(dataDir, "exits.json"))).toBe(false);
+
+    // 5. Valid bundle with extra unknown property -> canonicalized, lands, and reloads cleanly after restart
+    shouldThrowPreflight = false;
+    const rOk = await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        bundle: { ...validBundle, unexpectedAttackerProp: "poison" },
+      }),
+    });
+    expect(rOk.status).toBe(200);
+
+    const restarted = createRelayerApp({
+      dataDir,
+      relayerPublicKey: feePayer.publicKey(),
+      getLatestLedger: async () => 6_500_005,
+      readPoolCash: async () => 500_0000000n,
+      executeLand: async () => {
+        throw new Error("unused");
+      },
+    });
+    restarted.loadExits();
+    expect(restarted.getStateLoadError()).toBeNull();
+    expect(restarted.exits.size).toBe(1);
+    const saved = Array.from(restarted.exits.values())[0]!;
+    expect("unexpectedAttackerProp" in (saved.bundle as unknown as Record<string, unknown>)).toBe(false);
+  });
+
+  it("classifies structural Soroban host errors (WasmVm / Value / MissingExistingFunction) as non-retryable in prepareExitTransaction", async () => {
+    const signer = Keypair.random();
+    const feePayer = Keypair.random();
+    const bundle = await makeSignedBundle(signer, "6b".repeat(32), 6_510_000);
+
+    const fakeServer = {
+      getAccount: async () => new Account(feePayer.publicKey(), "100"),
+      simulateTransaction: async () => ({
+        id: "sim-1",
+        latestLedger: 6_500_000,
+        error: "HostError: Error(WasmVm, MissingValue) MissingExistingFunction",
+        events: [],
+      }),
+    };
+
+    const prep = await prepareExitTransaction(
+      fakeServer as unknown as Parameters<typeof prepareExitTransaction>[0],
+      feePayer.publicKey(),
+      bundle,
+    );
+    expect(prep.ok).toBe(false);
+    if (!prep.ok) {
+      expect(prep.retryable).toBe(false);
+    }
   });
 });

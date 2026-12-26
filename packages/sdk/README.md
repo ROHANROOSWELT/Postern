@@ -38,8 +38,8 @@ import {
 const client = new PosternClient(); // Defaults to Stellar Testnet + live Postern contract + Cloud Relayer
 const lender = Keypair.fromSecret(process.env.LENDER_SECRET!); // Or pass a Freighter SigningCallback!
 
-const poolId = "CAILPKDMECSGORBLI6NGWCP4G36POB32DFZOQ4UMTZOYAY43P4PJMTWT";
-const tokenId = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"; // Testnet XLM SAC
+const poolId = "CBOWJJRYO2KEYXZCSMGLMBW3W2E3EOWHNT5QUYOZAQQD5SN3FRIGSWNP"; // Deployed Testnet demo pool (allowlisted on Cloud Relayer)
+const tokenId = "CAY664VTM7FM6G2NUEIHD4KUXMNM5LJUYG6GEPBTOFPMWWL3GEMMHPBV"; // Testnet demo PUSD token (use buildBlendExit for Blend V2 XLM/USDC)
 
 // 1. Resolve the pool's exact executable Wasm hash (CAP-85 safe) and current ledger
 const [{ wasmHashHex: code }, ledger] = await Promise.all([

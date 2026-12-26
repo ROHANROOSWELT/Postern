@@ -10,7 +10,11 @@ import {
   runDeduplicatedLedgerTick,
   type TrackedExitItem as StoredExit,
 } from "./relayer-engine.js";
-import { RelayerStore, exitStoreKey } from "./relayer-store.js";
+import {
+  RelayerStore,
+  exitStoreKey,
+  validateAndCanonicalizeBundle,
+} from "./relayer-store.js";
 
 export type { StoredExit };
 export { exitStoreKey };
@@ -576,10 +580,14 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
           skipPreflight = true;
         }
       } catch (err) {
-        initialAttempts = 1;
-        initialReason =
+        // Fail closed on preflight RPC exception rather than persisting an unverified bundle to disk
+        const msg =
           err instanceof Error ? err.message.split("\n")[0] : "Relayer preflight RPC error";
-        shouldAttempt = false;
+        return {
+          ok: false,
+          status: 503,
+          error: `Relayer preflight temporarily unavailable; retry shortly (${msg}).`,
+        };
       }
     }
 
@@ -932,21 +940,15 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
             return;
           }
           const body = (await readJsonBody(req, maxBodyBytes)) as {
-            bundle?: SignedExitBundle;
+            bundle?: unknown;
           };
-          const bundle = body?.bundle ?? (body as unknown as SignedExitBundle);
-          if (
-            !bundle ||
-            typeof bundle !== "object" ||
-            typeof bundle.authEntryXdr !== "string"
-          ) {
-            sendJson(res, 400, { ok: false, error: "Missing SignedExitBundle payload." });
+          const rawBundle = body?.bundle ?? body;
+          const canonical = validateAndCanonicalizeBundle(rawBundle);
+          if (!canonical.ok) {
+            sendJson(res, 400, { ok: false, error: canonical.error });
             return;
           }
-          if (bundle.network !== "testnet") {
-            sendJson(res, 400, { ok: false, error: "Testnet bundles only." });
-            return;
-          }
+          const bundle = canonical.bundle;
           const inspection = inspectBundleOffline(bundle);
           if (!inspection.valid || !inspection.signatureVerified) {
             sendJson(res, 400, {
@@ -1064,20 +1066,14 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
           let skipPreflightLand = false;
 
           if (body?.bundle !== undefined) {
-            const bundle = body.bundle;
-            if (!bundle || typeof bundle !== "object" || typeof bundle.authEntryXdr !== "string") {
-              sendJson(res, 400, { ok: false, error: "Invalid SignedExitBundle payload." });
+            const canonical = validateAndCanonicalizeBundle(body.bundle);
+            if (!canonical.ok) {
+              sendJson(res, 400, { ok: false, error: canonical.error });
               return;
             }
-            if (bundle.network !== "testnet") {
-              sendJson(res, 400, { ok: false, error: "Testnet bundles only." });
-              return;
-            }
+            const bundle = canonical.bundle;
             // Enforce exact match between URL ticket and bundle ticket BEFORE inspecting or registering
-            if (
-              typeof bundle.terms?.ticketHex !== "string" ||
-              bundle.terms.ticketHex.toLowerCase() !== urlTicketHex
-            ) {
+            if (bundle.terms.ticketHex !== urlTicketHex) {
               sendJson(res, 400, {
                 ok: false,
                 error: "Bundle ticket does not match URL ticket.",

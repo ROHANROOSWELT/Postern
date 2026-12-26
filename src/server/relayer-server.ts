@@ -44,23 +44,31 @@ const MAX_DAILY_SPEND_STROOPS = BigInt(
 const MAX_DAILY_SPEND_PER_SIGNER_STROOPS = BigInt(
   process.env.POSTERN_MAX_DAILY_SPEND_PER_SIGNER_STROOPS ?? "10000000", // 1 XLM/24h per signer sub-cap
 );
+function parseCsvEnv(raw: string | undefined, fallback: string[], lowercase = false): string[] {
+  const trimmed = raw?.trim();
+  if (!trimmed) return fallback;
+  const items = trimmed
+    .split(",")
+    .map((s) => (lowercase ? s.trim().toLowerCase() : s.trim()))
+    .filter(Boolean);
+  return items.length > 0 ? items : fallback;
+}
+
 const ALLOWED_POSTERN_ID =
   process.env.POSTERN_CONTRACT_ID?.trim() || POSTERN_TESTNET_CONTRACT_ID;
-const ALLOWED_TARGET_IDS = (
-  process.env.POSTERN_ALLOWED_TARGETS?.split(",")
-    .map((s) => s.trim())
-    .filter(Boolean) ?? [BLEND_V2_TESTNET_POOL_ID, DEMO_POOL_ID]
+const ALLOWED_TARGET_IDS = parseCsvEnv(process.env.POSTERN_ALLOWED_TARGETS, [
+  BLEND_V2_TESTNET_POOL_ID,
+  DEMO_POOL_ID,
+]);
+const ALLOWED_TARGET_WASM_HASHES = parseCsvEnv(
+  process.env.POSTERN_ALLOWED_CODE_HASHES,
+  [],
+  true,
 );
-const ALLOWED_TARGET_WASM_HASHES = (
-  process.env.POSTERN_ALLOWED_CODE_HASHES?.split(",")
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean) ?? []
-);
-const ALLOWED_TOKEN_IDS = (
-  process.env.POSTERN_ALLOWED_TOKENS?.split(",")
-    .map((s) => s.trim())
-    .filter(Boolean) ?? [...BLEND_V2_TESTNET_RESERVE_TOKEN_IDS, DEMO_TOKEN_ID]
-);
+const ALLOWED_TOKEN_IDS = parseCsvEnv(process.env.POSTERN_ALLOWED_TOKENS, [
+  ...BLEND_V2_TESTNET_RESERVE_TOKEN_IDS,
+  DEMO_TOKEN_ID,
+]);
 const TRUST_PROXY = process.env.POSTERN_TRUST_PROXY === "true";
 const PROXY_SECRET = process.env.POSTERN_PROXY_SECRET;
 const REQUIRE_PROXY_SECRET = process.env.POSTERN_REQUIRE_PROXY_SECRET === "true";

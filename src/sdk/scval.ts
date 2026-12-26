@@ -131,6 +131,13 @@ export function decodeExitTerms(scVal: xdr.ScVal): NormalizedExitTerms {
   if (codeVal.type !== "scvBytes" || ticketVal.type !== "scvBytes") {
     throw new Error("ExitTerms code/ticket must be ScValBytes");
   }
+  const codeBytes = xdrBytesToUint8Array(codeVal.bytes);
+  const ticketBytes = xdrBytesToUint8Array(ticketVal.bytes);
+  if (codeBytes.length !== 32 || ticketBytes.length !== 32) {
+    throw new Error(
+      `ExitTerms code/ticket must be exactly 32 bytes (got code=${codeBytes.length}, ticket=${ticketBytes.length})`,
+    );
+  }
   if (validUntilVal.type !== "scvU32") {
     throw new Error("ExitTerms valid_until must be ScValU32");
   }
@@ -142,9 +149,9 @@ export function decodeExitTerms(scVal: xdr.ScVal): NormalizedExitTerms {
     token: Address.fromScVal(tokenVal).toString(),
     minGain: BigInt(scValToNative(minGainVal)),
     cashBelow,
-    codeHex: bytesToHex(xdrBytesToUint8Array(codeVal.bytes)),
+    codeHex: bytesToHex(codeBytes),
     validUntil: validUntilVal.u32,
-    ticketHex: bytesToHex(xdrBytesToUint8Array(ticketVal.bytes)),
+    ticketHex: bytesToHex(ticketBytes),
   };
 }
 

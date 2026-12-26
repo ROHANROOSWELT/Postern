@@ -268,10 +268,17 @@ export async function prepareExitTransaction(
       errText.includes("InvalidAction") ||
       errText.includes("signature expiration") ||
       errText.includes("nonce");
+    const isStructuralHostError =
+      origin?.contract !== bundle.target &&
+      (errText.includes("Error(Value,") ||
+        errText.includes("Error(WasmVm,") ||
+        errText.includes("Error(Object,") ||
+        errText.includes("Error(Context,") ||
+        errText.includes("MissingExistingFunction"));
     const retryable =
       posternCode !== undefined
         ? !TERMINAL_POSTERN_ERRORS.has(posternCode)
-        : !isAuthExpired;
+        : !isAuthExpired && !isStructuralHostError;
     return {
       ok: false,
       reason: errText,
@@ -513,6 +520,9 @@ export function inspectBundleOffline(bundle: SignedExitBundle): BundleInspection
   let subInvocationCount = 0;
 
   try {
+    if (bundle.version !== 1) {
+      errors.push(`Unsupported bundle version: ${String(bundle.version)} (expected 1)`);
+    }
     const entry = xdr.SorobanAuthorizationEntry.fromXDR(bundle.authEntryXdr, "base64");
     const creds = entry.credentials;
     if (creds.type !== "sorobanCredentialsAddress") {

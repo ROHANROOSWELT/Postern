@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { inspectBundleOffline } from "../sdk/index.js";
+import { inspectBundleOffline, type SignedExitBundle } from "../sdk/index.js";
 import type { TrackedExitItem as StoredExit } from "./relayer-engine.js";
 
 export const STORE_SCHEMA_VERSION = 1;
@@ -204,6 +204,10 @@ function isStrictIntegerString(value: unknown): value is string {
   return typeof value === "string" && /^\d+$/u.test(value);
 }
 
+function isSignedIntegerString(value: unknown): value is string {
+  return typeof value === "string" && /^-?\d+$/u.test(value);
+}
+
 function isCheckpointHeader(value: unknown): value is WalCheckpointHeader {
   if (!value || typeof value !== "object") return false;
   const v = value as WalCheckpointHeader;
@@ -215,6 +219,88 @@ function isCheckpointHeader(value: unknown): value is WalCheckpointHeader {
     typeof v.ts === "number" &&
     Number.isFinite(v.ts)
   );
+}
+
+export function validateAndCanonicalizeBundle(
+  raw: unknown,
+): { ok: true; bundle: SignedExitBundle } | { ok: false; error: string } {
+  if (!raw || typeof raw !== "object") {
+    return { ok: false, error: "Missing SignedExitBundle payload." };
+  }
+  const b = raw as Partial<SignedExitBundle>;
+  if (b.version !== 1) {
+    return { ok: false, error: "Unsupported bundle version (expected version: 1)." };
+  }
+  if (b.network !== "testnet") {
+    return { ok: false, error: "Testnet bundles only." };
+  }
+  if (typeof b.networkPassphrase !== "string" || b.networkPassphrase.length === 0) {
+    return { ok: false, error: "Missing networkPassphrase." };
+  }
+  if (
+    !isContractId(b.posternId) ||
+    !isContractId(b.target) ||
+    !isAccountId(b.signer) ||
+    typeof b.authEntryXdr !== "string" ||
+    b.authEntryXdr.trim().length === 0 ||
+    typeof b.func !== "string" ||
+    b.func.length === 0 ||
+    !Array.isArray(b.targetArgsXdr) ||
+    !b.targetArgsXdr.every((a) => typeof a === "string") ||
+    typeof b.nonce !== "string" ||
+    !isSignedIntegerString(b.nonce) ||
+    typeof b.signatureExpirationLedger !== "number" ||
+    !Number.isInteger(b.signatureExpirationLedger) ||
+    b.signatureExpirationLedger <= 0
+  ) {
+    return { ok: false, error: "Malformed bundle fields." };
+  }
+
+  const terms = b.terms;
+  if (
+    !terms ||
+    typeof terms !== "object" ||
+    !isContractId(terms.token) ||
+    !isStrictIntegerString(terms.minGain) ||
+    BigInt(terms.minGain) <= 0n ||
+    (terms.cashBelow !== null &&
+      (!isStrictIntegerString(terms.cashBelow) || BigInt(terms.cashBelow) <= 0n)) ||
+    !isHex64(terms.codeHex) ||
+    !isHex64(terms.ticketHex) ||
+    typeof terms.validUntil !== "number" ||
+    !Number.isInteger(terms.validUntil) ||
+    terms.validUntil <= 0
+  ) {
+    return { ok: false, error: "Invalid bundle terms (requires 32-byte hex code/ticket and positive integer bounds)." };
+  }
+
+  const canonical: SignedExitBundle = {
+    version: 1,
+    network: "testnet",
+    networkPassphrase: b.networkPassphrase,
+    posternId: b.posternId,
+    signer: b.signer,
+    target: b.target,
+    func: b.func,
+    targetArgsXdr: [...b.targetArgsXdr],
+    terms: {
+      token: terms.token,
+      minGain: terms.minGain,
+      cashBelow: terms.cashBelow,
+      codeHex: terms.codeHex.toLowerCase(),
+      validUntil: terms.validUntil,
+      ticketHex: terms.ticketHex.toLowerCase(),
+    },
+    nonce: b.nonce,
+    signatureExpirationLedger: b.signatureExpirationLedger,
+    authEntryXdr: b.authEntryXdr,
+    ...(typeof b.label === "string" && b.label.length > 0 ? { label: b.label.slice(0, 120) } : {}),
+    ...(typeof b.adapter === "string" && /^[a-z0-9_-]{1,40}$/iu.test(b.adapter)
+      ? { adapter: b.adapter }
+      : {}),
+  };
+
+  return { ok: true, bundle: canonical };
 }
 
 export function validateStoredExitEntry(raw: unknown): StoredExit {
@@ -244,45 +330,16 @@ export function validateStoredExitEntry(raw: unknown): StoredExit {
     throw new Error("State file contains malformed exit entry (invalid timestamps).");
   }
 
-  const bundle = item.bundle;
-  if (!bundle || typeof bundle !== "object") {
-    throw new Error("State file contains malformed exit entry (missing bundle).");
+  const validated = validateAndCanonicalizeBundle(item.bundle);
+  if (!validated.ok) {
+    throw new Error(`State file contains malformed exit entry (${validated.error}).`);
   }
-  if (bundle.version !== 1 || bundle.network !== "testnet") {
-    throw new Error("State file contains malformed exit entry (unsupported bundle version/network).");
-  }
-  if (
-    !isContractId(bundle.posternId) ||
-    !isContractId(bundle.target) ||
-    !isAccountId(bundle.signer) ||
-    typeof bundle.authEntryXdr !== "string" ||
-    bundle.authEntryXdr.trim().length === 0 ||
-    typeof bundle.func !== "string" ||
-    bundle.func.length === 0 ||
-    !Array.isArray(bundle.targetArgsXdr)
-  ) {
-    throw new Error("State file contains malformed exit entry (invalid bundle fields).");
-  }
-
-  const terms = bundle.terms;
-  if (
-    !terms ||
-    typeof terms !== "object" ||
-    !isContractId(terms.token) ||
-    !isStrictIntegerString(terms.minGain) ||
-    (terms.cashBelow !== null && !isStrictIntegerString(terms.cashBelow)) ||
-    !isHex64(terms.codeHex) ||
-    !isHex64(terms.ticketHex) ||
-    terms.ticketHex.toLowerCase() !== item.ticketHex.toLowerCase() ||
-    typeof terms.validUntil !== "number" ||
-    !Number.isInteger(terms.validUntil) ||
-    terms.validUntil <= 0
-  ) {
-    throw new Error("State file contains malformed exit entry (invalid bundle terms).");
+  if (validated.bundle.terms.ticketHex !== item.ticketHex.toLowerCase()) {
+    throw new Error("State file contains malformed exit entry (bundle ticketHex mismatch).");
   }
 
   // Cryptographic verification: confirm Ed25519 SorobanAuthorizationEntry matches stored bundle & terms
-  const inspection = inspectBundleOffline(bundle);
+  const inspection = inspectBundleOffline(validated.bundle);
   if (!inspection.valid || !inspection.signatureVerified) {
     throw new Error(
       `State file contains invalid or tampered authorization entry (${inspection.errors[0] ?? "signature verification failed"}).`,
@@ -291,6 +348,7 @@ export function validateStoredExitEntry(raw: unknown): StoredExit {
 
   return {
     ...item,
+    bundle: validated.bundle,
     ticketHex: item.ticketHex.toLowerCase(),
   };
 }
