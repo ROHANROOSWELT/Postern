@@ -1,3 +1,5 @@
+import { BLEND_V2_TESTNET_POOL_ID } from "../adapters/blend.js";
+import { DEMO_POOL_WASM_HASH } from "../demo-network.js";
 import type { SignedExitBundle } from "../sdk/types.js";
 
 export type RelayedState =
@@ -69,19 +71,31 @@ export async function runDeduplicatedLedgerTick(params: {
     }
   }
 
-  // 2. Deduplicate unique `(target, token)` pairs -> 1 RPC cash read per pool/asset
-  // Note: Only direct-custody pool adapters (Blend V2 / LendingFixture) or Early-mode
-  // exits rely on `token.balance(target)`. Yield-allocating SEP-56 vaults (e.g. DeFindex)
-  // hold idle cash in underlying strategies, so Wait-mode SEP-56 exits must NOT be skipped
-  // based on `balance(vault) < minGain`.
-  const DIRECT_POOL_ADAPTERS = new Set(["blend-v2", "lending-fixture"]);
-  const needsCashRead = (item: TrackedExitItem): boolean =>
-    item.bundle.terms.cashBelow !== null ||
-    DIRECT_POOL_ADAPTERS.has(item.bundle.adapter ?? "");
+  // 2. Deduplicate unique `(target, token)` pairs -> 1 RPC cash read per pool/asset.
+  // Security: NEVER trust unsigned JSON `bundle.adapter` to bypass cash deduplication on
+  // direct-custody pools! Determine direct-custody status from cryptographically signed
+  // invocation fields (`target`, `func`, `terms.codeHex`):
+  //   - Blend V2 (`target === BLEND_V2_TESTNET_POOL_ID` or `func === "submit"`) and
+  //     LendingFixture (`terms.codeHex === DEMO_POOL_WASM_HASH`) ALWAYS use cash dedup,
+  //     even if `bundle.adapter` is omitted or spoofed.
+  //   - Yield-allocating SEP-56 vaults (`func === "redeem"`, or `adapter === "sep-56"` on
+  //     a non-Blend, non-fixture target) may hold idle cash in underlying strategies, so
+  //     Wait-mode SEP-56 exits bypass the idle-cash skip (bounded by `maxPreflightsPerTick`).
+  const isKnownDirectPool = (bundle: SignedExitBundle): boolean =>
+    bundle.target === BLEND_V2_TESTNET_POOL_ID ||
+    bundle.func === "submit" ||
+    bundle.terms.codeHex.toLowerCase() === DEMO_POOL_WASM_HASH.toLowerCase();
+
+  const isYieldVaultWaitExempt = (bundle: SignedExitBundle): boolean =>
+    !isKnownDirectPool(bundle) &&
+    (bundle.func === "redeem" || bundle.adapter === "sep-56");
+
+  const usesDirectCashDedup = (item: TrackedExitItem): boolean =>
+    item.bundle.terms.cashBelow !== null || !isYieldVaultWaitExempt(item.bundle);
 
   const uniquePairs = new Map<string, { target: string; token: string }>();
   for (const item of active) {
-    if (!needsCashRead(item)) continue;
+    if (!usesDirectCashDedup(item)) continue;
     const key = `${item.bundle.target}:${item.bundle.terms.token}`;
     if (!uniquePairs.has(key)) {
       uniquePairs.set(key, {
@@ -103,7 +117,7 @@ export async function runDeduplicatedLedgerTick(params: {
   for (const item of active) {
     if (item.state !== "watching") continue;
     const key = `${item.bundle.target}:${item.bundle.terms.token}`;
-    const cachedCash = needsCashRead(item) ? (cashCache.get(key) ?? null) : null;
+    const cachedCash = usesDirectCashDedup(item) ? (cashCache.get(key) ?? null) : null;
 
     if (cachedCash !== null) {
       const minGain = BigInt(item.bundle.terms.minGain);
@@ -122,7 +136,7 @@ export async function runDeduplicatedLedgerTick(params: {
         // Early mode: skip simulation if pool cash has not dropped below cashBelow,
         // OR (for direct-custody pools) if pool cash is already below minGain
         const belowMinOnDirectPool =
-          DIRECT_POOL_ADAPTERS.has(item.bundle.adapter ?? "") && cachedCash < minGain;
+          !isYieldVaultWaitExempt(item.bundle) && cachedCash < minGain;
         if (cachedCash >= cashBelow || belowMinOnDirectPool) {
           skippedByCashCache += 1;
           continue;

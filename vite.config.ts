@@ -10,4 +10,25 @@ export default defineConfig({
       "@": path.resolve(import.meta.dirname, "./src/web"),
     },
   },
+  build: {
+    chunkSizeWarningLimit: 900,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: "stellar-sdk",
+              test: /node_modules\/(@stellar|stellar-base|js-xdr)/,
+              priority: 20,
+            },
+            {
+              name: "ui-vendor",
+              test: /node_modules\/(react|react-dom|motion|framer-motion|lucide-react|radix-ui)/,
+              priority: 10,
+            },
+          ],
+        },
+      },
+    },
+  },
 });

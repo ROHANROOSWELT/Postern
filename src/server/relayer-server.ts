@@ -2,15 +2,20 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { Address, Keypair } from "@stellar/stellar-sdk";
+import { BLEND_V2_TESTNET_POOL_ID } from "../adapters/blend.js";
+import { DEMO_POOL_WASM_HASH } from "../demo-network.js";
 import {
   DEFAULT_EXIT_EXPIRY_LEDGERS,
   POSTERN_TESTNET_CONTRACT_ID,
   createTestnetServer,
   fundTestnetAccount,
+  isTicketCancelled,
+  isTicketUsed,
+  prepareExitTransaction,
   readContract,
   tryLand,
 } from "../sdk/index.js";
-import { createRelayerApp } from "./relayer-http.js";
+import { createRelayerApp, type PreflightExitResult } from "./relayer-http.js";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const HOST = process.env.HOST ?? "0.0.0.0";
@@ -31,8 +36,21 @@ const MAX_RESOURCE_FEE_STROOPS = BigInt(
 const MAX_DAILY_SPEND_STROOPS = BigInt(
   process.env.POSTERN_MAX_DAILY_SPEND_STROOPS ?? "50000000", // 5 XLM/24h aggregate sponsor budget
 );
+const MAX_DAILY_SPEND_PER_SIGNER_STROOPS = BigInt(
+  process.env.POSTERN_MAX_DAILY_SPEND_PER_SIGNER_STROOPS ?? "10000000", // 1 XLM/24h per signer sub-cap
+);
 const ALLOWED_POSTERN_ID =
   process.env.POSTERN_CONTRACT_ID?.trim() || POSTERN_TESTNET_CONTRACT_ID;
+const ALLOWED_TARGET_IDS = (
+  process.env.POSTERN_ALLOWED_TARGETS?.split(",")
+    .map((s) => s.trim())
+    .filter(Boolean) ?? [BLEND_V2_TESTNET_POOL_ID]
+);
+const ALLOWED_TARGET_WASM_HASHES = (
+  process.env.POSTERN_ALLOWED_CODE_HASHES?.split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean) ?? [DEMO_POOL_WASM_HASH.toLowerCase()]
+);
 const TRUST_PROXY = process.env.POSTERN_TRUST_PROXY === "true";
 const PROXY_SECRET = process.env.POSTERN_PROXY_SECRET;
 const REQUIRE_PROXY_SECRET = process.env.POSTERN_REQUIRE_PROXY_SECRET === "true";
@@ -102,9 +120,12 @@ async function main() {
     relayerPublicKey: relayer.publicKey(),
     gitSha,
     allowedPosternId: ALLOWED_POSTERN_ID,
+    allowedTargetIds: ALLOWED_TARGET_IDS,
+    allowedTargetWasmHashes: ALLOWED_TARGET_WASM_HASHES,
     maxExpiryLedgers: MAX_EXPIRY_LEDGERS,
     maxOnChainFailures: MAX_ONCHAIN_FAILURES,
     maxDailySpendStroops: MAX_DAILY_SPEND_STROOPS,
+    maxDailySpendPerSignerStroops: MAX_DAILY_SPEND_PER_SIGNER_STROOPS,
     maxFeePerTxStroops: MAX_RESOURCE_FEE_STROOPS + 100_000n,
     maxWatchingExits: MAX_WATCHING_EXITS,
     maxWatchingPerSigner: MAX_WATCHING_PER_SIGNER,
@@ -121,9 +142,63 @@ async function main() {
         [Address.fromString(target).toScVal()],
         relayer.publicKey(),
       ),
+    preflightExit: async (bundle): Promise<PreflightExitResult> => {
+      const latest = await rpcServer.getLatestLedger();
+      if (latest.sequence > bundle.terms.validUntil) {
+        return {
+          status: "expired",
+          reason: `Current ledger ${latest.sequence} > validUntil ${bundle.terms.validUntil}`,
+        };
+      }
+      const [cancelled, used] = await Promise.all([
+        isTicketCancelled(
+          rpcServer,
+          bundle.posternId,
+          bundle.signer,
+          bundle.terms.ticketHex,
+          relayer.publicKey(),
+          bundle.networkPassphrase,
+        ),
+        isTicketUsed(
+          rpcServer,
+          bundle.posternId,
+          bundle.signer,
+          bundle.terms.ticketHex,
+          relayer.publicKey(),
+          bundle.networkPassphrase,
+        ),
+      ]);
+      if (cancelled) {
+        return {
+          status: "cancelled",
+          reason: `Ticket ${bundle.terms.ticketHex} is cancelled on-chain`,
+        };
+      }
+      if (used) {
+        return {
+          status: "already_used",
+          reason: `Ticket ${bundle.terms.ticketHex} has already been consumed on-chain`,
+        };
+      }
+      const prep = await prepareExitTransaction(rpcServer, relayer.publicKey(), bundle, {
+        timeoutSeconds: 15,
+        maxResourceFeeStroops: MAX_RESOURCE_FEE_STROOPS,
+      });
+      if (!prep.ok) {
+        return {
+          status: "preflight_rejected",
+          reason: prep.reason,
+          retryable: prep.retryable,
+          contractErrorCode: prep.contractErrorCode,
+          errorName: prep.errorName,
+        };
+      }
+      return { status: "ready" };
+    },
     executeLand: async (bundle) => {
       // Bound inline confirmation poll strictly under Vercel's 25s proxy timeout
       const result = await tryLand(rpcServer, relayer, bundle, {
+        skipStatusPrecheck: true,
         timeoutSeconds: 15,
         pollIntervalMs: 2000,
         maxPollAttempts: 4,

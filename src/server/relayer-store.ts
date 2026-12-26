@@ -20,6 +20,7 @@ export interface SpendRecord {
   ts: number;
   stroops: string;
   status: "reserved" | "reconciled";
+  signer?: string;
 }
 
 interface WalCheckpointHeader {
@@ -36,6 +37,7 @@ type SpendWalLine =
       id: string;
       ts: number;
       stroops?: string;
+      signer?: string;
     };
 
 type ExitsWalLine =
@@ -374,6 +376,10 @@ export function parseSpendSnapshot(filePath: string): ParsedSnapshot<SpendRecord
       ts: (entry as SpendRecord).ts,
       stroops: (entry as SpendRecord).stroops,
       status: statusRaw === "reserved" ? "reserved" : "reconciled",
+      ...(typeof (entry as SpendRecord).signer === "string" &&
+      (entry as SpendRecord).signer!.length > 0
+        ? { signer: (entry as SpendRecord).signer }
+        : {}),
     });
   }
   if (sha256 !== null && sha256Payload(out) !== sha256) {
@@ -465,6 +471,9 @@ function replaySpendWalStrict(
         ts: ev.ts,
         stroops: ev.stroops,
         status: "reserved",
+        ...(typeof ev.signer === "string" && ev.signer.length > 0
+          ? { signer: ev.signer }
+          : {}),
       });
     } else if (ev.op === "reconcile") {
       if (!isStrictIntegerString(ev.stroops)) {
@@ -476,6 +485,7 @@ function replaySpendWalStrict(
         ts: prev?.ts ?? ev.ts,
         stroops: ev.stroops,
         status: "reconciled",
+        ...(prev?.signer ? { signer: prev.signer } : {}),
       });
     } else if (ev.op === "release") {
       byId.delete(ev.id);
@@ -770,6 +780,19 @@ export class RelayerStore {
             : primary.items;
           this.hydrateExits(currentItems);
           this.activeExitsCheckpointId = primary.checkpointId;
+          // Heal any interrupted post-save WAL rotation (if saveExits crashed after updating
+          // primary + backup to C1 but before rotating WAL from C0 -> C1) so backup+WAL stay aligned.
+          if (hasWal && hasBackup && primary.checkpointId) {
+            try {
+              const walLines = readWalLinesStrict(this.exitsWalFile, "exits");
+              const header = walLines[0];
+              if (isCheckpointHeader(header) && header.checkpointId !== primary.checkpointId) {
+                this.writeExitsCheckpointPair(currentItems);
+              }
+            } catch {
+              // Handled by outer catch if WAL is unreadable.
+            }
+          }
         }
       } catch (err) {
         const reason = err instanceof Error ? err.message : "Corrupt exits.json";
@@ -911,7 +934,18 @@ export class RelayerStore {
     return total;
   }
 
-  reserveSpend(stroops: bigint, now = Date.now()): string {
+  getDailySpentForSigner(signer: string, now = Date.now()): bigint {
+    this.pruneSpendRecords(now);
+    let total = 0n;
+    for (const r of this.spendRecords) {
+      if (r.signer === signer) {
+        total += BigInt(r.stroops);
+      }
+    }
+    return total;
+  }
+
+  reserveSpend(stroops: bigint, signer?: string, now = Date.now()): string {
     this.pruneSpendRecords(now);
     this.ensureSpendWalInitialized();
     const id = `${now}-${crypto.randomBytes(6).toString("hex")}`;
@@ -921,6 +955,7 @@ export class RelayerStore {
       id,
       ts: now,
       stroops: stroops.toString(),
+      ...(signer ? { signer } : {}),
     } satisfies SpendWalLine);
     // 2. Update in-memory list and primary snapshot (keeping .bak pinned to WAL Line 1 checkpoint)
     this.spendRecords.push({
@@ -928,6 +963,7 @@ export class RelayerStore {
       ts: now,
       stroops: stroops.toString(),
       status: "reserved",
+      ...(signer ? { signer } : {}),
     });
     this.writePrimarySpendSnapshot();
     return id;

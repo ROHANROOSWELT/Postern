@@ -15,20 +15,42 @@ import { RelayerStore, exitStoreKey } from "./relayer-store.js";
 export type { StoredExit };
 export { exitStoreKey };
 
+export type PreflightExitResult =
+  | { status: "ready" }
+  | { status: "cancelled" | "expired" | "already_used"; reason: string }
+  | {
+      status: "preflight_rejected";
+      reason: string;
+      retryable: boolean;
+      contractErrorCode?: number;
+      errorName?: string;
+    };
+
 export interface RelayerAppOptions {
   dataDir: string;
   relayerPublicKey: string;
   getLatestLedger: () => Promise<number>;
   readPoolCash: (target: string, token: string) => Promise<bigint | null>;
+  /**
+   * Optional read-only preflight hook executed OUTSIDE the fee-payer `submissionChain` mutex
+   * so failing preflights never stall concurrent incoming requests or broadcasts.
+   */
+  preflightExit?: (bundle: SignedExitBundle) => Promise<PreflightExitResult>;
   executeLand: (bundle: SignedExitBundle) => Promise<TryLandResult>;
   /** Pin hosted relayer to a single Postern contract ID (prevents fee-draining custom contracts). */
   allowedPosternId?: string;
+  /** Optional allowlist of target pool contract IDs accepted by the hosted relayer. */
+  allowedTargetIds?: string[];
+  /** Optional allowlist of pinned target Wasm hashes (`terms.codeHex`) accepted by the hosted relayer. */
+  allowedTargetWasmHashes?: string[];
   /** Cap accepted bundle expiry horizon (ledgers ahead of latestObservedLedger; default 17,280 = ~24h). */
   maxExpiryLedgers?: number;
   /** Cap consecutive failed on-chain submissions per exit before refusing (default 3). */
   maxOnChainFailures?: number;
   /** Durable rolling 24h aggregate spend cap in stroops across all sponsored exits (default 50,000,000 = 5 XLM). */
   maxDailySpendStroops?: bigint;
+  /** Durable rolling 24h per-signer spend sub-cap in stroops (default 10,000,000 = 1 XLM). */
+  maxDailySpendPerSignerStroops?: bigint;
   /** Maximum fee reserved before each send and retained if unresolved (default 2,100,000 stroops = 0.21 XLM). */
   maxFeePerTxStroops?: bigint;
   /** @deprecated Alias for maxFeePerTxStroops. */
@@ -231,9 +253,19 @@ async function readJsonBody(
 
 export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
   const allowedPosternId = options.allowedPosternId?.trim() || undefined;
+  const allowedTargetIds =
+    options.allowedTargetIds && options.allowedTargetIds.length > 0
+      ? new Set(options.allowedTargetIds.map((s) => s.trim()).filter(Boolean))
+      : null;
+  const allowedTargetWasmHashes =
+    options.allowedTargetWasmHashes && options.allowedTargetWasmHashes.length > 0
+      ? new Set(options.allowedTargetWasmHashes.map((s) => s.trim().toLowerCase()).filter(Boolean))
+      : null;
   const maxExpiryLedgers = Math.max(5, options.maxExpiryLedgers ?? 17_280);
   const maxOnChainFailures = Math.max(1, options.maxOnChainFailures ?? 3);
   const maxDailySpendStroops = options.maxDailySpendStroops ?? 50_000_000n; // 5 XLM/24h
+  const maxDailySpendPerSignerStroops =
+    options.maxDailySpendPerSignerStroops ?? 10_000_000n; // 1 XLM/24h per signer
   const maxFeePerTxStroops =
     options.maxFeePerTxStroops ?? options.estimatedSpendPerTxStroops ?? 2_100_000n; // 0.21 XLM max reservation per tx
   const spendWindowMs = Math.max(1000, options.spendWindowMs ?? 24 * 60 * 60 * 1000);
@@ -390,6 +422,19 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
         error: `Unsupported Postern contract ID. Expected ${allowedPosternId}.`,
       };
     }
+    if (allowedTargetIds || allowedTargetWasmHashes) {
+      const targetAllowed = allowedTargetIds?.has(bundle.target) ?? false;
+      const wasmAllowed =
+        allowedTargetWasmHashes?.has(bundle.terms.codeHex.toLowerCase()) ?? false;
+      if (!targetAllowed && !wasmAllowed) {
+        return {
+          ok: false,
+          status: 400,
+          error:
+            "Target contract is not allowlisted on this hosted relayer. Self-relay custom contracts via npm run watch.",
+        };
+      }
+    }
     let currentLedger = latestObservedLedger;
     try {
       currentLedger = await options.getLatestLedger();
@@ -444,11 +489,48 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     inFlightKeys.add(key);
 
     try {
+      // 1. Run read-only preflight OUTSIDE the fee-payer `submissionChain` mutex so
+      //    failing/slow simulations never head-of-line block concurrent submissions!
+      if (options.preflightExit) {
+        try {
+          const pre = await options.preflightExit(item.bundle);
+          if (item.state !== "watching") return item;
+          if (pre.status !== "ready") {
+            item.attempts += 1;
+            item.updatedAt = Date.now();
+            if (pre.status === "cancelled" || pre.status === "expired") {
+              item.state = pre.status;
+              item.lastReason = pre.reason;
+            } else if (pre.status === "already_used") {
+              item.state = "used";
+              item.lastReason = pre.reason;
+            } else if (pre.status === "preflight_rejected") {
+              item.lastReason = pre.errorName
+                ? `#${pre.contractErrorCode} ${pre.errorName}: ${pre.reason}`
+                : pre.reason;
+              if (!pre.retryable) {
+                item.state = "refused";
+              }
+            }
+            if (persist) saveExits();
+            return item;
+          }
+        } catch (err) {
+          item.attempts += 1;
+          item.updatedAt = Date.now();
+          item.lastReason =
+            err instanceof Error ? err.message.split("\n")[0] : "Relayer preflight RPC error";
+          if (persist) saveExits();
+          return item;
+        }
+      }
+
+      // 2. Only acquire the serialized fee-payer sequence mutex when ready to reserve & broadcast
       return await runSerialized(async () => {
         if (store.getStateLoadError() !== null) return item;
         if (item.state !== "watching") return item;
 
-        // Enforce durable rolling aggregate sponsor budget via pre-send max-fee reservation
+        // Enforce durable rolling aggregate AND per-signer sponsor budgets via pre-send max-fee reservation
         const spent = store.pruneSpendRecords();
         if (spent + maxFeePerTxStroops > maxDailySpendStroops) {
           item.lastReason = `Relayer daily sponsorship budget reached (${spent}/${maxDailySpendStroops} stroops reserved/spent). Self-relay via npm run watch.`;
@@ -456,8 +538,15 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
           if (persist) saveExits();
           return item;
         }
+        const signerSpent = store.getDailySpentForSigner(item.bundle.signer);
+        if (signerSpent + maxFeePerTxStroops > maxDailySpendPerSignerStroops) {
+          item.lastReason = `Per-signer daily sponsorship sub-cap reached (${signerSpent}/${maxDailySpendPerSignerStroops} stroops). Self-relay via npm run watch.`;
+          item.updatedAt = Date.now();
+          if (persist) saveExits();
+          return item;
+        }
 
-        const reservationId = store.reserveSpend(maxFeePerTxStroops);
+        const reservationId = store.reserveSpend(maxFeePerTxStroops, item.bundle.signer);
         item.attempts += 1;
         item.updatedAt = Date.now();
         try {

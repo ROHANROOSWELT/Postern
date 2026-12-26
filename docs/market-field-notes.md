@@ -25,7 +25,7 @@ Reproduce live anytime via `node scripts/market/stellar-tam.mjs`. Snapshot captu
 | Blend V2 Pool | Reserve | Live TVL (USD) | Live APY |
 | :--- | :--- | ---: | ---: |
 | Fixed v2.1 Pool | **XLM** | $83,867,699 | 0.02% |
-| Fixed Pool | **USDC** | $8,616,775 | 0.06% |
+| Fixed Pool | **USDC** | $8,616,775 | 0.00% |
 | Fixed v2.1 Pool | **USDC** *(primary wedge)* | **$1,494,229** | **6.58%** |
 | Fixed Pool | XLM | $70,124 | 0.00% |
 | YieldBlox Pool | XLM | $61,668 | 0.00% |

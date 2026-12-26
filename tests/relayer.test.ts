@@ -13,6 +13,8 @@ import {
   TransactionBuilder,
   nativeToScVal,
 } from "@stellar/stellar-sdk";
+import { BLEND_V2_TESTNET_POOL_ID } from "../src/adapters/blend.js";
+import { DEMO_POOL_WASM_HASH } from "../src/demo-network.js";
 import { buildExit, signExit } from "../src/sdk/index.js";
 import type { SignedExitBundle, TryLandResult } from "../src/sdk/types.js";
 import { createRelayerApp, type RelayerApp } from "../src/server/relayer-http.js";
@@ -814,5 +816,199 @@ describe("Relayer HTTP hardening", () => {
     });
     expect(rLandDegraded.status).toBe(503);
     expect(sendCount).toBe(sendsBeforeDegraded); // manual /land refused to submit while degraded!
+  });
+
+  it("enforces target/Wasm allowlist, per-signer daily spend sub-cap, and non-blocking read-only preflights", async () => {
+    const signerA = Keypair.random();
+    const signerB = Keypair.random();
+    const order: string[] = [];
+
+    const { baseUrl } = await startTestRelayer({
+      allowedTargetIds: [BLEND_V2_TESTNET_POOL_ID],
+      allowedTargetWasmHashes: [DEMO_POOL_WASM_HASH],
+      maxDailySpendStroops: 1_000_000n,
+      maxDailySpendPerSignerStroops: 250_000n,
+      maxFeePerTxStroops: 200_000n,
+      preflightExit: async (bundle) => {
+        if (bundle.terms.ticketHex === "d1".repeat(32)) {
+          // Slow failing preflight (160ms) — must NOT block fast concurrent exit!
+          await new Promise((r) => setTimeout(r, 160));
+          order.push("slow-preflight-done");
+          return {
+            status: "preflight_rejected",
+            retryable: true,
+            contractErrorCode: 10,
+            errorName: "GainBelowFloor",
+            reason: "Waiting for cash",
+          };
+        }
+        return { status: "ready" };
+      },
+      executeLand: async (bundle): Promise<TryLandResult> => {
+        order.push(`land-${bundle.terms.ticketHex.slice(0, 2)}`);
+        return {
+          status: "landed",
+          txHash: "dd".repeat(32),
+          ledger: 6_500_010,
+          gain: 100_0000000n,
+          feePayer: Keypair.random().publicKey(),
+          authEntryXdr: bundle.authEntryXdr,
+          envelopeXdr: "",
+          resultXdr: "",
+          resultMetaXdr: "",
+        };
+      },
+    });
+
+    // 1. Unallowlisted target AND unallowlisted Wasm hash -> 400 rejected before entering queue
+    const evilBundle = await makeSignedBundle(signerA, "d0".repeat(32), 6_510_000);
+    const rEvil = await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bundle: evilBundle }),
+    });
+    expect(rEvil.status).toBe(400);
+    expect(((await rEvil.json()) as { error: string }).error).toMatch(/not allowlisted/i);
+
+    // Build allowlisted fixture bundles (using DEMO_POOL_WASM_HASH)
+    async function makeAllowlisted(signer: Keypair, ticket: string) {
+      const built = buildExit({
+        posternId: POSTERN_ID,
+        signer: signer.publicKey(),
+        target: POOL_ID,
+        func: "withdraw",
+        args: [
+          Address.fromString(signer.publicKey()).toScVal(),
+          nativeToScVal(100_0000000n, { type: "i128" }),
+        ],
+        terms: {
+          token: TOKEN_ID,
+          minGain: 99_0000000n,
+          cashBelow: null,
+          code: DEMO_POOL_WASM_HASH,
+          validUntil: 6_510_000,
+          ticket,
+        },
+      });
+      return signExit(built, signer);
+    }
+
+    // 2. Slow failing preflight runs OUTSIDE submissionChain -> fast exit lands BEFORE slow preflight ends!
+    const slowBundle = await makeAllowlisted(signerA, "d1".repeat(32));
+    const fastBundle = await makeAllowlisted(signerA, "d2".repeat(32));
+    const [rSlow, rFast] = await Promise.all([
+      fetch(`${baseUrl}/api/exits`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bundle: slowBundle }),
+      }),
+      new Promise<Response>((resolve) =>
+        setTimeout(() => {
+          void fetch(`${baseUrl}/api/exits`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ bundle: fastBundle }),
+          }).then(resolve);
+        }, 20),
+      ),
+    ]);
+    expect(rSlow.status).toBe(200);
+    expect(rFast.status).toBe(200);
+    expect(order[0]).toBe("land-d2");
+    expect(order[1]).toBe("slow-preflight-done");
+
+    // 3. Signer A already spent 200k / 250k per-signer sub-cap -> 2nd send blocked, while Signer B still lands!
+    const signerASecond = await makeAllowlisted(signerA, "d3".repeat(32));
+    const signerBFirst = await makeAllowlisted(signerB, "d4".repeat(32));
+    const rA2 = await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bundle: signerASecond }),
+    });
+    const dA2 = (await rA2.json()) as { exit: { state: string; lastReason: string } };
+    expect(dA2.exit.state).toBe("watching");
+    expect(dA2.exit.lastReason).toMatch(/per-signer daily sponsorship sub-cap/i);
+
+    const rB1 = await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bundle: signerBFirst }),
+    });
+    const dB1 = (await rB1.json()) as { exit: { state: string } };
+    expect(dB1.exit.state).toBe("landed");
+  });
+
+  it("ignores spoofed or omitted unsigned bundle.adapter so Blend V2 and fixture pools cannot bypass cash dedup", async () => {
+    const signer = Keypair.random();
+    const blendSpoofed = await signExit(
+      buildExit({
+        posternId: POSTERN_ID,
+        signer: signer.publicKey(),
+        target: BLEND_V2_TESTNET_POOL_ID,
+        func: "submit",
+        adapter: "sep-56", // Unsigned spoof attempting to bypass pool-cash dedup!
+        args: [Address.fromString(signer.publicKey()).toScVal()],
+        terms: {
+          token: TOKEN_ID,
+          minGain: 100_0000000n,
+          cashBelow: null,
+          code: CODE_HEX,
+          validUntil: 6_510_000,
+          ticket: "e5".repeat(32),
+        },
+      }),
+      signer,
+    );
+    const fixtureOmitted = await signExit(
+      buildExit({
+        posternId: POSTERN_ID,
+        signer: signer.publicKey(),
+        target: POOL_ID,
+        func: "withdraw",
+        // adapter intentionally omitted
+        args: [Address.fromString(signer.publicKey()).toScVal()],
+        terms: {
+          token: TOKEN_ID,
+          minGain: 100_0000000n,
+          cashBelow: null,
+          code: DEMO_POOL_WASM_HASH,
+          validUntil: 6_510_000,
+          ticket: "e6".repeat(32),
+        },
+      }),
+      signer,
+    );
+
+    const dispatched: string[] = [];
+    const stats = await runDeduplicatedLedgerTick({
+      ledger: 6_500_000,
+      items: [
+        {
+          ticketHex: blendSpoofed.terms.ticketHex,
+          bundle: blendSpoofed,
+          state: "watching",
+          addedAt: Date.now(),
+          updatedAt: Date.now(),
+          attempts: 0,
+        },
+        {
+          ticketHex: fixtureOmitted.terms.ticketHex,
+          bundle: fixtureOmitted,
+          state: "watching",
+          addedAt: Date.now(),
+          updatedAt: Date.now(),
+          attempts: 0,
+        },
+      ],
+      readPoolCash: async () => 0n,
+      onActionable: async (item) => {
+        dispatched.push(item.ticketHex);
+      },
+    });
+
+    // Both MUST be skipped by pool-cash dedup despite spoofed/omitted unsigned adapter!
+    expect(dispatched).toEqual([]);
+    expect(stats.skippedByCashCache).toBe(2);
+    expect(stats.actionableCandidates).toBe(0);
   });
 });
