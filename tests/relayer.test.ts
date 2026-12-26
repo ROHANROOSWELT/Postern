@@ -3,13 +3,14 @@ import os from "node:os";
 import path from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   Account,
   Address,
   Keypair,
   Networks,
   Operation,
+  SorobanDataBuilder,
   StrKey,
   TransactionBuilder,
   nativeToScVal,
@@ -1896,9 +1897,9 @@ describe("Relayer HTTP hardening", () => {
     const bundleA = await makeSignedBundle(signer, "9e".repeat(32), 6_510_000);
     const bundleB = await makeSignedBundle(signer, "9f".repeat(32), 6_510_000);
 
-    const makePreparedFor = (bundle: SignedExitBundle) =>
+    const makePreparedFor = (bundle: SignedExitBundle, resourceFee = 40_000n, totalFee = "50000") =>
       new TransactionBuilder(new Account(feePayer.publicKey(), "100"), {
-        fee: "50000",
+        fee: totalFee,
         networkPassphrase: Networks.TESTNET,
       })
         .addOperation(
@@ -1907,13 +1908,15 @@ describe("Relayer HTTP hardening", () => {
             auth: [xdr.SorobanAuthorizationEntry.fromXDR(bundle.authEntryXdr, "base64")],
           }),
         )
+        .setSorobanData(new SorobanDataBuilder().setResourceFee(resourceFee).build())
         .setTimeout(30)
         .build();
 
-    const preparedA = makePreparedFor(bundleA);
+    const preparedA = makePreparedFor(bundleA, 40_000n, "50000");
 
-    // 1. Exact matching bundleA + minResourceFee <= cap -> 0 simulateTransaction calls, AND onSubmitted runs BEFORE sendTransaction!
+    // 1. Exact matching bundleA + encoded resourceFee <= cap -> 0 simulateTransaction calls, AND onSubmitted runs BEFORE sendTransaction!
     let simulateCalls = 0;
+    let sendCalls = 0;
     const callOrder: string[] = [];
     let submittedHash = "";
     const fakeServer = {
@@ -1928,6 +1931,7 @@ describe("Relayer HTTP hardening", () => {
         };
       },
       sendTransaction: async () => {
+        sendCalls += 1;
         callOrder.push("sendTransaction");
         return { status: "PENDING" };
       },
@@ -1965,6 +1969,7 @@ describe("Relayer HTTP hardening", () => {
 
     // 2. Passing bundleA's prepared tx when landing bundleB -> MUST NOT submit bundleA; falls back to fresh simulateTransaction!
     simulateCalls = 0;
+    sendCalls = 0;
     const resMismatch = await tryLand(
       fakeServer as unknown as Parameters<typeof tryLand>[0],
       feePayer,
@@ -1972,28 +1977,34 @@ describe("Relayer HTTP hardening", () => {
       {
         skipStatusPrecheck: true,
         maxResourceFeeStroops: 100_000n,
-        prepared: { transaction: makePreparedFor(bundleA), minResourceFee: "40000" },
+        prepared: { transaction: makePreparedFor(bundleA, 40_000n, "50000"), minResourceFee: "40000" },
       },
     );
     expect(simulateCalls).toBe(1);
+    expect(sendCalls).toBe(0);
     expect(resMismatch.status).toBe("preflight_rejected");
 
-    // 3. Matching prepared tx whose minResourceFee exceeds maxResourceFeeStroops -> fails closed non-retryable without sending!
+    // 3. Spoofed low minResourceFee ("500") on an envelope actually encoding 5,000,000 stroops resourceFee -> rejected BEFORE sendTransaction!
     simulateCalls = 0;
-    const resTooExpensive = await tryLand(
+    sendCalls = 0;
+    const resSpoofedFee = await tryLand(
       fakeServer as unknown as Parameters<typeof tryLand>[0],
       feePayer,
       bundleA,
       {
         skipStatusPrecheck: true,
-        maxResourceFeeStroops: 30_000n,
-        prepared: { transaction: makePreparedFor(bundleA), minResourceFee: "40000" },
+        maxResourceFeeStroops: 1_000n,
+        prepared: {
+          transaction: makePreparedFor(bundleA, 5_000_000n, "5100000"),
+          minResourceFee: "500",
+        },
       },
     );
     expect(simulateCalls).toBe(0);
-    expect(resTooExpensive.status).toBe("preflight_rejected");
-    if (resTooExpensive.status === "preflight_rejected") {
-      expect(resTooExpensive.retryable).toBe(false);
+    expect(sendCalls).toBe(0);
+    expect(resSpoofedFee.status).toBe("preflight_rejected");
+    if (resSpoofedFee.status === "preflight_rejected") {
+      expect(resSpoofedFee.retryable).toBe(false);
     }
   });
 
@@ -2164,5 +2175,96 @@ describe("Relayer HTTP hardening", () => {
     expect(app.exits.get(`${signer.publicKey()}:${bLost.terms.ticketHex}`)?.pendingTxHash).toBe(
       txHashLost,
     );
+  });
+
+  it("truncates uncommitted WAL bytes when fsyncSync throws after writeSync so a 503-aborted registration never resurrects on restart", async () => {
+    const signer = Keypair.random();
+    const feePayer = Keypair.random();
+
+    const { app, baseUrl, dataDir } = await startTestRelayer({
+      preflightExit: async () => ({
+        status: "preflight_rejected",
+        retryable: true,
+        contractErrorCode: 10,
+        errorName: "GainBelowFloor",
+        reason: "Waiting",
+      }),
+    });
+
+    // Establish initial genesis backup+WAL pair cleanly
+    app.saveExits();
+
+    // Inject an fsync error right after writeSync writes the WAL snapshot line
+    const fsyncSpy = vi.spyOn(fs, "fsyncSync").mockImplementation(() => {
+      throw new Error("Simulated EIO on WAL fsync");
+    });
+    cleanups.push(() => fsyncSpy.mockRestore());
+
+    const bundle = await makeSignedBundle(signer, "3a".repeat(32), 6_510_000);
+    const res = await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bundle }),
+    });
+    fsyncSpy.mockRestore();
+
+    expect(res.status).toBe(503);
+    expect(app.exits.size).toBe(0);
+
+    // Restart MUST replay 0 exits (uncommitted bytes were truncated back to pre-append offset!)
+    const restarted = createRelayerApp({
+      dataDir,
+      relayerPublicKey: feePayer.publicKey(),
+      getLatestLedger: async () => 6_500_005,
+      readPoolCash: async () => 0n,
+      executeLand: async () => {
+        throw new Error("unused");
+      },
+    });
+    restarted.loadExits();
+    expect(restarted.getStateLoadError()).toBeNull();
+    expect(restarted.exits.size).toBe(0);
+  });
+
+  it("aborts broadcast before sendTransaction if checkpoint compaction degrades the store during pre-broadcast onSubmitted persistence", async () => {
+    const signer = Keypair.random();
+    const feePayer = Keypair.random();
+    let broadcastAttempts = 0;
+
+    const { app, dataDir } = await startTestRelayer({
+      getLatestLedger: async () => 6_500_005,
+      readPoolCash: async () => 500_0000000n,
+      executeLand: async (_bundle, hooks) => {
+        await hooks?.onSubmitted?.({
+          txHash: "22".repeat(32),
+          envelopeXdr: "",
+          feePayer: feePayer.publicKey(),
+        });
+        // Must NEVER reach here if onSubmitted saw store degradation!
+        broadcastAttempts += 1;
+        throw new Error("broadcast should have been aborted before sendTransaction");
+      },
+    });
+
+    const bundle = await makeSignedBundle(signer, "3b".repeat(32), 6_510_000);
+    const key = `${signer.publicKey()}:${bundle.terms.ticketHex}`;
+    app.exits.set(key, {
+      ticketHex: bundle.terms.ticketHex,
+      bundle,
+      state: "watching",
+      addedAt: Date.now(),
+      updatedAt: Date.now(),
+      attempts: 0,
+    });
+    app.saveExits();
+
+    // Force checkpoint compaction failure onto exits.json during pre-broadcast onSubmitted
+    const exitsPath = path.join(dataDir, "exits.json");
+    fs.rmSync(exitsPath, { force: true });
+    fs.mkdirSync(exitsPath);
+
+    await app.attemptExit(app.exits.get(key)!, true);
+    expect(broadcastAttempts).toBe(0);
+    expect(app.getStateLoadError()).toMatch(/checkpoint compaction failed/i);
   });
 });

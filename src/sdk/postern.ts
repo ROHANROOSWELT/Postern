@@ -456,14 +456,30 @@ export async function tryLand(
     if (!matchesBundle || !matchesFeePayer) {
       tx = undefined;
     } else if (options.maxResourceFeeStroops !== undefined) {
-      if (options.prepared?.minResourceFee === undefined) {
+      // Read the ACTUAL encoded Soroban resourceFee & envelope fee directly from the
+      // Transaction XDR rather than trusting caller-supplied metadata (`minResourceFee`).
+      const env = tx.toEnvelope();
+      const txExt =
+        env.type === "envelopeTypeTx"
+          ? env.v1.tx.ext
+          : env.type === "envelopeTypeTxV0"
+            ? undefined
+            : undefined;
+      if (!txExt || txExt.type !== "sorobanData") {
+        // Not a Soroban-assembled transaction -> force fresh simulation
         tx = undefined;
       } else {
-        const preparedResourceFee = BigInt(options.prepared.minResourceFee);
-        if (preparedResourceFee > options.maxResourceFeeStroops) {
+        const encodedResourceFee = BigInt(txExt.sorobanData.resourceFee.toString());
+        const baseInclusionFee = BigInt(options.fee ?? "100000");
+        const encodedTotalFee = BigInt(tx.fee);
+        const maxAllowedTotalFee = options.maxResourceFeeStroops + baseInclusionFee;
+        if (
+          encodedResourceFee > options.maxResourceFeeStroops ||
+          encodedTotalFee > maxAllowedTotalFee
+        ) {
           return {
             status: "preflight_rejected",
-            reason: `Simulated resource fee (${preparedResourceFee} stroops) exceeds relayer safety cap (${options.maxResourceFeeStroops} stroops).`,
+            reason: `Encoded transaction fee (resourceFee=${encodedResourceFee}, totalFee=${encodedTotalFee} stroops) exceeds relayer safety cap (${options.maxResourceFeeStroops} stroops).`,
             retryable: false,
           };
         }

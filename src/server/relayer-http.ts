@@ -887,9 +887,13 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
               item.pendingSubmittedAt = Date.now();
               item.updatedAt = Date.now();
               if (persist) {
-                // Persist pendingTxHash synchronously BEFORE broadcast; throw if WAL commit fails
+                // Persist pendingTxHash synchronously BEFORE broadcast; abort broadcast if
+                // WAL commit fails OR if checkpoint compaction degraded the store!
                 saveExits();
                 pendingPersistedBeforeSend = true;
+                if (store.getStateLoadError() !== null) {
+                  throw new Error(store.getStateLoadError()!);
+                }
               }
             },
           });

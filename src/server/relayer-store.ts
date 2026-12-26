@@ -177,14 +177,33 @@ function appendLineSync(dataDir: string, filePath: string, lineObj: unknown) {
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const existed = fs.existsSync(filePath);
   const fd = fs.openSync(filePath, "a", 0o600);
+  const prevSize = fs.fstatSync(fd).size;
   try {
     fs.writeSync(fd, `${JSON.stringify(lineObj)}\n`, undefined, "utf8");
     fs.fsyncSync(fd);
+  } catch (err) {
+    // Roll back any un-fsynced bytes so a failed WAL append can NEVER resurrect on restart.
+    try {
+      fs.ftruncateSync(fd, prevSize);
+      fs.fsyncSync(fd);
+    } catch {
+      // Best-effort truncate; original write/fsync error still propagates.
+    }
+    throw err;
   } finally {
     fs.closeSync(fd);
   }
   if (!existed) {
-    fsyncDirectorySync(dataDir);
+    try {
+      fsyncDirectorySync(dataDir);
+    } catch (err) {
+      try {
+        fs.rmSync(filePath, { force: true });
+      } catch {
+        // Best-effort cleanup of newly created WAL file if dir fsync failed.
+      }
+      throw err;
+    }
   }
 }
 

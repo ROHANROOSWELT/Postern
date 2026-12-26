@@ -127,8 +127,8 @@ export interface TryLandOptions {
     minResourceFee?: string;
   };
   /**
-   * Invoked immediately after `sendTransaction` accepts the signed envelope (before polling
-   * for confirmation) so callers can durably persist `txHash` for crash/timeout recovery.
+   * Invoked immediately BEFORE `sendTransaction` broadcasts the signed envelope so callers
+   * can durably persist `txHash` and `envelopeXdr` for crash / lost-response receipt recovery.
    */
   onSubmitted?: (info: {
     txHash: string;
