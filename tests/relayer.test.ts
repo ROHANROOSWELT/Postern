@@ -27,6 +27,7 @@ import {
 } from "../src/sdk/index.js";
 import type { SignedExitBundle, TryLandResult } from "../src/sdk/types.js";
 import { createRelayerApp, type RelayerApp } from "../src/server/relayer-http.js";
+import { RelayerStore } from "../src/server/relayer-store.js";
 import { runDeduplicatedLedgerTick } from "../src/server/relayer-engine.js";
 import vercelProxyHandler from "../api/relayer.js";
 
@@ -2371,5 +2372,86 @@ describe("Relayer HTTP hardening", () => {
     restarted.loadExits();
     expect(restarted.getStateLoadError()).toBeNull();
     expect(restarted.exits.size).toBe(0);
+  });
+
+  it("cleans up orphaned genesis backup files when initial WAL creation fails on an empty store (exits & spend-budget)", async () => {
+    const signer = Keypair.random();
+    const feePayer = Keypair.random();
+
+    // Case A: Empty exits store -> fail the 2nd writeSync (initial exits.wal.jsonl header) after 1st writeSync (exits.json.bak) succeeds!
+    const { app, baseUrl, dataDir } = await startTestRelayer({
+      preflightExit: async () => ({
+        status: "preflight_rejected",
+        retryable: true,
+        contractErrorCode: 10,
+        errorName: "GainBelowFloor",
+        reason: "Waiting",
+      }),
+    });
+
+    const realWriteSync = fs.writeSync.bind(fs);
+    let writeCount = 0;
+    const writeSpyA = vi
+      .spyOn(fs, "writeSync")
+      .mockImplementation(((fd: number, buf: Buffer | string, offset?: number, length?: number) => {
+        writeCount += 1;
+        if (writeCount === 1) {
+          return realWriteSync(fd, buf as Buffer, offset ?? 0, length);
+        }
+        return 0; // Short write failure on genesis WAL checkpoint creation
+      }) as typeof fs.writeSync);
+    cleanups.push(() => writeSpyA.mockRestore());
+
+    const bundle = await makeSignedBundle(signer, "1e".repeat(32), 6_510_000);
+    const res = await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bundle }),
+    });
+    writeSpyA.mockRestore();
+
+    expect(res.status).toBe(503);
+    expect(app.exits.size).toBe(0);
+    expect(fs.existsSync(path.join(dataDir, "exits.json.bak"))).toBe(false);
+
+    const restartedA = createRelayerApp({
+      dataDir,
+      relayerPublicKey: feePayer.publicKey(),
+      getLatestLedger: async () => 6_500_005,
+      readPoolCash: async () => 0n,
+      executeLand: async () => {
+        throw new Error("unused");
+      },
+    });
+    restartedA.loadExits();
+    expect(restartedA.getStateLoadError()).toBeNull();
+    expect(restartedA.exits.size).toBe(0);
+
+    // Case B: Empty spend store -> fail 2nd writeSync (initial spend-budget.wal.jsonl) after spend-budget.json.bak succeeds!
+    const spendDir = fs.mkdtempSync(path.join(os.tmpdir(), "postern-genesis-spend-"));
+    cleanups.push(() => fs.rmSync(spendDir, { recursive: true, force: true }));
+    const spendStore = new RelayerStore({ dataDir: spendDir });
+    spendStore.load();
+
+    let spendWriteCount = 0;
+    const writeSpyB = vi
+      .spyOn(fs, "writeSync")
+      .mockImplementation(((fd: number, buf: Buffer | string, offset?: number, length?: number) => {
+        spendWriteCount += 1;
+        if (spendWriteCount === 1) {
+          return realWriteSync(fd, buf as Buffer, offset ?? 0, length);
+        }
+        return 0; // Short write failure on genesis spend WAL creation
+      }) as typeof fs.writeSync);
+    cleanups.push(() => writeSpyB.mockRestore());
+
+    expect(() => spendStore.reserveSpend(100_000n, signer.publicKey())).toThrow(/short write/i);
+    writeSpyB.mockRestore();
+
+    expect(fs.existsSync(path.join(spendDir, "spend-budget.json.bak"))).toBe(false);
+    const restartedB = new RelayerStore({ dataDir: spendDir });
+    restartedB.load();
+    expect(restartedB.getStateLoadError()).toBeNull();
+    expect(restartedB.pruneSpendRecords()).toBe(0n);
   });
 });

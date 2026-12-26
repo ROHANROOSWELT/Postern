@@ -719,6 +719,10 @@ export class RelayerStore {
    * primary paired with a zero-byte WAL.
    */
   private writeSpendCheckpointPair(records: SpendRecord[]) {
+    const wasEmptyStore =
+      !fs.existsSync(this.spendFile) &&
+      !fs.existsSync(this.spendBackupFile) &&
+      !fs.existsSync(this.spendWalFile);
     const checkpointId = newCheckpointId();
     const sha256 = sha256Payload(records);
     const payload: VersionedSpendFile = {
@@ -728,12 +732,29 @@ export class RelayerStore {
       records,
     };
     atomicWriteJsonSync(this.dataDir, this.spendBackupFile, payload);
-    atomicWriteWalCheckpointSync(this.dataDir, this.spendWalFile, checkpointId, sha256);
+    try {
+      atomicWriteWalCheckpointSync(this.dataDir, this.spendWalFile, checkpointId, sha256);
+    } catch (err) {
+      // On a brand-new empty store, never leave an orphaned backup without a matching WAL.
+      if (wasEmptyStore) {
+        try {
+          fs.rmSync(this.spendBackupFile, { force: true });
+          fsyncDirectorySync(this.dataDir);
+        } catch {
+          // Best-effort cleanup; original write error still propagates.
+        }
+      }
+      throw err;
+    }
     atomicWriteJsonSync(this.dataDir, this.spendFile, payload);
     this.activeSpendCheckpointId = checkpointId;
   }
 
   private writeExitsCheckpointPair(items: StoredExit[]) {
+    const wasEmptyStore =
+      !fs.existsSync(this.exitsFile) &&
+      !fs.existsSync(this.exitsBackupFile) &&
+      !fs.existsSync(this.exitsWalFile);
     const checkpointId = newCheckpointId();
     const sha256 = sha256Payload(items);
     const payload: VersionedExitsFile = {
@@ -743,7 +764,19 @@ export class RelayerStore {
       exits: items,
     };
     atomicWriteJsonSync(this.dataDir, this.exitsBackupFile, payload);
-    atomicWriteWalCheckpointSync(this.dataDir, this.exitsWalFile, checkpointId, sha256);
+    try {
+      atomicWriteWalCheckpointSync(this.dataDir, this.exitsWalFile, checkpointId, sha256);
+    } catch (err) {
+      if (wasEmptyStore) {
+        try {
+          fs.rmSync(this.exitsBackupFile, { force: true });
+          fsyncDirectorySync(this.dataDir);
+        } catch {
+          // Best-effort cleanup; original write error still propagates.
+        }
+      }
+      throw err;
+    }
     atomicWriteJsonSync(this.dataDir, this.exitsFile, payload);
     this.activeExitsCheckpointId = checkpointId;
   }
@@ -1045,6 +1078,10 @@ export class RelayerStore {
       !fs.existsSync(this.exitsBackupFile) ||
       !fs.existsSync(this.exitsWalFile)
     ) {
+      const wasEmptyStore =
+        !fs.existsSync(this.exitsFile) &&
+        !fs.existsSync(this.exitsBackupFile) &&
+        !fs.existsSync(this.exitsWalFile);
       const genesisId = newCheckpointId();
       const genesisSha = sha256Payload([]);
       atomicWriteJsonSync(this.dataDir, this.exitsBackupFile, {
@@ -1053,7 +1090,20 @@ export class RelayerStore {
         sha256: genesisSha,
         exits: [],
       } satisfies VersionedExitsFile);
-      atomicWriteWalCheckpointSync(this.dataDir, this.exitsWalFile, genesisId, genesisSha);
+      try {
+        atomicWriteWalCheckpointSync(this.dataDir, this.exitsWalFile, genesisId, genesisSha);
+      } catch (err) {
+        // On a brand-new empty store, remove orphaned genesis backup so restart stays healthy.
+        if (wasEmptyStore) {
+          try {
+            fs.rmSync(this.exitsBackupFile, { force: true });
+            fsyncDirectorySync(this.dataDir);
+          } catch {
+            // Best-effort cleanup; original write error still propagates.
+          }
+        }
+        throw err;
+      }
       this.activeExitsCheckpointId = genesisId;
     }
 
