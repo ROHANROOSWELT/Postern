@@ -4,6 +4,7 @@
 
 **One-line pitch:** Auto-exit limit orders with a guaranteed payout floor for Stellar lenders — zero custody, zero admin keys, works on unmodified Blend V2 pools.
 
+- **Captioned Demo Video (1m 38s, 1080p):** https://youtu.be/kEkEZUTPj7A
 - **Live Cloud App (Vercel + Azure Relayer):** https://postern-phi.vercel.app
 - **30-Second Judge Guide:** [JUDGE.md](../JUDGE.md)
 - **Standalone SDK (`@postern/sdk` v0.1.21):** https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.21

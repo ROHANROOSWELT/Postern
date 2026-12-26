@@ -5,7 +5,7 @@
 ---
 
 ## Above-the-Fold DoraHacks Links (Paste in Exact Order)
-1. **90s Captioned Demo Video:** *(insert YouTube Unlisted/Public link once recorded)*
+1. **Captioned Demo Video (1m 38s, 1080p):** https://youtu.be/kEkEZUTPj7A
 2. **Live Cloud App (Testnet):** https://postern-phi.vercel.app · **[Blend Portfolio Embed Preview (No Wallet)](https://postern-phi.vercel.app/#embed)**
 3. **30-Second Judge Guide:** https://github.com/ROHANROOSWELT/Postern/blob/main/JUDGE.md
 4. **Immutable Testnet Contract:** `CBXSEN44U6VC7UXJWK46WWQQ7B5Z6DNUGS4AEGBDSYFK5H3MT5LWETQH`

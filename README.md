@@ -7,10 +7,12 @@
 *Pre-signed exit orders for unmodified Stellar Blend V2 and SEP-56 pools — one immutable 6.2 KB contract, zero vault, zero custody, zero admin keys.*
 
 [![Live App](https://img.shields.io/badge/Live_App-postern--phi.vercel.app-CBD0CC?style=for-the-badge&logo=vercel&logoColor=black)](https://postern-phi.vercel.app)
+[![Demo Video](https://img.shields.io/badge/Demo_Video-Watch_1m38s-EF4444?style=for-the-badge&logo=youtube&logoColor=white)](https://youtu.be/kEkEZUTPj7A)
 [![Judge Guide](https://img.shields.io/badge/Judge_Guide-Fast_Audit-94D2BD?style=for-the-badge)](JUDGE.md)
 [![SDK Release](https://img.shields.io/badge/%40postern%2Fsdk-v0.1.21-3B82F6?style=for-the-badge&logo=typescript&logoColor=white)](https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.21)
 [![Tests](https://img.shields.io/badge/Tests-86_Passing-22C55E?style=for-the-badge)](docs/security-model.md)
 
+**[🎬 Demo Video](https://youtu.be/kEkEZUTPj7A)** •
 **[🚀 Live App](https://postern-phi.vercel.app)** •
 **[🧩 Blend Embed Demo](https://postern-phi.vercel.app/#embed)** •
 **[⚡ Judge Guide](JUDGE.md)** •
