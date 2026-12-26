@@ -581,6 +581,12 @@ export class RelayerStore {
     }
   }
 
+  /**
+   * Seals an already-settled spend state into a matching checkpointId+sha256 triple.
+   * Writes backup -> WAL -> primary so an interruption at ANY step (including legacy
+   * migration from an empty WAL) leaves a resumable state and never leaves a checkpointed
+   * primary paired with a zero-byte WAL.
+   */
   private writeSpendCheckpointPair(records: SpendRecord[]) {
     const checkpointId = newCheckpointId();
     const sha256 = sha256Payload(records);
@@ -590,10 +596,25 @@ export class RelayerStore {
       sha256,
       records,
     };
-    atomicWriteJsonSync(this.dataDir, this.spendFile, payload);
     atomicWriteJsonSync(this.dataDir, this.spendBackupFile, payload);
     atomicWriteWalCheckpointSync(this.dataDir, this.spendWalFile, checkpointId, sha256);
+    atomicWriteJsonSync(this.dataDir, this.spendFile, payload);
     this.activeSpendCheckpointId = checkpointId;
+  }
+
+  private writeExitsCheckpointPair(items: StoredExit[]) {
+    const checkpointId = newCheckpointId();
+    const sha256 = sha256Payload(items);
+    const payload: VersionedExitsFile = {
+      schemaVersion: STORE_SCHEMA_VERSION,
+      checkpointId,
+      sha256,
+      exits: items,
+    };
+    atomicWriteJsonSync(this.dataDir, this.exitsBackupFile, payload);
+    atomicWriteWalCheckpointSync(this.dataDir, this.exitsWalFile, checkpointId, sha256);
+    atomicWriteJsonSync(this.dataDir, this.exitsFile, payload);
+    this.activeExitsCheckpointId = checkpointId;
   }
 
   private ensureSpendWalInitialized() {
@@ -707,18 +728,8 @@ export class RelayerStore {
             : primary.items;
         this.hydrateExits(currentItems);
         if (primary.checkpointId === null) {
-          const nextId = newCheckpointId();
-          const nextSha = sha256Payload(currentItems);
-          const payload: VersionedExitsFile = {
-            schemaVersion: STORE_SCHEMA_VERSION,
-            checkpointId: nextId,
-            sha256: nextSha,
-            exits: currentItems,
-          };
-          atomicWriteJsonSync(this.dataDir, this.exitsFile, payload);
-          atomicWriteJsonSync(this.dataDir, this.exitsBackupFile, payload);
-          atomicWriteWalCheckpointSync(this.dataDir, this.exitsWalFile, nextId, nextSha);
-          this.activeExitsCheckpointId = nextId;
+          // Crash-resumable migration: backup -> WAL -> primary (never leaves checkpointed primary + 0-byte WAL)
+          this.writeExitsCheckpointPair(currentItems);
         } else {
           this.activeExitsCheckpointId = primary.checkpointId;
         }

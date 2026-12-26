@@ -362,4 +362,105 @@ console.log(JSON.stringify({ status: res.status, ok: body.ok, degraded: body.deg
     // Restore valid WAL for cleanliness
     fs.writeFileSync(path.join(dir, "spend-budget.wal.jsonl"), validSpendWal, "utf8");
   });
+
+  it("resumes legacy migration cleanly across interruptions at every step for both spend and exit stores while preserving 503 for unmatched recovery", async () => {
+    const dir = mkDir();
+    const tsxBin = path.resolve(process.cwd(), "node_modules/.bin/tsx");
+    const httpUrl = path.resolve(process.cwd(), "src/server/relayer-http.ts");
+    const relayerPub = Keypair.random().publicKey();
+
+    const exitItem = await makeStoredExit("44".repeat(32));
+    const legacyExits = JSON.stringify({ schemaVersion: 1, exits: [exitItem] }, null, 2);
+    const legacySpend = JSON.stringify(
+      {
+        schemaVersion: 1,
+        records: [{ id: "leg-1", ts: Date.now(), stroops: "50000", status: "reconciled" }],
+      },
+      null,
+      2,
+    );
+
+    const probeScript = path.join(dir, "legacy-probe.mts");
+    fs.writeFileSync(
+      probeScript,
+      `
+import type { AddressInfo } from "node:net";
+import { createRelayerApp } from ${JSON.stringify(httpUrl)};
+const app = createRelayerApp({
+  dataDir: ${JSON.stringify(dir)},
+  relayerPublicKey: ${JSON.stringify(relayerPub)},
+  getLatestLedger: async () => 6500000,
+  readPoolCash: async () => 0n,
+  executeLand: async () => { throw new Error("unused"); },
+});
+app.loadExits();
+await new Promise<void>((r) => app.server.listen(0, "127.0.0.1", r));
+const port = (app.server.address() as AddressInfo).port;
+const res = await fetch(\`http://127.0.0.1:\${port}/health\`);
+const body = await res.json();
+app.server.close();
+console.log(JSON.stringify({ status: res.status, ok: body.ok, spent: body.dailySpendStroops, watched: body.watchedCount }));
+`,
+      "utf8",
+    );
+
+    // Interruption 1: crashed right after Step 1 (new checkpointed .bak written, WAL still 0-byte, primary still legacy)
+    fs.writeFileSync(path.join(dir, "exits.json"), legacyExits, "utf8");
+    fs.writeFileSync(
+      path.join(dir, "exits.json.bak"),
+      JSON.stringify({ schemaVersion: 1, checkpointId: "aa".repeat(16), exits: [exitItem] }),
+      "utf8",
+    );
+    fs.writeFileSync(path.join(dir, "exits.wal.jsonl"), "", "utf8");
+
+    fs.writeFileSync(path.join(dir, "spend-budget.json"), legacySpend, "utf8");
+    fs.writeFileSync(
+      path.join(dir, "spend-budget.json.bak"),
+      JSON.stringify({
+        schemaVersion: 1,
+        checkpointId: "bb".repeat(16),
+        records: [{ id: "leg-1", ts: Date.now(), stroops: "50000", status: "reconciled" }],
+      }),
+      "utf8",
+    );
+    fs.writeFileSync(path.join(dir, "spend-budget.wal.jsonl"), "", "utf8");
+
+    const afterStep1 = JSON.parse(
+      execFileSync(tsxBin, [probeScript], { cwd: process.cwd(), encoding: "utf8" }).trim(),
+    ) as { status: number; ok: boolean; spent: string; watched: number };
+    expect(afterStep1.status).toBe(200);
+    expect(afterStep1.ok).toBe(true);
+    expect(afterStep1.spent).toBe("50000");
+    expect(afterStep1.watched).toBe(1);
+
+    // Interruption 2: crashed right after Step 2 (new checkpointed .bak + matching WAL written, primary still legacy)
+    fs.writeFileSync(path.join(dir, "exits.json"), legacyExits, "utf8");
+    fs.writeFileSync(path.join(dir, "spend-budget.json"), legacySpend, "utf8");
+
+    const afterStep2 = JSON.parse(
+      execFileSync(tsxBin, [probeScript], { cwd: process.cwd(), encoding: "utf8" }).trim(),
+    ) as { status: number; ok: boolean; spent: string; watched: number };
+    expect(afterStep2.status).toBe(200);
+    expect(afterStep2.ok).toBe(true);
+    expect(afterStep2.spent).toBe("50000");
+    expect(afterStep2.watched).toBe(1);
+
+    // Verify all 3 files now have matching checkpointId and unmatched backup/WAL still returns 503 when primary is missing
+    const migratedExits = JSON.parse(fs.readFileSync(path.join(dir, "exits.json"), "utf8")) as {
+      checkpointId?: string;
+    };
+    const migratedSpend = JSON.parse(fs.readFileSync(path.join(dir, "spend-budget.json"), "utf8")) as {
+      checkpointId?: string;
+    };
+    expect(migratedExits.checkpointId).toBeTruthy();
+    expect(migratedSpend.checkpointId).toBeTruthy();
+
+    fs.rmSync(path.join(dir, "exits.json"), { force: true });
+    fs.writeFileSync(path.join(dir, "exits.wal.jsonl"), "", "utf8");
+    const unmatched = JSON.parse(
+      execFileSync(tsxBin, [probeScript], { cwd: process.cwd(), encoding: "utf8" }).trim(),
+    ) as { status: number; ok: boolean };
+    expect(unmatched.status).toBe(503);
+    expect(unmatched.ok).toBe(false);
+  });
 });
