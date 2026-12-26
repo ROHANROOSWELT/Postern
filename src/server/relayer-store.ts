@@ -139,13 +139,37 @@ export function fsyncDirectorySync(
   }
 }
 
+function writeAllSync(fd: number, buf: Buffer, label: string) {
+  let offset = 0;
+  while (offset < buf.length) {
+    const written = fs.writeSync(fd, buf, offset, buf.length - offset);
+    if (!Number.isInteger(written) || written <= 0) {
+      throw new Error(`Short write to ${label} (${offset}/${buf.length} bytes written).`);
+    }
+    offset += written;
+  }
+}
+
 function atomicWriteTextSync(dataDir: string, targetPath: string, content: string) {
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const buf = Buffer.from(content, "utf8");
   const tmpFile = `${targetPath}.${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString("hex")}.tmp`;
   const fd = fs.openSync(tmpFile, "w", 0o600);
   try {
-    fs.writeSync(fd, content, undefined, "utf8");
+    writeAllSync(fd, buf, path.basename(targetPath));
+    if (fs.fstatSync(fd).size !== buf.length) {
+      throw new Error(
+        `Short write to ${path.basename(targetPath)} (file size mismatch after write).`,
+      );
+    }
     fs.fsyncSync(fd);
+  } catch (err) {
+    try {
+      fs.rmSync(tmpFile, { force: true });
+    } catch {
+      // Best-effort temp cleanup.
+    }
+    throw err;
   } finally {
     fs.closeSync(fd);
   }
@@ -176,13 +200,19 @@ function atomicWriteWalCheckpointSync(
 function appendLineSync(dataDir: string, filePath: string, lineObj: unknown) {
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const existed = fs.existsSync(filePath);
+  const buf = Buffer.from(`${JSON.stringify(lineObj)}\n`, "utf8");
   const fd = fs.openSync(filePath, "a", 0o600);
   const prevSize = fs.fstatSync(fd).size;
   try {
-    fs.writeSync(fd, `${JSON.stringify(lineObj)}\n`, undefined, "utf8");
+    writeAllSync(fd, buf, path.basename(filePath));
+    if (fs.fstatSync(fd).size !== prevSize + buf.length) {
+      throw new Error(
+        `Short write to ${path.basename(filePath)} (expected ${prevSize + buf.length} bytes, got ${fs.fstatSync(fd).size}).`,
+      );
+    }
     fs.fsyncSync(fd);
   } catch (err) {
-    // Roll back any un-fsynced bytes so a failed WAL append can NEVER resurrect on restart.
+    // Roll back any partial/un-fsynced bytes so a failed WAL append can NEVER corrupt or resurrect on restart.
     try {
       fs.ftruncateSync(fd, prevSize);
       fs.fsyncSync(fd);

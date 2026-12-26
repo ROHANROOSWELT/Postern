@@ -5,7 +5,7 @@
 - **Live Cloud App:** https://postern-phi.vercel.app (**[Blend Portfolio Embed Preview](https://postern-phi.vercel.app/#embed)**)
 - **Immutable Testnet Contract:** [`CBXSEN44U6VC7UXJWK46WWQQ7B5Z6DNUGS4AEGBDSYFK5H3MT5LWETQH`](https://stellar.expert/explorer/testnet/contract/CBXSEN44U6VC7UXJWK46WWQQ7B5Z6DNUGS4AEGBDSYFK5H3MT5LWETQH) (`6,218` bytes, zero admin keys, zero upgrade path)
 - **Live Cloud Relayer Health (Vercel → Azure, reports deployed `gitSha`):** https://postern-phi.vercel.app/api/relayer/health (`GCENJUKUZNZGVKVAP46LVSDPGDY32G3KJS2TB3MJWFSLDSR5HGXTU5MC`)
-- **Standalone SDK Release:** https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.12
+- **Standalone SDK Release:** https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.13
 
 ---
 

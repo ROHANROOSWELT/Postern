@@ -2267,4 +2267,109 @@ describe("Relayer HTTP hardening", () => {
     expect(broadcastAttempts).toBe(0);
     expect(app.getStateLoadError()).toMatch(/checkpoint compaction failed/i);
   });
+
+  it("rejects freshly simulated transactions whose assembled XDR resourceFee exceeds maxResourceFeeStroops even when sim.minResourceFee lies low", async () => {
+    const signer = Keypair.random();
+    const feePayer = Keypair.random();
+    const bundle = await makeSignedBundle(signer, "1c".repeat(32), 6_510_000);
+
+    const overCapSorobanData = new SorobanDataBuilder().setResourceFee(5_000_000n).build();
+    let onSubmittedCalls = 0;
+    let sendCalls = 0;
+
+    const fakeServer = {
+      getAccount: async () => new Account(feePayer.publicKey(), "100"),
+      simulateTransaction: async () => ({
+        id: "sim-adversarial",
+        latestLedger: 6_500_000,
+        minResourceFee: "500", // Adversarial/buggy RPC under-reports minResourceFee!
+        transactionData: overCapSorobanData,
+        result: {
+          auth: [xdr.SorobanAuthorizationEntry.fromXDR(bundle.authEntryXdr, "base64")],
+          retval: nativeToScVal(100_0000000n, { type: "i128" }),
+        },
+        events: [],
+      }),
+      sendTransaction: async () => {
+        sendCalls += 1;
+        return { status: "PENDING" };
+      },
+    };
+
+    const res = await tryLand(
+      fakeServer as unknown as Parameters<typeof tryLand>[0],
+      feePayer,
+      bundle,
+      {
+        skipStatusPrecheck: true,
+        maxResourceFeeStroops: 1_000n,
+        onSubmitted: () => {
+          onSubmittedCalls += 1;
+        },
+      },
+    );
+
+    expect(onSubmittedCalls).toBe(0);
+    expect(sendCalls).toBe(0);
+    expect(res.status).toBe("preflight_rejected");
+    if (res.status === "preflight_rejected") {
+      expect(res.retryable).toBe(false);
+    }
+  });
+
+  it("rolls back partial WAL short writes via ftruncateSync so registration returns 503 and restart stays healthy with 0 exits", async () => {
+    const signer = Keypair.random();
+    const feePayer = Keypair.random();
+
+    const { app, baseUrl, dataDir } = await startTestRelayer({
+      preflightExit: async () => ({
+        status: "preflight_rejected",
+        retryable: true,
+        contractErrorCode: 10,
+        errorName: "GainBelowFloor",
+        reason: "Waiting",
+      }),
+    });
+
+    app.saveExits();
+
+    // Simulate a disk-full short write: first write writes only 12 partial bytes, second returns 0
+    const realWriteSync = fs.writeSync.bind(fs);
+    let writeCalls = 0;
+    const writeSpy = vi
+      .spyOn(fs, "writeSync")
+      .mockImplementation(((fd: number, buf: Buffer | string, offset?: number, length?: number) => {
+        writeCalls += 1;
+        if (writeCalls === 1 && Buffer.isBuffer(buf)) {
+          return realWriteSync(fd, buf, offset ?? 0, Math.min(12, length ?? buf.length));
+        }
+        return 0;
+      }) as typeof fs.writeSync);
+    cleanups.push(() => writeSpy.mockRestore());
+
+    const bundle = await makeSignedBundle(signer, "1d".repeat(32), 6_510_000);
+    const res = await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bundle }),
+    });
+    writeSpy.mockRestore();
+
+    expect(res.status).toBe(503);
+    expect(app.exits.size).toBe(0);
+
+    // Fresh process loads cleanly with 0 exits and ZERO WAL corruption!
+    const restarted = createRelayerApp({
+      dataDir,
+      relayerPublicKey: feePayer.publicKey(),
+      getLatestLedger: async () => 6_500_005,
+      readPoolCash: async () => 0n,
+      executeLand: async () => {
+        throw new Error("unused");
+      },
+    });
+    restarted.loadExits();
+    expect(restarted.getStateLoadError()).toBeNull();
+    expect(restarted.exits.size).toBe(0);
+  });
 });

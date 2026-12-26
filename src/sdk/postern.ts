@@ -221,6 +221,36 @@ function originContractError(events: readonly xdr.DiagnosticEvent[]) {
   }
 }
 
+function verifyEncodedTransactionFee(
+  tx: Transaction,
+  maxResourceFeeStroops: bigint,
+  baseFee: string = "100000",
+): { ok: true } | { ok: false; reason: string; missingSorobanData?: boolean } {
+  const env = tx.toEnvelope();
+  const txExt = env.type === "envelopeTypeTx" ? env.v1.tx.ext : undefined;
+  if (!txExt || txExt.type !== "sorobanData") {
+    return {
+      ok: false,
+      missingSorobanData: true,
+      reason: "Assembled transaction is missing SorobanTransactionData extension.",
+    };
+  }
+  const encodedResourceFee = BigInt(txExt.sorobanData.resourceFee.toString());
+  const baseInclusionFee = BigInt(baseFee);
+  const encodedTotalFee = BigInt(tx.fee);
+  const maxAllowedTotalFee = maxResourceFeeStroops + baseInclusionFee;
+  if (
+    encodedResourceFee > maxResourceFeeStroops ||
+    encodedTotalFee > maxAllowedTotalFee
+  ) {
+    return {
+      ok: false,
+      reason: `Encoded transaction fee (resourceFee=${encodedResourceFee}, totalFee=${encodedTotalFee} stroops) exceeds relayer safety cap (${maxResourceFeeStroops} stroops).`,
+    };
+  }
+  return { ok: true };
+}
+
 /**
  * Builds and runs Soroban preflight (`simulateTransaction`) for a signed exit bundle
  * using any fee payer account, preserving the byte-identical `bundle.authEntryXdr`.
@@ -308,6 +338,21 @@ export async function prepareExitTransaction(
     assembledOp.auth[0].toXDR("base64") !== bundle.authEntryXdr
   ) {
     throw new Error("Internal invariant violation: assembled tx mutated signed auth entry");
+  }
+
+  if (options.maxResourceFeeStroops !== undefined) {
+    const feeCheck = verifyEncodedTransactionFee(
+      assembled,
+      options.maxResourceFeeStroops,
+      options.fee,
+    );
+    if (!feeCheck.ok) {
+      return {
+        ok: false,
+        reason: feeCheck.reason,
+        retryable: false,
+      };
+    }
   }
 
   return {
@@ -458,28 +503,18 @@ export async function tryLand(
     } else if (options.maxResourceFeeStroops !== undefined) {
       // Read the ACTUAL encoded Soroban resourceFee & envelope fee directly from the
       // Transaction XDR rather than trusting caller-supplied metadata (`minResourceFee`).
-      const env = tx.toEnvelope();
-      const txExt =
-        env.type === "envelopeTypeTx"
-          ? env.v1.tx.ext
-          : env.type === "envelopeTypeTxV0"
-            ? undefined
-            : undefined;
-      if (!txExt || txExt.type !== "sorobanData") {
-        // Not a Soroban-assembled transaction -> force fresh simulation
-        tx = undefined;
-      } else {
-        const encodedResourceFee = BigInt(txExt.sorobanData.resourceFee.toString());
-        const baseInclusionFee = BigInt(options.fee ?? "100000");
-        const encodedTotalFee = BigInt(tx.fee);
-        const maxAllowedTotalFee = options.maxResourceFeeStroops + baseInclusionFee;
-        if (
-          encodedResourceFee > options.maxResourceFeeStroops ||
-          encodedTotalFee > maxAllowedTotalFee
-        ) {
+      const feeCheck = verifyEncodedTransactionFee(
+        tx,
+        options.maxResourceFeeStroops,
+        options.fee,
+      );
+      if (!feeCheck.ok) {
+        if (feeCheck.missingSorobanData) {
+          tx = undefined;
+        } else {
           return {
             status: "preflight_rejected",
-            reason: `Encoded transaction fee (resourceFee=${encodedResourceFee}, totalFee=${encodedTotalFee} stroops) exceeds relayer safety cap (${options.maxResourceFeeStroops} stroops).`,
+            reason: feeCheck.reason,
             retryable: false,
           };
         }
@@ -509,6 +544,23 @@ export async function tryLand(
       };
     }
     tx = prep.prepared.transaction;
+  }
+
+  // Final defense-in-depth XDR fee check across BOTH reused AND freshly simulated envelopes
+  // immediately before signing, persisting, or broadcasting.
+  if (options.maxResourceFeeStroops !== undefined) {
+    const finalFeeCheck = verifyEncodedTransactionFee(
+      tx,
+      options.maxResourceFeeStroops,
+      options.fee,
+    );
+    if (!finalFeeCheck.ok) {
+      return {
+        status: "preflight_rejected",
+        reason: finalFeeCheck.reason,
+        retryable: false,
+      };
+    }
   }
 
   tx.sign(feePayer);
