@@ -52,6 +52,8 @@ interface VersionedExitsFile {
   schemaVersion: 1;
   checkpointId?: string;
   sha256?: string;
+  /** Present ONLY on an empty initial bootstrap backup written before any WAL or record existed. */
+  genesis?: true;
   exits: StoredExit[];
 }
 
@@ -59,7 +61,28 @@ interface VersionedSpendFile {
   schemaVersion: 1;
   checkpointId?: string;
   sha256?: string;
+  /** Present ONLY on an empty initial bootstrap backup written before any WAL or record existed. */
+  genesis?: true;
   records: SpendRecord[];
+}
+
+function isEmptyGenesisBackup(filePath: string, listKey: "exits" | "records"): boolean {
+  try {
+    const raw = JSON.parse(fs.readFileSync(filePath, "utf8")) as Record<string, unknown>;
+    if (!raw || typeof raw !== "object") return false;
+    const list = raw[listKey];
+    return (
+      raw.schemaVersion === STORE_SCHEMA_VERSION &&
+      raw.genesis === true &&
+      typeof raw.checkpointId === "string" &&
+      raw.checkpointId.length > 0 &&
+      Array.isArray(list) &&
+      list.length === 0 &&
+      raw.sha256 === sha256Payload([])
+    );
+  } catch {
+    return false;
+  }
 }
 
 export interface ParsedSnapshot<T> {
@@ -725,13 +748,20 @@ export class RelayerStore {
       !fs.existsSync(this.spendWalFile);
     const checkpointId = newCheckpointId();
     const sha256 = sha256Payload(records);
-    const payload: VersionedSpendFile = {
+    const backupPayload: VersionedSpendFile = {
+      schemaVersion: STORE_SCHEMA_VERSION,
+      checkpointId,
+      sha256,
+      ...(wasEmptyStore && records.length === 0 ? { genesis: true as const } : {}),
+      records,
+    };
+    const primaryPayload: VersionedSpendFile = {
       schemaVersion: STORE_SCHEMA_VERSION,
       checkpointId,
       sha256,
       records,
     };
-    atomicWriteJsonSync(this.dataDir, this.spendBackupFile, payload);
+    atomicWriteJsonSync(this.dataDir, this.spendBackupFile, backupPayload);
     try {
       atomicWriteWalCheckpointSync(this.dataDir, this.spendWalFile, checkpointId, sha256);
     } catch (err) {
@@ -746,7 +776,7 @@ export class RelayerStore {
       }
       throw err;
     }
-    atomicWriteJsonSync(this.dataDir, this.spendFile, payload);
+    atomicWriteJsonSync(this.dataDir, this.spendFile, primaryPayload);
     this.activeSpendCheckpointId = checkpointId;
   }
 
@@ -757,13 +787,20 @@ export class RelayerStore {
       !fs.existsSync(this.exitsWalFile);
     const checkpointId = newCheckpointId();
     const sha256 = sha256Payload(items);
-    const payload: VersionedExitsFile = {
+    const backupPayload: VersionedExitsFile = {
+      schemaVersion: STORE_SCHEMA_VERSION,
+      checkpointId,
+      sha256,
+      ...(wasEmptyStore && items.length === 0 ? { genesis: true as const } : {}),
+      exits: items,
+    };
+    const primaryPayload: VersionedExitsFile = {
       schemaVersion: STORE_SCHEMA_VERSION,
       checkpointId,
       sha256,
       exits: items,
     };
-    atomicWriteJsonSync(this.dataDir, this.exitsBackupFile, payload);
+    atomicWriteJsonSync(this.dataDir, this.exitsBackupFile, backupPayload);
     try {
       atomicWriteWalCheckpointSync(this.dataDir, this.exitsWalFile, checkpointId, sha256);
     } catch (err) {
@@ -777,7 +814,7 @@ export class RelayerStore {
       }
       throw err;
     }
-    atomicWriteJsonSync(this.dataDir, this.exitsFile, payload);
+    atomicWriteJsonSync(this.dataDir, this.exitsFile, primaryPayload);
     this.activeExitsCheckpointId = checkpointId;
   }
 
@@ -811,6 +848,17 @@ export class RelayerStore {
 
     if (!hasPrimary) {
       if (!hasBackup && !hasWal) return null;
+      if (hasBackup && !hasWal && isEmptyGenesisBackup(this.spendBackupFile, "records")) {
+        // Process was abruptly killed during empty-store genesis bootstrap before any WAL
+        // or spend record ever existed; remove orphaned empty genesis backup cleanly.
+        fs.rmSync(this.spendBackupFile, { force: true });
+        try {
+          fsyncDirectorySync(this.dataDir);
+        } catch {
+          // Best-effort dir fsync.
+        }
+        return null;
+      }
       if (!hasBackup || !hasWal) {
         return "Failed to recover missing spend budget (incomplete backup/WAL pair; cannot prove complete spend history)";
       }
@@ -1020,7 +1068,16 @@ export class RelayerStore {
         }
       }
     } else if (hasBackup || hasWal) {
-      if (!hasBackup || !hasWal) {
+      if (hasBackup && !hasWal && isEmptyGenesisBackup(this.exitsBackupFile, "exits")) {
+        // Process was abruptly killed during empty-store genesis bootstrap before any WAL
+        // or exit ever existed; remove orphaned empty genesis backup cleanly.
+        fs.rmSync(this.exitsBackupFile, { force: true });
+        try {
+          fsyncDirectorySync(this.dataDir);
+        } catch {
+          // Best-effort dir fsync.
+        }
+      } else if (!hasBackup || !hasWal) {
         errors.push(
           "Failed to recover missing watch queue (incomplete backup/WAL pair; cannot prove current exit state)",
         );
@@ -1088,6 +1145,7 @@ export class RelayerStore {
         schemaVersion: STORE_SCHEMA_VERSION,
         checkpointId: genesisId,
         sha256: genesisSha,
+        ...(wasEmptyStore ? { genesis: true as const } : {}),
         exits: [],
       } satisfies VersionedExitsFile);
       try {

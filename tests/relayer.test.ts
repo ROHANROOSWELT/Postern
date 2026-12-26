@@ -2454,4 +2454,121 @@ describe("Relayer HTTP hardening", () => {
     expect(restartedB.getStateLoadError()).toBeNull();
     expect(restartedB.pruneSpendRecords()).toBe(0n);
   });
+
+  it("recovers cleanly after an abrupt crash leaving an empty genesis backup without WAL, while still failing closed on non-genesis backups", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "postern-genesis-sigkill-"));
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+    // 1. Simulate SIGKILL right after writing empty genesis backups (before WAL creation)
+    const emptySha = "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"; // sha256("[]")
+    fs.writeFileSync(
+      path.join(dir, "exits.json.bak"),
+      JSON.stringify({
+        schemaVersion: 1,
+        checkpointId: "genesis-exits",
+        sha256: emptySha,
+        genesis: true,
+        exits: [],
+      }),
+    );
+    fs.writeFileSync(
+      path.join(dir, "spend-budget.json.bak"),
+      JSON.stringify({
+        schemaVersion: 1,
+        checkpointId: "genesis-spend",
+        sha256: emptySha,
+        genesis: true,
+        records: [],
+      }),
+    );
+
+    const store = new RelayerStore({ dataDir: dir });
+    store.load();
+    expect(store.getStateLoadError()).toBeNull();
+    expect(store.exits.size).toBe(0);
+    expect(store.pruneSpendRecords()).toBe(0n);
+    expect(fs.existsSync(path.join(dir, "exits.json.bak"))).toBe(false);
+    expect(fs.existsSync(path.join(dir, "spend-budget.json.bak"))).toBe(false);
+
+    // 2. Non-genesis backup without WAL MUST STILL fail closed!
+    fs.writeFileSync(
+      path.join(dir, "exits.json.bak"),
+      JSON.stringify({
+        schemaVersion: 1,
+        checkpointId: "real-checkpoint",
+        sha256: emptySha,
+        exits: [],
+      }),
+    );
+    const storeFailClosed = new RelayerStore({ dataDir: dir });
+    storeFailClosed.load();
+    expect(storeFailClosed.getStateLoadError()).toMatch(/incomplete backup\/wal pair/i);
+  });
+
+  it("returns honest HTTP 200 watching (not 500), degrades health to 503, and aborts broadcast if spend reservation write fails after queuing exit", async () => {
+    const signer = Keypair.random();
+    const feePayer = Keypair.random();
+    let broadcastCalls = 0;
+
+    const { app, baseUrl, dataDir } = await startTestRelayer({
+      preflightExit: async () => ({ status: "ready" }),
+      executeLand: async () => {
+        broadcastCalls += 1;
+        throw new Error("should not broadcast when spend reservation write fails");
+      },
+    });
+
+    // Establish exits genesis cleanly first, then fail the 2nd write on spend-budget genesis WAL!
+    app.saveExits();
+    const realWriteSync = fs.writeSync.bind(fs);
+    let spendStageWrites = 0;
+    const writeSpy = vi
+      .spyOn(fs, "writeSync")
+      .mockImplementation(((fd: number, buf: Buffer | string, offset?: number, length?: number) => {
+        const text = Buffer.isBuffer(buf) ? buf.toString("utf8") : String(buf);
+        // Let exits.wal/exits.json/exits.json.bak + spend-budget.json.bak succeed, fail spend-budget.wal.jsonl!
+        if (text.includes('"op":"checkpoint"') && spendStageWrites >= 1) {
+          return 0;
+        }
+        if (text.includes('"records": []')) {
+          spendStageWrites += 1;
+        }
+        return realWriteSync(fd, buf as Buffer, offset ?? 0, length);
+      }) as typeof fs.writeSync);
+    cleanups.push(() => writeSpy.mockRestore());
+
+    const bundle = await makeSignedBundle(signer, "1f".repeat(32), 6_510_000);
+    const res = await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bundle }),
+    });
+    writeSpy.mockRestore();
+
+    // Exit WAS durably queued -> honest HTTP 200 watching (NOT unhandled 500!), 0 broadcasts, health degrades to 503!
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as { exit: { state: string; lastReason: string | null } };
+    expect(json.exit.state).toBe("watching");
+    expect(json.exit.lastReason).toMatch(/spend accounting write failed/i);
+    expect(broadcastCalls).toBe(0);
+    expect(fs.existsSync(path.join(dataDir, "spend-budget.json.bak"))).toBe(false);
+
+    const h = await fetch(`${baseUrl}/health`);
+    expect(h.status).toBe(503);
+
+    // Fresh process loads the 1 queued exit + 0 spend cleanly with healthy store!
+    const restarted = createRelayerApp({
+      dataDir,
+      relayerPublicKey: feePayer.publicKey(),
+      getLatestLedger: async () => 6_500_005,
+      readPoolCash: async () => 0n,
+      executeLand: async () => {
+        throw new Error("unused");
+      },
+    });
+    restarted.loadExits();
+    expect(restarted.getStateLoadError()).toBeNull();
+    expect(restarted.exits.size).toBe(1);
+    expect(restarted.getDailySpentStroops()).toBe(0n);
+  });
 });

@@ -874,7 +874,17 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
           return item;
         }
 
-        const reservationId = store.reserveSpend(maxFeePerTxStroops, item.bundle.signer);
+        let reservationId: string;
+        try {
+          reservationId = store.reserveSpend(maxFeePerTxStroops, item.bundle.signer);
+        } catch (err) {
+          const msg =
+            err instanceof Error ? err.message.split("\n")[0] : "Spend reservation write failed";
+          item.lastReason = `Spend accounting write failed (${msg}); exit stays queued until storage recovers.`;
+          item.updatedAt = Date.now();
+          store.markDegraded(`Relayer spend accounting write failed (${msg})`);
+          return item;
+        }
         item.attempts += 1;
         item.updatedAt = Date.now();
         let pendingPersistedBeforeSend = false;
