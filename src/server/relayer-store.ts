@@ -644,13 +644,22 @@ export class RelayerStore {
 
     try {
       const primary = parseSpendSnapshot(this.spendFile);
-      if (hasWal) {
+      const isLegacyEmptyWal =
+        primary.checkpointId === null &&
+        hasWal &&
+        fs.readFileSync(this.spendWalFile, "utf8").trim().length === 0;
+      if (hasWal && !isLegacyEmptyWal) {
         this.spendRecords = replaySpendWalStrict(primary, this.spendWalFile, false);
       } else {
         this.spendRecords = primary.items;
       }
       this.pruneSpendRecords();
-      this.activeSpendCheckpointId = primary.checkpointId;
+      if (primary.checkpointId === null) {
+        // Migrate valid legacy pre-checkpoint primary (+ empty legacy WAL) to checkpoint-bound pair
+        this.writeSpendCheckpointPair(this.spendRecords);
+      } else {
+        this.activeSpendCheckpointId = primary.checkpointId;
+      }
       return null;
     } catch (err) {
       const reason = err instanceof Error ? err.message : "Corrupt spend-budget.json";
@@ -688,11 +697,31 @@ export class RelayerStore {
     if (hasPrimary) {
       try {
         const primary = parseExitsSnapshot(this.exitsFile);
-        const currentItems = hasWal
-          ? replayExitsWalStrict(primary, this.exitsWalFile, false)
-          : primary.items;
+        const isLegacyEmptyWal =
+          primary.checkpointId === null &&
+          hasWal &&
+          fs.readFileSync(this.exitsWalFile, "utf8").trim().length === 0;
+        const currentItems =
+          hasWal && !isLegacyEmptyWal
+            ? replayExitsWalStrict(primary, this.exitsWalFile, false)
+            : primary.items;
         this.hydrateExits(currentItems);
-        this.activeExitsCheckpointId = primary.checkpointId;
+        if (primary.checkpointId === null) {
+          const nextId = newCheckpointId();
+          const nextSha = sha256Payload(currentItems);
+          const payload: VersionedExitsFile = {
+            schemaVersion: STORE_SCHEMA_VERSION,
+            checkpointId: nextId,
+            sha256: nextSha,
+            exits: currentItems,
+          };
+          atomicWriteJsonSync(this.dataDir, this.exitsFile, payload);
+          atomicWriteJsonSync(this.dataDir, this.exitsBackupFile, payload);
+          atomicWriteWalCheckpointSync(this.dataDir, this.exitsWalFile, nextId, nextSha);
+          this.activeExitsCheckpointId = nextId;
+        } else {
+          this.activeExitsCheckpointId = primary.checkpointId;
+        }
       } catch (err) {
         const reason = err instanceof Error ? err.message : "Corrupt exits.json";
         this.snapshotCorrupt(this.exitsFile);
