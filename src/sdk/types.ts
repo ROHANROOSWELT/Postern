@@ -117,6 +117,24 @@ export interface TryLandOptions {
   skipStatusPrecheck?: boolean;
   /** Optional safety ceiling on simulated Soroban resource fee (in stroops). */
   maxResourceFeeStroops?: bigint;
+  /**
+   * Optional pre-simulated transaction from an earlier `prepareExitTransaction()` call.
+   * Reused without running a second simulation when the fee payer's account sequence
+   * still matches `prepared.transaction.sequence`.
+   */
+  prepared?: {
+    transaction: import("@stellar/stellar-sdk").Transaction;
+    minResourceFee?: string;
+  };
+  /**
+   * Invoked immediately after `sendTransaction` accepts the signed envelope (before polling
+   * for confirmation) so callers can durably persist `txHash` for crash/timeout recovery.
+   */
+  onSubmitted?: (info: {
+    txHash: string;
+    envelopeXdr: string;
+    feePayer: string;
+  }) => void | Promise<void>;
 }
 
 export type TryLandResult =

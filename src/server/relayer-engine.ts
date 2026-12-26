@@ -22,6 +22,10 @@ export interface TrackedExitItem {
   lastReason?: string;
   attempts: number;
   onChainFailures?: number;
+  /** Durably persisted hash of an in-flight/unconfirmed broadcast for restart/timeout receipt recovery. */
+  pendingTxHash?: string;
+  pendingSubmittedAt?: number;
+  pendingEnvelopeXdr?: string;
 }
 
 export interface LedgerTickStats {

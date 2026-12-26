@@ -20,12 +20,16 @@ Sign a withdrawal **once** offline with a hard on-chain payout floor (`minGain`)
 Install directly from GitHub Releases (no registry login required):
 
 ```bash
-npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.9/postern-sdk-0.1.9.tgz @stellar/stellar-sdk
+npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.10/postern-sdk-0.1.10.tgz @stellar/stellar-sdk
 ```
+
+> **Security note (`npm audit`):** Upstream `@stellar/stellar-sdk@17.5.0` currently pins `axios@1.20.0`. Add `"overrides": { "axios": ">=1.22.0 <2.0.0" }` to your project's `package.json` before `npm install` so `npm audit --omit=dev` reports **0 vulnerabilities**.
 
 ---
 
 ## Quick Start (High-Level `PosternClient`)
+
+> **Prerequisite:** Your `lender` Testnet account must be funded (e.g. via Friendbot) and hold an existing supply deposit of at least `100 PUSD` in the target fixture pool (or supply XLM/USDC into Blend V2 and use `buildBlendExit`). To run a zero-setup self-funded end-to-end demo instead, run `npm run demo` from the repo.
 
 ```ts
 import { Address, Keypair, nativeToScVal } from "@stellar/stellar-sdk";

@@ -15,8 +15,16 @@ import { bytesToHex, hexToBytes, xdrBytesToUint8Array } from "./scval.js";
 export const DEFAULT_TESTNET_RPC = "https://soroban-testnet.stellar.org";
 export const TESTNET_FRIENDBOT_URL = "https://friendbot.stellar.org";
 
-export function createTestnetServer(rpcUrl = DEFAULT_TESTNET_RPC): rpc.Server {
-  return new rpc.Server(rpcUrl, { allowHttp: rpcUrl.startsWith("http://") });
+export const DEFAULT_RPC_TIMEOUT_MS = 10_000;
+
+export function createTestnetServer(
+  rpcUrl = DEFAULT_TESTNET_RPC,
+  timeoutMs = DEFAULT_RPC_TIMEOUT_MS,
+): rpc.Server {
+  return new rpc.Server(rpcUrl, {
+    allowHttp: rpcUrl.startsWith("http://"),
+    timeout: timeoutMs,
+  });
 }
 
 export async function sleep(ms: number): Promise<void> {
@@ -27,7 +35,10 @@ export async function fundTestnetAccount(publicKey: string, retries = 4): Promis
   let lastErr: unknown;
   for (let attempt = 1; attempt <= retries; attempt++) {
     try {
-      const res = await fetch(`${TESTNET_FRIENDBOT_URL}/?addr=${encodeURIComponent(publicKey)}`);
+      const res = await fetch(
+        `${TESTNET_FRIENDBOT_URL}/?addr=${encodeURIComponent(publicKey)}`,
+        { signal: AbortSignal.timeout(DEFAULT_RPC_TIMEOUT_MS) },
+      );
       if (res.ok) {
         return;
       }

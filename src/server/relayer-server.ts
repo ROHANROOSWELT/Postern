@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { Address, Keypair } from "@stellar/stellar-sdk";
+import { Address, Keypair, rpc, scValToNative } from "@stellar/stellar-sdk";
 import {
   BLEND_V2_TESTNET_POOL_ID,
   BLEND_V2_TESTNET_RESERVE_TOKEN_IDS,
@@ -18,7 +18,11 @@ import {
   readContract,
   tryLand,
 } from "../sdk/index.js";
-import { createRelayerApp, type PreflightExitResult } from "./relayer-http.js";
+import {
+  createRelayerApp,
+  type PendingTxCheckResult,
+  type PreflightExitResult,
+} from "./relayer-http.js";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const HOST = process.env.HOST ?? "0.0.0.0";
@@ -214,9 +218,32 @@ async function main() {
           errorName: prep.errorName,
         };
       }
-      return { status: "ready" };
+      return { status: "ready", prepared: prep.prepared };
     },
-    executeLand: async (bundle) => {
+    checkTransaction: async (txHash): Promise<PendingTxCheckResult> => {
+      const tx = await rpcServer.getTransaction(txHash);
+      if (tx.status === rpc.Api.GetTransactionStatus.SUCCESS) {
+        const gain = tx.returnValue ? BigInt(scValToNative(tx.returnValue)) : 0n;
+        return {
+          status: "landed",
+          txHash,
+          ledger: tx.ledger,
+          gain,
+          envelopeXdr: tx.envelopeXdr.toXDR("base64"),
+        };
+      }
+      if (tx.status === rpc.Api.GetTransactionStatus.FAILED) {
+        return {
+          status: "failed",
+          txHash,
+          ledger: tx.ledger,
+          error: "Transaction failed on-chain",
+          envelopeXdr: tx.envelopeXdr.toXDR("base64"),
+        };
+      }
+      return { status: "not_found" };
+    },
+    executeLand: async (bundle, hooks) => {
       // Bound inline confirmation poll strictly under Vercel's 25s proxy timeout
       const result = await tryLand(rpcServer, relayer, bundle, {
         skipStatusPrecheck: true,
@@ -224,6 +251,8 @@ async function main() {
         pollIntervalMs: 2000,
         maxPollAttempts: 4,
         maxResourceFeeStroops: MAX_RESOURCE_FEE_STROOPS,
+        prepared: hooks?.prepared,
+        onSubmitted: hooks?.onSubmitted,
       });
       if (result.status === "landed") {
         console.log(

@@ -346,10 +346,18 @@ export function validateStoredExitEntry(raw: unknown): StoredExit {
     );
   }
 
+  if (
+    item.pendingTxHash !== undefined &&
+    !isHex64(item.pendingTxHash)
+  ) {
+    throw new Error("State file contains malformed exit entry (invalid pendingTxHash).");
+  }
+
   return {
     ...item,
     bundle: validated.bundle,
     ticketHex: item.ticketHex.toLowerCase(),
+    ...(item.pendingTxHash ? { pendingTxHash: item.pendingTxHash.toLowerCase() } : {}),
   };
 }
 
@@ -628,6 +636,12 @@ export class RelayerStore {
 
   getStateLoadError(): string | null {
     return this.stateLoadError;
+  }
+
+  markDegraded(reason: string): void {
+    if (!this.stateLoadError) {
+      this.stateLoadError = reason;
+    }
   }
 
   private snapshotCorrupt(filePath: string) {

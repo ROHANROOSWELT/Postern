@@ -437,27 +437,39 @@ export async function tryLand(
     }
   }
 
-  const prep = await prepareExitTransaction(server, feePayer.publicKey(), bundle, {
-    fee: options.fee,
-    timeoutSeconds: options.timeoutSeconds,
-    maxResourceFeeStroops: options.maxResourceFeeStroops,
-  });
-  if (!prep.ok) {
-    return {
-      status: "preflight_rejected",
-      reason: prep.reason,
-      contractErrorCode: prep.contractErrorCode,
-      errorName: prep.errorName,
-      retryable: prep.retryable,
-    };
+  let tx = options.prepared?.transaction;
+  if (tx) {
+    // Reuse the pre-simulated transaction directly if the fee payer's next sequence still matches,
+    // avoiding a redundant second Soroban simulation inside a serialized fee-payer queue.
+    const acct = await server.getAccount(feePayer.publicKey());
+    if ((BigInt(acct.sequenceNumber()) + 1n).toString() !== tx.sequence) {
+      tx = undefined;
+    }
+  }
+  if (!tx) {
+    const prep = await prepareExitTransaction(server, feePayer.publicKey(), bundle, {
+      fee: options.fee,
+      timeoutSeconds: options.timeoutSeconds,
+      maxResourceFeeStroops: options.maxResourceFeeStroops,
+    });
+    if (!prep.ok) {
+      return {
+        status: "preflight_rejected",
+        reason: prep.reason,
+        contractErrorCode: prep.contractErrorCode,
+        errorName: prep.errorName,
+        retryable: prep.retryable,
+      };
+    }
+    tx = prep.prepared.transaction;
   }
 
-  const tx = prep.prepared.transaction;
   tx.sign(feePayer);
 
   // If submission loses its RPC response, the signed envelope still gives us the
   // hash to poll. Wait through the envelope's time bound before retrying.
   const txHash = bytesToHex(tx.hash());
+  const envelopeXdr = tx.toXDR();
   const sent = await server.sendTransaction(tx).catch(() => undefined);
   if (sent?.status === "ERROR") {
     const errText = sent.errorResult?.result.type ?? sent.status;
@@ -467,6 +479,12 @@ export async function tryLand(
       retryable: true,
     };
   }
+
+  await options.onSubmitted?.({
+    txHash,
+    envelopeXdr,
+    feePayer: feePayer.publicKey(),
+  });
 
   const final = await waitForTransaction(
     server,

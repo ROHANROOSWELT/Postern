@@ -4,6 +4,7 @@ import { Networks, TransactionBuilder } from "@stellar/stellar-sdk";
 import {
   inspectBundleOffline,
   type SignedExitBundle,
+  type TryLandOptions,
   type TryLandResult,
 } from "../sdk/index.js";
 import {
@@ -20,7 +21,7 @@ export type { StoredExit };
 export { exitStoreKey };
 
 export type PreflightExitResult =
-  | { status: "ready" }
+  | { status: "ready"; prepared?: TryLandOptions["prepared"] }
   | { status: "cancelled" | "expired" | "already_used"; reason: string }
   | {
       status: "preflight_rejected";
@@ -29,6 +30,21 @@ export type PreflightExitResult =
       contractErrorCode?: number;
       errorName?: string;
     };
+
+export type PendingTxCheckResult =
+  | { status: "landed"; txHash: string; ledger: number; gain: bigint; envelopeXdr?: string }
+  | { status: "failed"; txHash: string; ledger?: number; error: string; envelopeXdr?: string }
+  | { status: "pending" }
+  | { status: "not_found" };
+
+export interface ExecuteLandHooks {
+  prepared?: TryLandOptions["prepared"];
+  onSubmitted?: (info: {
+    txHash: string;
+    envelopeXdr: string;
+    feePayer: string;
+  }) => void | Promise<void>;
+}
 
 export interface RelayerAppOptions {
   dataDir: string;
@@ -40,7 +56,17 @@ export interface RelayerAppOptions {
    * so failing preflights never stall concurrent incoming requests or broadcasts.
    */
   preflightExit?: (bundle: SignedExitBundle) => Promise<PreflightExitResult>;
-  executeLand: (bundle: SignedExitBundle) => Promise<TryLandResult>;
+  executeLand: (
+    bundle: SignedExitBundle,
+    hooks?: ExecuteLandHooks,
+  ) => Promise<TryLandResult>;
+  /**
+   * Optional on-chain transaction lookup used to recover receipts (`txHash`/`gain`) after
+   * a relayer restart or confirmation timeout when `item.pendingTxHash` was persisted.
+   */
+  checkTransaction?: (txHash: string) => Promise<PendingTxCheckResult>;
+  /** How long to wait before clearing a `not_found` pendingTxHash (ms; default 25_000). */
+  pendingTxExpiryMs?: number;
   /** Pin hosted relayer to a single Postern contract ID (prevents fee-draining custom contracts). */
   allowedPosternId?: string;
   /** Optional allowlist of target pool contract IDs accepted by the hosted relayer. */
@@ -301,6 +327,7 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
       ? Math.max(1, Math.floor(options.maxCashReadConcurrency))
       : 4;
   const healthLedgerCacheMs = Math.max(0, options.healthLedgerCacheMs ?? 0);
+  const pendingTxExpiryMs = Math.max(0, options.pendingTxExpiryMs ?? 25_000);
   const maxExpiryLedgers = Math.max(5, options.maxExpiryLedgers ?? 17_280);
   const maxOnChainFailures = Math.max(1, options.maxOnChainFailures ?? 3);
   const maxDailySpendStroops = options.maxDailySpendStroops ?? 50_000_000n; // 5 XLM/24h
@@ -343,6 +370,7 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
   // `pollOnce()` advances `lastProcessedLedger` so /health can never skip a tick.
   let latestObservedLedger = 0;
   let lastHealthLedgerAt = 0;
+  let rpcHealthy = true;
   let lastProcessedLedger = 0;
   let polling = false;
   // Serializes all on-chain submissions per fee-payer account to prevent sequence collisions.
@@ -357,6 +385,18 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     for (const oldKey of prunedKeys) {
       lastManualLandAt.delete(oldKey);
       preflightBackoff.delete(oldKey);
+    }
+  }
+
+  function safeSaveExits(): boolean {
+    try {
+      saveExits();
+      return true;
+    } catch (err) {
+      const reason =
+        err instanceof Error ? err.message : "Persistence write failed";
+      store.markDegraded(`Relayer persistence write failed (${reason})`);
+      return false;
     }
   }
 
@@ -450,9 +490,9 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     return { ok: true };
   }
 
-  async function validateBundlePolicy(
+  function checkStaticBundlePolicy(
     bundle: SignedExitBundle,
-  ): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  ): { ok: true } | { ok: false; status: number; error: string } {
     if (bundle.networkPassphrase !== Networks.TESTNET) {
       return {
         ok: false,
@@ -488,13 +528,23 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
           "Token contract is not allowlisted on this hosted relayer. Self-relay custom tokens via npm run watch.",
       };
     }
+    return { ok: true };
+  }
+
+  async function validateBundlePolicy(
+    bundle: SignedExitBundle,
+  ): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+    const staticCheck = checkStaticBundlePolicy(bundle);
+    if (!staticCheck.ok) return staticCheck;
     let currentLedger = latestObservedLedger;
     try {
       currentLedger = await options.getLatestLedger();
+      rpcHealthy = true;
       if (currentLedger > latestObservedLedger) {
         latestObservedLedger = currentLedger;
       }
     } catch {
+      rpcHealthy = false;
       // Fall back to cached latestObservedLedger if RPC is briefly unavailable.
     }
     if (currentLedger <= 0) {
@@ -543,6 +593,64 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     });
   }
 
+  async function reconcilePendingTx(
+    item: StoredExit,
+  ): Promise<"none" | "still_pending" | "resolved"> {
+    if (!item.pendingTxHash || !options.checkTransaction) return "none";
+    const key = exitStoreKey(item.bundle.signer, item.ticketHex);
+    try {
+      const check = await options.checkTransaction(item.pendingTxHash);
+      if (check.status === "landed") {
+        item.state = "landed";
+        item.txHash = check.txHash;
+        item.ledger = check.ledger;
+        item.gain = check.gain.toString();
+        item.lastReason = undefined;
+        item.pendingTxHash = undefined;
+        item.pendingSubmittedAt = undefined;
+        item.pendingEnvelopeXdr = undefined;
+        item.updatedAt = Date.now();
+        preflightBackoff.delete(key);
+        safeSaveExits();
+        return "resolved";
+      }
+      if (check.status === "failed") {
+        item.txHash = check.txHash;
+        if (check.ledger !== undefined) item.ledger = check.ledger;
+        item.onChainFailures = (item.onChainFailures ?? 0) + 1;
+        item.lastReason = check.error;
+        item.pendingTxHash = undefined;
+        item.pendingSubmittedAt = undefined;
+        item.pendingEnvelopeXdr = undefined;
+        item.updatedAt = Date.now();
+        if (item.onChainFailures >= maxOnChainFailures) {
+          preflightBackoff.delete(key);
+          item.state = "refused";
+          item.lastReason = `Refused after ${item.onChainFailures} on-chain failures: ${check.error}`;
+        }
+        safeSaveExits();
+        return "resolved";
+      }
+      if (check.status === "pending") {
+        return "still_pending";
+      }
+      // status === "not_found": wait until past envelope timeout window before clearing
+      const elapsed = Date.now() - (item.pendingSubmittedAt ?? 0);
+      if (elapsed >= pendingTxExpiryMs) {
+        item.pendingTxHash = undefined;
+        item.pendingSubmittedAt = undefined;
+        item.pendingEnvelopeXdr = undefined;
+        item.updatedAt = Date.now();
+        safeSaveExits();
+        return "none";
+      }
+      return "still_pending";
+    } catch {
+      // Preserve pendingTxHash across transient RPC lookup errors so receipt is never lost
+      return "still_pending";
+    }
+  }
+
   /**
    * Admits a newly registered exit bundle, running read-only `preflightExit` BEFORE
    * writing to disk so immediately-refused / cancelled / already-used bundles return
@@ -554,7 +662,13 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     ticketHex: string,
   ): Promise<
     | { ok: false; status: number; error: string }
-    | { ok: true; item: StoredExit; shouldAttempt: boolean; skipPreflight: boolean }
+    | {
+        ok: true;
+        item: StoredExit;
+        shouldAttempt: boolean;
+        skipPreflight: boolean;
+        prepared?: TryLandOptions["prepared"];
+      }
   > {
     const initialCap = checkCapacityForNewExit(bundle.signer);
     if (!initialCap.ok) return initialCap;
@@ -563,6 +677,7 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     let initialReason: string | undefined;
     let shouldAttempt = true;
     let skipPreflight = false;
+    let prepared: TryLandOptions["prepared"] | undefined;
 
     if (options.preflightExit) {
       try {
@@ -584,9 +699,10 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
           initialAttempts = 1;
           initialReason = reason;
           shouldAttempt = false;
-        } else {
+        } else if (pre.status === "ready") {
           // pre.status === "ready": proceed straight to serialized execution without double-preflighting
           skipPreflight = true;
+          prepared = pre.prepared;
         }
       } catch (err) {
         // Fail closed on preflight RPC exception rather than persisting an unverified bundle to disk
@@ -631,14 +747,28 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     if (!shouldAttempt) {
       recordRetryableBackoff(key);
     }
-    saveExits();
-    return { ok: true, item, shouldAttempt, skipPreflight };
+    try {
+      saveExits();
+    } catch (err) {
+      // Roll back in-memory registration completely and degrade relayer so health flips to 503
+      exits.delete(key);
+      lastManualLandAt.delete(key);
+      preflightBackoff.delete(key);
+      const reason = err instanceof Error ? err.message : "Persistence write failed";
+      store.markDegraded(`Relayer persistence write failed (${reason})`);
+      return {
+        ok: false,
+        status: 503,
+        error: "Relayer persistence write failed; registration aborted.",
+      };
+    }
+    return { ok: true, item, shouldAttempt, skipPreflight, prepared };
   }
 
   async function attemptExit(
     item: StoredExit,
     persist = true,
-    attemptOpts?: { skipPreflight?: boolean },
+    attemptOpts?: { skipPreflight?: boolean; prepared?: TryLandOptions["prepared"] },
   ): Promise<StoredExit> {
     // Fail closed: NEVER submit on-chain while persisted queue or spend accounting is degraded!
     if (store.getStateLoadError() !== null) return item;
@@ -651,6 +781,25 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     const prevFailures = item.onChainFailures ?? 0;
 
     try {
+      // 0a. Recover any persisted pending broadcast BEFORE policy/preflight/expiry so a landed receipt is never lost
+      const pendingStatus = await reconcilePendingTx(item);
+      if (pendingStatus !== "none" || item.state !== "watching") {
+        return item;
+      }
+
+      // 0b. Enforce current hosted static policy on restored exits (prevents sponsoring tightened-out pools/tokens)
+      const staticPolicy = checkStaticBundlePolicy(item.bundle);
+      if (!staticPolicy.ok) {
+        item.state = "refused";
+        item.lastReason = staticPolicy.error;
+        item.updatedAt = Date.now();
+        preflightBackoff.delete(key);
+        if (persist) safeSaveExits();
+        return item;
+      }
+
+      let prepared = attemptOpts?.prepared;
+
       // 1. Run read-only preflight OUTSIDE the fee-payer `submissionChain` mutex so
       //    failing/slow simulations never head-of-line block concurrent submissions!
       if (options.preflightExit && !attemptOpts?.skipPreflight) {
@@ -676,13 +825,14 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
             }
             if (item.state !== prevState) {
               preflightBackoff.delete(key);
-              if (persist) saveExits();
+              if (persist) safeSaveExits();
             } else {
               // Avoid disk/fsync churn on unchanged retryable preflight rejections; back off instead.
               recordRetryableBackoff(key);
             }
             return item;
           }
+          prepared = pre.prepared;
           preflightBackoff.delete(key);
         } catch (err) {
           item.attempts += 1;
@@ -719,7 +869,16 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
         item.attempts += 1;
         item.updatedAt = Date.now();
         try {
-          const result = await options.executeLand(item.bundle);
+          const result = await options.executeLand(item.bundle, {
+            prepared,
+            onSubmitted: (info) => {
+              item.pendingTxHash = info.txHash.toLowerCase();
+              item.pendingEnvelopeXdr = info.envelopeXdr;
+              item.pendingSubmittedAt = Date.now();
+              item.updatedAt = Date.now();
+              if (persist) safeSaveExits();
+            },
+          });
           // Always record real on-chain outcomes (`landed` / `failed_onchain`) even if a concurrent
           // tick observed an expiry boundary while the broadcast was in flight, so neither a real
           // payout receipt nor its spent fee can ever be silently discarded.
@@ -736,6 +895,9 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
             item.ledger = result.ledger;
             item.gain = result.gain.toString();
             item.lastReason = undefined;
+            item.pendingTxHash = undefined;
+            item.pendingSubmittedAt = undefined;
+            item.pendingEnvelopeXdr = undefined;
           } else if (result.status === "failed_onchain") {
             const actualMaxFee = extractEnvelopeMaxFeeStroops(
               result.envelopeXdr,
@@ -743,6 +905,11 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
               maxFeePerTxStroops,
             );
             store.reconcileSpend(reservationId, actualMaxFee);
+            item.txHash = result.txHash;
+            item.ledger = result.ledger;
+            item.pendingTxHash = undefined;
+            item.pendingSubmittedAt = undefined;
+            item.pendingEnvelopeXdr = undefined;
             item.onChainFailures = (item.onChainFailures ?? 0) + 1;
             item.lastReason = result.error;
             if (item.onChainFailures >= maxOnChainFailures) {
@@ -778,7 +945,8 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
             }
           }
         } catch (err) {
-          // Retain reservation conservatively on uncertain RPC/network exception so spend is never undercounted
+          // Retain reservation AND pendingTxHash conservatively on uncertain RPC/network exception
+          // so neither spend nor an in-flight landing receipt can be lost!
           item.lastReason =
             err instanceof Error ? err.message.split("\n")[0] : "Relayer RPC error";
           recordRetryableBackoff(key);
@@ -787,7 +955,7 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
           persist &&
           (item.state !== prevState || (item.onChainFailures ?? 0) !== prevFailures)
         ) {
-          saveExits();
+          safeSaveExits();
         }
         return item;
       });
@@ -810,6 +978,7 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     polling = true;
     try {
       const ledger = await options.getLatestLedger();
+      rpcHealthy = true;
       if (ledger > latestObservedLedger) {
         latestObservedLedger = ledger;
       }
@@ -817,10 +986,31 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
       if (ledger <= lastProcessedLedger) return;
       lastProcessedLedger = ledger;
 
-      // Re-filter against inFlightKeys AFTER awaiting getLatestLedger() so any exit that
-      // entered flight mid-RPC is never mutated to "expired" by runDeduplicatedLedgerTick.
+      // 1. Reconcile any persisted pending broadcasts BEFORE expiry/policy checks so receipts survive restarts/timeouts
+      let policyMutated = false;
+      for (const item of Array.from(exits.values())) {
+        if (item.state !== "watching" || isItemInFlight(item)) continue;
+        if (item.pendingTxHash) {
+          await reconcilePendingTx(item);
+          continue;
+        }
+        // Enforce current hosted policy on restored watching exits
+        const staticPolicy = checkStaticBundlePolicy(item.bundle);
+        if (!staticPolicy.ok) {
+          item.state = "refused";
+          item.lastReason = staticPolicy.error;
+          item.updatedAt = Date.now();
+          preflightBackoff.delete(exitStoreKey(item.bundle.signer, item.ticketHex));
+          policyMutated = true;
+        }
+      }
+      if (policyMutated) {
+        safeSaveExits();
+      }
+
+      // 2. Re-filter against inFlightKeys AND unresolved pendingTxHash AFTER async RPC lookups
       const watchingItems = Array.from(exits.values()).filter(
-        (e) => e.state === "watching" && !isItemInFlight(e),
+        (e) => e.state === "watching" && !isItemInFlight(e) && !e.pendingTxHash,
       );
       if (watchingItems.length === 0) return;
 
@@ -833,7 +1023,7 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
         maxCashReadsPerTick,
         cashReadCursor,
         maxCashReadConcurrency,
-        isInFlight: isItemInFlight,
+        isInFlight: (item) => isItemInFlight(item) || Boolean(item.pendingTxHash),
         shouldSkipForBackoff: (item, currentLedger) => {
           const b = preflightBackoff.get(exitStoreKey(item.bundle.signer, item.ticketHex));
           return b !== undefined && currentLedger < b.nextLedger;
@@ -847,9 +1037,10 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
         },
       });
       if (stats.expiredLocally > 0) {
-        saveExits();
+        safeSaveExits();
       }
     } catch {
+      rpcHealthy = false;
       // Retry next interval.
     } finally {
       polling = false;
@@ -907,21 +1098,26 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
           ) {
             try {
               const seq = await options.getLatestLedger();
+              rpcHealthy = true;
               if (seq > latestObservedLedger) {
                 latestObservedLedger = seq;
               }
               lastHealthLedgerAt = now;
             } catch {
-              // Use cached observed ledger.
+              rpcHealthy = false;
+              // Use cached observed ledger while surfacing rpcOk: false.
             }
           }
           const all = Array.from(exits.values());
           const dailySpent = store.pruneSpendRecords();
           const loadErr = store.getStateLoadError();
-          const healthy = loadErr === null;
+          const storeOk = loadErr === null;
+          const healthy = storeOk && rpcHealthy;
           sendJson(res, healthy ? 200 : 503, {
             ok: healthy,
-            degraded: !healthy,
+            storeOk,
+            rpcOk: rpcHealthy,
+            degraded: !storeOk,
             stateLoadError: loadErr,
             service: "postern-relayer",
             gitSha,
@@ -993,6 +1189,7 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
           let item = exits.get(key);
           let shouldAttempt = true;
           let skipPreflight = false;
+          let prepared: TryLandOptions["prepared"] | undefined;
           if (item) {
             if (item.bundle.authEntryXdr !== bundle.authEntryXdr) {
               sendJson(res, 409, {
@@ -1021,10 +1218,11 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
             item = admitted.item;
             shouldAttempt = admitted.shouldAttempt;
             skipPreflight = admitted.skipPreflight;
+            prepared = admitted.prepared;
           }
 
           if (shouldAttempt) {
-            await attemptExit(item, true, { skipPreflight });
+            await attemptExit(item, true, { skipPreflight, prepared });
           }
           sendJson(res, 200, {
             ok: true,
@@ -1073,6 +1271,7 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
           let item: StoredExit | undefined;
           let shouldAttemptLand = true;
           let skipPreflightLand = false;
+          let preparedLand: TryLandOptions["prepared"] | undefined;
 
           if (body?.bundle !== undefined) {
             const canonical = validateAndCanonicalizeBundle(body.bundle);
@@ -1148,6 +1347,7 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
               item = admitted.item;
               shouldAttemptLand = admitted.shouldAttempt;
               skipPreflightLand = admitted.skipPreflight;
+              preparedLand = admitted.prepared;
             }
           } else {
             const signerParam =
@@ -1195,7 +1395,10 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
           }
 
           if (shouldAttemptLand) {
-            await attemptExit(item!, true, { skipPreflight: skipPreflightLand });
+            await attemptExit(item!, true, {
+              skipPreflight: skipPreflightLand,
+              prepared: preparedLand,
+            });
           }
           sendJson(res, 200, {
             ok: true,

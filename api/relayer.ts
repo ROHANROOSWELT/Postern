@@ -12,16 +12,32 @@ function firstHeader(value: string | string[] | undefined): string | undefined {
     : undefined;
 }
 
+function setCorsHeaders(res: ServerResponse) {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  res.setHeader("Access-Control-Max-Age", "86400");
+}
+
 /**
- * Same-origin HTTPS proxy on Vercel -> Azure VM Postern Relayer backend.
+ * Same-origin & cross-origin HTTPS proxy on Vercel -> Azure VM Postern Relayer backend.
  * Reads `POSTERN_RELAYER_URL` strictly from Vercel environment variables
  * (zero hardcoded IPs in git; falls back cleanly to 503 when unset).
  *
- * Forwards real client IP via `X-Forwarded-For` (plus optional `X-Postern-Proxy-Secret`)
- * and optional `?signer=<G...>` query parameter so upstream per-IP rate limiting and
- * signer-scoped ticket lookups work accurately behind Vercel.
+ * Emits CORS headers on all responses (including OPTIONS preflight) so third-party
+ * Blend dashboards embedding `@postern/sdk` / `SmoothieArmExitButton` can POST signed
+ * exits directly from another origin. Forwards real client IP via `X-Forwarded-For`
+ * (plus optional `X-Postern-Proxy-Secret`) and optional `?signer=<G...>` query param.
  */
 export default async function handler(req: VercelReq, res: ServerResponse) {
+  setCorsHeaders(res);
+
+  if (req.method === "OPTIONS") {
+    res.statusCode = 204;
+    res.end();
+    return;
+  }
+
   const upstreamBase = process.env.POSTERN_RELAYER_URL?.replace(/\/+$/u, "");
   if (!upstreamBase) {
     res.statusCode = 503;

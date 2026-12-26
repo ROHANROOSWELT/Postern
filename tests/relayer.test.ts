@@ -16,7 +16,7 @@ import {
 } from "@stellar/stellar-sdk";
 import { BLEND_V2_TESTNET_POOL_ID } from "../src/adapters/blend.js";
 import { DEMO_POOL_WASM_HASH } from "../src/demo-network.js";
-import { buildExit, prepareExitTransaction, signExit } from "../src/sdk/index.js";
+import { buildExit, prepareExitTransaction, signExit, tryLand } from "../src/sdk/index.js";
 import type { SignedExitBundle, TryLandResult } from "../src/sdk/types.js";
 import { createRelayerApp, type RelayerApp } from "../src/server/relayer-http.js";
 import { runDeduplicatedLedgerTick } from "../src/server/relayer-engine.js";
@@ -1639,6 +1639,304 @@ describe("Relayer HTTP hardening", () => {
     expect(prep.ok).toBe(false);
     if (!prep.ok) {
       expect(prep.retryable).toBe(false);
+    }
+  });
+
+  it("emits CORS headers on Vercel proxy OPTIONS (204) and GET/POST responses for cross-origin dashboards", async () => {
+    const { baseUrl } = await startTestRelayer();
+    const prevUrl = process.env.POSTERN_RELAYER_URL;
+    process.env.POSTERN_RELAYER_URL = baseUrl;
+    cleanups.push(() => {
+      if (prevUrl === undefined) delete process.env.POSTERN_RELAYER_URL;
+      else process.env.POSTERN_RELAYER_URL = prevUrl;
+    });
+
+    const invokeProxy = async (method: string, pathQuery: string) => {
+      let status = 200;
+      const headers: Record<string, string> = {};
+      let body = "";
+      const fakeReq = {
+        method,
+        headers: { origin: "https://smoothie.example" },
+        query: { path: pathQuery },
+        socket: { remoteAddress: "127.0.0.1" },
+      } as unknown as IncomingMessage & { query: Record<string, string> };
+      const fakeRes = {
+        set statusCode(v: number) {
+          status = v;
+        },
+        get statusCode() {
+          return status;
+        },
+        setHeader(k: string, v: string) {
+          headers[k.toLowerCase()] = String(v);
+        },
+        end(chunk?: string) {
+          if (chunk) body += chunk;
+        },
+      } as unknown as ServerResponse;
+      await vercelProxyHandler(fakeReq, fakeRes);
+      return { status, headers, body };
+    };
+
+    const preflight = await invokeProxy("OPTIONS", "api/exits");
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers["access-control-allow-origin"]).toBe("*");
+    expect(preflight.headers["access-control-allow-methods"]).toMatch(/POST/);
+    expect(preflight.headers["access-control-allow-headers"]).toMatch(/Content-Type/i);
+
+    const health = await invokeProxy("GET", "health");
+    expect(health.status).toBe(200);
+    expect(health.headers["access-control-allow-origin"]).toBe("*");
+  });
+
+  it("persists pendingTxHash for receipt recovery across timeout/restart and preserves failed_onchain txHash & ledger", async () => {
+    const signer = Keypair.random();
+    const feePayer = Keypair.random();
+    const pendingHash = "99".repeat(32);
+    const failedHash = "88".repeat(32);
+    let currentLedger = 6_500_005;
+
+    const { baseUrl, dataDir } = await startTestRelayer({
+      getLatestLedger: async () => currentLedger,
+      readPoolCash: async () => 500_0000000n,
+      executeLand: async (bundle, hooks) => {
+        if (bundle.terms.ticketHex === "7a".repeat(32)) {
+          // Simulate broadcast accepted then confirmation poll times out / throws!
+          await hooks?.onSubmitted?.({
+            txHash: pendingHash,
+            envelopeXdr: "",
+            feePayer: feePayer.publicKey(),
+          });
+          throw new Error("Confirmation poll timed out");
+        }
+        return {
+          status: "failed_onchain",
+          txHash: failedHash,
+          ledger: 6_500_006,
+          error: "Error(Contract, #10)",
+          feePayer: feePayer.publicKey(),
+          authEntryXdr: bundle.authEntryXdr,
+          envelopeXdr: "",
+          resultXdr: "",
+          resultMetaXdr: "",
+        };
+      },
+    });
+
+    // 1. Broadcast throws after onSubmitted -> pendingTxHash is persisted to disk!
+    const bPending = await makeSignedBundle(signer, "7a".repeat(32), 6_500_010);
+    const r1 = await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bundle: bPending }),
+    });
+    expect(r1.status).toBe(200);
+
+    // 2. Confirmed failed_onchain retains txHash & ledger instead of dropping them!
+    const bFailed = await makeSignedBundle(signer, "7b".repeat(32), 6_500_010);
+    const r2 = await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bundle: bFailed }),
+    });
+    expect(r2.status).toBe(200);
+    const j2 = (await r2.json()) as { exit: { txHash: string | null; ledger: number | null } };
+    expect(j2.exit.txHash).toBe(failedHash);
+    expect(j2.exit.ledger).toBe(6_500_006);
+
+    // 3. Restart on a fresh RelayerApp EVEN AFTER validUntil passed -> pollOnce() recovers landed receipt from pendingTxHash!
+    currentLedger = 6_500_020; // past validUntil=6_500_010!
+    const restarted = createRelayerApp({
+      dataDir,
+      relayerPublicKey: feePayer.publicKey(),
+      getLatestLedger: async () => currentLedger,
+      readPoolCash: async () => 500_0000000n,
+      checkTransaction: async (txHash) => {
+        if (txHash === pendingHash) {
+          return {
+            status: "landed",
+            txHash: pendingHash,
+            ledger: 6_500_008,
+            gain: 100_0000000n,
+          };
+        }
+        return { status: "not_found" };
+      },
+      executeLand: async () => {
+        throw new Error("should not resubmit recovered pending tx");
+      },
+    });
+    restarted.loadExits();
+    expect(restarted.getStateLoadError()).toBeNull();
+    await restarted.pollOnce();
+
+    const recovered = restarted.exits.get(`${signer.publicKey()}:${bPending.terms.ticketHex}`)!;
+    expect(recovered.state).toBe("landed");
+    expect(recovered.txHash).toBe(pendingHash);
+    expect(recovered.ledger).toBe(6_500_008);
+    expect(recovered.gain).toBe("1000000000");
+    expect(recovered.pendingTxHash).toBeUndefined();
+  });
+
+  it("enforces tightened hosted allowlists on restored exits after restart and surfaces RPC outages on /health", async () => {
+    const signer = Keypair.random();
+    const feePayer = Keypair.random();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "postern-relayer-policy-"));
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+    // 1. Persist a watching exit under permissive policy
+    const app1 = createRelayerApp({
+      dataDir: dir,
+      relayerPublicKey: feePayer.publicKey(),
+      getLatestLedger: async () => 6_500_000,
+      readPoolCash: async () => 0n,
+      executeLand: async () => ({
+        status: "preflight_rejected",
+        retryable: true,
+        reason: "Waiting",
+      }),
+    });
+    app1.loadExits();
+    const oldBundle = await makeSignedBundle(signer, "8c".repeat(32), 6_510_000);
+    const key = `${signer.publicKey()}:${oldBundle.terms.ticketHex}`;
+    app1.exits.set(key, {
+      ticketHex: oldBundle.terms.ticketHex,
+      bundle: oldBundle,
+      state: "watching",
+      addedAt: Date.now(),
+      updatedAt: Date.now(),
+      attempts: 0,
+    });
+    app1.saveExits();
+
+    // 2. Restart with tightened allowedTargetIds (excluding oldBundle.target) -> poller refuses without sponsoring!
+    let executed = false;
+    let rpcDown = false;
+    const { app: app2, baseUrl } = await startTestRelayer({
+      dataDir: dir,
+      allowedTargetIds: [BLEND_V2_TESTNET_POOL_ID],
+      getLatestLedger: async () => {
+        if (rpcDown) throw new Error("RPC timeout");
+        return 6_500_001;
+      },
+      readPoolCash: async () => 500_0000000n,
+      executeLand: async () => {
+        executed = true;
+        throw new Error("must never sponsor disallowed restored exit");
+      },
+    });
+    app2.loadExits();
+    expect(app2.getStateLoadError()).toBeNull();
+    await app2.pollOnce();
+    expect(executed).toBe(false);
+    expect(app2.exits.get(key)?.state).toBe("refused");
+
+    // 3. When RPC is unreachable, GET /health returns 503 with ok:false and rpcOk:false
+    rpcDown = true;
+    const rHealthDown = await fetch(`${baseUrl}/health`);
+    expect(rHealthDown.status).toBe(503);
+    const jDown = (await rHealthDown.json()) as { ok: boolean; rpcOk: boolean; storeOk: boolean };
+    expect(jDown.ok).toBe(false);
+    expect(jDown.rpcOk).toBe(false);
+    expect(jDown.storeOk).toBe(true);
+  });
+
+  it("rolls back in-memory registration and marks relayer degraded (503) if persistence write fails during admission", async () => {
+    const signer = Keypair.random();
+    const { app, baseUrl, dataDir } = await startTestRelayer({
+      preflightExit: async () => ({
+        status: "preflight_rejected",
+        retryable: true,
+        contractErrorCode: 10,
+        errorName: "GainBelowFloor",
+        reason: "Waiting for cash",
+      }),
+    });
+
+    // Make dataDir read-only so saveExits() fails on disk write!
+    fs.chmodSync(dataDir, 0o500);
+    cleanups.push(() => {
+      try {
+        fs.chmodSync(dataDir, 0o700);
+      } catch {
+        // Ignore cleanup chmod error
+      }
+    });
+
+    const bundle = await makeSignedBundle(signer, "9d".repeat(32), 6_510_000);
+    const res = await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bundle }),
+    });
+    expect(res.status).toBe(503);
+    // Registration MUST be rolled back out of memory AND /health must flip to 503!
+    expect(app.exits.size).toBe(0);
+    expect(app.getStateLoadError()).toMatch(/persistence write failed/i);
+
+    const h = await fetch(`${baseUrl}/health`);
+    expect(h.status).toBe(503);
+    const hj = (await h.json()) as { ok: boolean; storeOk: boolean; degraded: boolean };
+    expect(hj.ok).toBe(false);
+    expect(hj.storeOk).toBe(false);
+    expect(hj.degraded).toBe(true);
+  });
+
+  it("reuses pre-simulated transaction inside tryLand without a second simulateTransaction when fee-payer sequence matches", async () => {
+    const signer = Keypair.random();
+    const feePayer = Keypair.random();
+    const bundle = await makeSignedBundle(signer, "9e".repeat(32), 6_510_000);
+
+    const preparedTx = new TransactionBuilder(new Account(feePayer.publicKey(), "100"), {
+      fee: "50000",
+      networkPassphrase: Networks.TESTNET,
+    })
+      .addOperation(Operation.bumpSequence({ bumpTo: "101" }))
+      .setTimeout(30)
+      .build();
+
+    let simulateCalls = 0;
+    let submittedHash = "";
+    const fakeServer = {
+      getAccount: async () => new Account(feePayer.publicKey(), "100"),
+      simulateTransaction: async () => {
+        simulateCalls += 1;
+        throw new Error("should NOT run a second simulation when sequence matches prepared tx");
+      },
+      sendTransaction: async () => ({ status: "PENDING" }),
+      getTransaction: async (txHash: string) => ({
+        status: "SUCCESS",
+        txHash,
+        ledger: 6_500_009,
+        envelopeXdr: { toXDR: () => preparedTx.toXDR() },
+        resultXdr: { toXDR: () => "" },
+        resultMetaXdr: { toXDR: () => "" },
+        returnValue: nativeToScVal(100_0000000n, { type: "i128" }),
+      }),
+    };
+
+    const res = await tryLand(
+      fakeServer as unknown as Parameters<typeof tryLand>[0],
+      feePayer,
+      bundle,
+      {
+        skipStatusPrecheck: true,
+        prepared: { transaction: preparedTx, minResourceFee: "40000" },
+        onSubmitted: (info) => {
+          submittedHash = info.txHash;
+        },
+        pollIntervalMs: 1,
+        maxPollAttempts: 2,
+      },
+    );
+
+    expect(simulateCalls).toBe(0);
+    expect(submittedHash).toMatch(/^[0-9a-f]{64}$/u);
+    expect(res.status).toBe("landed");
+    if (res.status === "landed") {
+      expect(res.txHash).toBe(submittedHash);
+      expect(res.gain).toBe(100_0000000n);
     }
   });
 });
