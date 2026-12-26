@@ -2571,4 +2571,30 @@ describe("Relayer HTTP hardening", () => {
     expect(restarted.exits.size).toBe(1);
     expect(restarted.getDailySpentStroops()).toBe(0n);
   });
+
+  it("clears genesis marker before any spend reservation is written so losing primary+WAL after a reservation fails closed (503) instead of resetting budget", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "postern-genesis-cleared-"));
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const signer = Keypair.random();
+
+    const store = new RelayerStore({ dataDir: dir });
+    store.load();
+    store.reserveSpend(2_100_000n, signer.publicKey());
+
+    // Confirm genesis:true was cleared from spend-budget.json.bak before the reservation was recorded
+    const bakJson = JSON.parse(
+      fs.readFileSync(path.join(dir, "spend-budget.json.bak"), "utf8"),
+    ) as { genesis?: boolean };
+    expect(bakJson.genesis).toBeUndefined();
+
+    // Simulate partial restore that loses primary + WAL while retaining only spend-budget.json.bak
+    fs.rmSync(path.join(dir, "spend-budget.json"), { force: true });
+    fs.rmSync(path.join(dir, "spend-budget.wal.jsonl"), { force: true });
+
+    // Fresh process MUST fail closed (NOT delete backup and silently reset spend budget to 0!)
+    const restarted = new RelayerStore({ dataDir: dir });
+    restarted.load();
+    expect(restarted.getStateLoadError()).toMatch(/incomplete backup\/wal pair/i);
+    expect(fs.existsSync(path.join(dir, "spend-budget.json.bak"))).toBe(true);
+  });
 });

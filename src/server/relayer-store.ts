@@ -776,6 +776,11 @@ export class RelayerStore {
       }
       throw err;
     }
+    // Clear `genesis` marker immediately once the matching WAL exists — BEFORE writing
+    // primary or appending any spend record — so a populated store can NEVER retain genesis:true.
+    if (backupPayload.genesis) {
+      atomicWriteJsonSync(this.dataDir, this.spendBackupFile, primaryPayload);
+    }
     atomicWriteJsonSync(this.dataDir, this.spendFile, primaryPayload);
     this.activeSpendCheckpointId = checkpointId;
   }
@@ -813,6 +818,9 @@ export class RelayerStore {
         }
       }
       throw err;
+    }
+    if (backupPayload.genesis) {
+      atomicWriteJsonSync(this.dataDir, this.exitsBackupFile, primaryPayload);
     }
     atomicWriteJsonSync(this.dataDir, this.exitsFile, primaryPayload);
     this.activeExitsCheckpointId = checkpointId;
@@ -1161,6 +1169,15 @@ export class RelayerStore {
           }
         }
         throw err;
+      }
+      // Clear `genesis` marker immediately once the matching WAL exists — BEFORE appending any exit!
+      if (wasEmptyStore) {
+        atomicWriteJsonSync(this.dataDir, this.exitsBackupFile, {
+          schemaVersion: STORE_SCHEMA_VERSION,
+          checkpointId: genesisId,
+          sha256: genesisSha,
+          exits: [],
+        } satisfies VersionedExitsFile);
       }
       this.activeExitsCheckpointId = genesisId;
     }
