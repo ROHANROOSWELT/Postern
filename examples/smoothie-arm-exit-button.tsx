@@ -8,7 +8,7 @@
  *
  * Install:
  *   # Add `"overrides": { "axios": ">=1.22.0 <2.0.0" }` to package.json first for clean `npm audit`
- *   npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.10/postern-sdk-0.1.10.tgz @stellar/stellar-sdk @stellar/freighter-api
+ *   npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.11/postern-sdk-0.1.11.tgz @stellar/stellar-sdk @stellar/freighter-api
  */
 import { useState } from "react";
 import { signAuthEntry } from "@stellar/freighter-api";

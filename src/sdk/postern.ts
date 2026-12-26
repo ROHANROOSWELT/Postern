@@ -439,11 +439,42 @@ export async function tryLand(
 
   let tx = options.prepared?.transaction;
   if (tx) {
-    // Reuse the pre-simulated transaction directly if the fee payer's next sequence still matches,
-    // avoiding a redundant second Soroban simulation inside a serialized fee-payer queue.
-    const acct = await server.getAccount(feePayer.publicKey());
-    if ((BigInt(acct.sequenceNumber()) + 1n).toString() !== tx.sequence) {
+    // Strictly bind a pre-simulated transaction to THIS bundle, THIS fee payer, and THIS
+    // resource-fee ceiling before reusing it — never allow a mismatched prepared envelope
+    // to submit a different exit or bypass `maxResourceFeeStroops`.
+    const expectedFuncXdr = buildExitHostFunction(bundle).toXDR("base64");
+    const op = tx.operations.length === 1 ? tx.operations[0] : undefined;
+    const matchesBundle =
+      op !== undefined &&
+      op.type === "invokeHostFunction" &&
+      op.func.toXDR("base64") === expectedFuncXdr &&
+      Array.isArray(op.auth) &&
+      op.auth.length === 1 &&
+      op.auth[0]?.toXDR("base64") === bundle.authEntryXdr;
+    const matchesFeePayer = tx.source === feePayer.publicKey();
+
+    if (!matchesBundle || !matchesFeePayer) {
       tx = undefined;
+    } else if (options.maxResourceFeeStroops !== undefined) {
+      if (options.prepared?.minResourceFee === undefined) {
+        tx = undefined;
+      } else {
+        const preparedResourceFee = BigInt(options.prepared.minResourceFee);
+        if (preparedResourceFee > options.maxResourceFeeStroops) {
+          return {
+            status: "preflight_rejected",
+            reason: `Simulated resource fee (${preparedResourceFee} stroops) exceeds relayer safety cap (${options.maxResourceFeeStroops} stroops).`,
+            retryable: false,
+          };
+        }
+      }
+    }
+
+    if (tx) {
+      const acct = await server.getAccount(feePayer.publicKey());
+      if ((BigInt(acct.sequenceNumber()) + 1n).toString() !== tx.sequence) {
+        tx = undefined;
+      }
     }
   }
   if (!tx) {
@@ -466,10 +497,16 @@ export async function tryLand(
 
   tx.sign(feePayer);
 
-  // If submission loses its RPC response, the signed envelope still gives us the
-  // hash to poll. Wait through the envelope's time bound before retrying.
+  // Persist the signed envelope and hash BEFORE broadcasting so a crash or lost RPC
+  // response during sendTransaction never loses the ability to recover a landed receipt.
   const txHash = bytesToHex(tx.hash());
   const envelopeXdr = tx.toXDR();
+  await options.onSubmitted?.({
+    txHash,
+    envelopeXdr,
+    feePayer: feePayer.publicKey(),
+  });
+
   const sent = await server.sendTransaction(tx).catch(() => undefined);
   if (sent?.status === "ERROR") {
     const errText = sent.errorResult?.result.type ?? sent.status;
@@ -479,12 +516,6 @@ export async function tryLand(
       retryable: true,
     };
   }
-
-  await options.onSubmitted?.({
-    txHash,
-    envelopeXdr,
-    feePayer: feePayer.publicKey(),
-  });
 
   const final = await waitForTransaction(
     server,

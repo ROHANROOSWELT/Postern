@@ -13,10 +13,17 @@ import {
   StrKey,
   TransactionBuilder,
   nativeToScVal,
+  xdr,
 } from "@stellar/stellar-sdk";
 import { BLEND_V2_TESTNET_POOL_ID } from "../src/adapters/blend.js";
 import { DEMO_POOL_WASM_HASH } from "../src/demo-network.js";
-import { buildExit, prepareExitTransaction, signExit, tryLand } from "../src/sdk/index.js";
+import {
+  buildExit,
+  buildExitHostFunction,
+  prepareExitTransaction,
+  signExit,
+  tryLand,
+} from "../src/sdk/index.js";
 import type { SignedExitBundle, TryLandResult } from "../src/sdk/types.js";
 import { createRelayerApp, type RelayerApp } from "../src/server/relayer-http.js";
 import { runDeduplicatedLedgerTick } from "../src/server/relayer-engine.js";
@@ -1883,60 +1890,279 @@ describe("Relayer HTTP hardening", () => {
     expect(hj.degraded).toBe(true);
   });
 
-  it("reuses pre-simulated transaction inside tryLand without a second simulateTransaction when fee-payer sequence matches", async () => {
+  it("binds prepared tx strictly to bundle & maxResourceFeeStroops, skips redundant sim when matching, and calls onSubmitted BEFORE sendTransaction", async () => {
     const signer = Keypair.random();
     const feePayer = Keypair.random();
-    const bundle = await makeSignedBundle(signer, "9e".repeat(32), 6_510_000);
+    const bundleA = await makeSignedBundle(signer, "9e".repeat(32), 6_510_000);
+    const bundleB = await makeSignedBundle(signer, "9f".repeat(32), 6_510_000);
 
-    const preparedTx = new TransactionBuilder(new Account(feePayer.publicKey(), "100"), {
-      fee: "50000",
-      networkPassphrase: Networks.TESTNET,
-    })
-      .addOperation(Operation.bumpSequence({ bumpTo: "101" }))
-      .setTimeout(30)
-      .build();
+    const makePreparedFor = (bundle: SignedExitBundle) =>
+      new TransactionBuilder(new Account(feePayer.publicKey(), "100"), {
+        fee: "50000",
+        networkPassphrase: Networks.TESTNET,
+      })
+        .addOperation(
+          Operation.invokeHostFunction({
+            func: buildExitHostFunction(bundle),
+            auth: [xdr.SorobanAuthorizationEntry.fromXDR(bundle.authEntryXdr, "base64")],
+          }),
+        )
+        .setTimeout(30)
+        .build();
 
+    const preparedA = makePreparedFor(bundleA);
+
+    // 1. Exact matching bundleA + minResourceFee <= cap -> 0 simulateTransaction calls, AND onSubmitted runs BEFORE sendTransaction!
     let simulateCalls = 0;
+    const callOrder: string[] = [];
     let submittedHash = "";
     const fakeServer = {
       getAccount: async () => new Account(feePayer.publicKey(), "100"),
       simulateTransaction: async () => {
         simulateCalls += 1;
-        throw new Error("should NOT run a second simulation when sequence matches prepared tx");
+        return {
+          id: "sim-fallback",
+          latestLedger: 6_500_000,
+          error: "Fallback simulation triggered",
+          events: [],
+        };
       },
-      sendTransaction: async () => ({ status: "PENDING" }),
+      sendTransaction: async () => {
+        callOrder.push("sendTransaction");
+        return { status: "PENDING" };
+      },
       getTransaction: async (txHash: string) => ({
         status: "SUCCESS",
         txHash,
         ledger: 6_500_009,
-        envelopeXdr: { toXDR: () => preparedTx.toXDR() },
+        envelopeXdr: { toXDR: () => preparedA.toXDR() },
         resultXdr: { toXDR: () => "" },
         resultMetaXdr: { toXDR: () => "" },
         returnValue: nativeToScVal(100_0000000n, { type: "i128" }),
       }),
     };
 
-    const res = await tryLand(
+    const resMatch = await tryLand(
       fakeServer as unknown as Parameters<typeof tryLand>[0],
       feePayer,
-      bundle,
+      bundleA,
       {
         skipStatusPrecheck: true,
-        prepared: { transaction: preparedTx, minResourceFee: "40000" },
+        maxResourceFeeStroops: 100_000n,
+        prepared: { transaction: preparedA, minResourceFee: "40000" },
         onSubmitted: (info) => {
+          callOrder.push("onSubmitted");
           submittedHash = info.txHash;
         },
         pollIntervalMs: 1,
         maxPollAttempts: 2,
       },
     );
-
     expect(simulateCalls).toBe(0);
+    expect(callOrder).toEqual(["onSubmitted", "sendTransaction"]);
     expect(submittedHash).toMatch(/^[0-9a-f]{64}$/u);
-    expect(res.status).toBe("landed");
-    if (res.status === "landed") {
-      expect(res.txHash).toBe(submittedHash);
-      expect(res.gain).toBe(100_0000000n);
+    expect(resMatch.status).toBe("landed");
+
+    // 2. Passing bundleA's prepared tx when landing bundleB -> MUST NOT submit bundleA; falls back to fresh simulateTransaction!
+    simulateCalls = 0;
+    const resMismatch = await tryLand(
+      fakeServer as unknown as Parameters<typeof tryLand>[0],
+      feePayer,
+      bundleB,
+      {
+        skipStatusPrecheck: true,
+        maxResourceFeeStroops: 100_000n,
+        prepared: { transaction: makePreparedFor(bundleA), minResourceFee: "40000" },
+      },
+    );
+    expect(simulateCalls).toBe(1);
+    expect(resMismatch.status).toBe("preflight_rejected");
+
+    // 3. Matching prepared tx whose minResourceFee exceeds maxResourceFeeStroops -> fails closed non-retryable without sending!
+    simulateCalls = 0;
+    const resTooExpensive = await tryLand(
+      fakeServer as unknown as Parameters<typeof tryLand>[0],
+      feePayer,
+      bundleA,
+      {
+        skipStatusPrecheck: true,
+        maxResourceFeeStroops: 30_000n,
+        prepared: { transaction: makePreparedFor(bundleA), minResourceFee: "40000" },
+      },
+    );
+    expect(simulateCalls).toBe(0);
+    expect(resTooExpensive.status).toBe("preflight_rejected");
+    if (resTooExpensive.status === "preflight_rejected") {
+      expect(resTooExpensive.retryable).toBe(false);
     }
+  });
+
+  it("prevents concurrent pollOnce and manual attemptExit from double-counting a single failed pendingTxHash", async () => {
+    const signer = Keypair.random();
+    const feePayer = Keypair.random();
+    const pendingHash = "77".repeat(32);
+    let checkCalls = 0;
+    let releaseCheck!: () => void;
+    const checkGate = new Promise<void>((r) => {
+      releaseCheck = r;
+    });
+    let checkEntered!: () => void;
+    const enteredPromise = new Promise<void>((r) => {
+      checkEntered = r;
+    });
+
+    const { app } = await startTestRelayer({
+      maxOnChainFailures: 3,
+      getLatestLedger: async () => 6_500_005,
+      readPoolCash: async () => 500_0000000n,
+      checkTransaction: async (txHash) => {
+        checkCalls += 1;
+        if (checkCalls === 1) checkEntered();
+        await checkGate;
+        return {
+          status: "failed",
+          txHash,
+          ledger: 6_500_004,
+          error: "Error(Contract, #10)",
+        };
+      },
+      executeLand: async () => {
+        throw new Error("should not resubmit while reconciling");
+      },
+    });
+
+    const bundle = await makeSignedBundle(signer, "6e".repeat(32), 6_510_000);
+    const key = `${signer.publicKey()}:${bundle.terms.ticketHex}`;
+    app.exits.set(key, {
+      ticketHex: bundle.terms.ticketHex,
+      bundle,
+      state: "watching",
+      addedAt: Date.now(),
+      updatedAt: Date.now(),
+      attempts: 1,
+      onChainFailures: 1,
+      pendingTxHash: pendingHash,
+      pendingSubmittedAt: Date.now(),
+    });
+    app.saveExits();
+
+    // Start pollOnce() reconciliation and concurrently trigger attemptExit() for the exact same exit!
+    const pPoll = app.pollOnce();
+    await enteredPromise;
+    const pManual = app.attemptExit(app.exits.get(key)!, true);
+    releaseCheck();
+    await Promise.all([pPoll, pManual]);
+
+    // Single failed tx MUST increment onChainFailures strictly once (1 -> 2, still watching, NOT 3 / refused!)
+    const item = app.exits.get(key)!;
+    expect(checkCalls).toBe(1);
+    expect(item.onChainFailures).toBe(2);
+    expect(item.state).toBe("watching");
+    expect(item.pendingTxHash).toBeUndefined();
+  });
+
+  it("keeps HTTP 200, memory, degraded health (503), and restart WAL replay consistent when checkpoint compaction fails after WAL fsync", async () => {
+    const signer = Keypair.random();
+    const feePayer = Keypair.random();
+
+    const { app, baseUrl, dataDir } = await startTestRelayer({
+      preflightExit: async () => ({
+        status: "preflight_rejected",
+        retryable: true,
+        contractErrorCode: 10,
+        errorName: "GainBelowFloor",
+        reason: "Waiting",
+      }),
+    });
+
+    // Seed initial healthy genesis checkpoint pair so exits.wal.jsonl exists
+    app.saveExits();
+
+    // Make exits.json a directory so WAL append succeeds (fsynced commit!), while atomic rename onto exits.json fails!
+    const exitsPath = path.join(dataDir, "exits.json");
+    fs.rmSync(exitsPath, { force: true });
+    fs.mkdirSync(exitsPath);
+
+    const bundle = await makeSignedBundle(signer, "5e".repeat(32), 6_510_000);
+    const res = await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bundle }),
+    });
+
+    // WAL committed durably -> HTTP 200 (matches durable WAL!), kept in memory, AND health immediately degrades to 503!
+    expect(res.status).toBe(200);
+    expect(app.exits.size).toBe(1);
+    expect(app.getStateLoadError()).toMatch(/checkpoint compaction failed after wal commit/i);
+
+    const h = await fetch(`${baseUrl}/health`);
+    expect(h.status).toBe(503);
+
+    // On restart (after clearing the conflicting directory so backup+WAL recovery runs), the accepted exit replays cleanly!
+    fs.rmSync(exitsPath, { recursive: true, force: true });
+    const restarted = createRelayerApp({
+      dataDir,
+      relayerPublicKey: feePayer.publicKey(),
+      getLatestLedger: async () => 6_500_005,
+      readPoolCash: async () => 0n,
+      executeLand: async () => {
+        throw new Error("unused");
+      },
+    });
+    restarted.loadExits();
+    expect(restarted.getStateLoadError()).toBeNull();
+    expect(restarted.exits.get(`${signer.publicKey()}:${bundle.terms.ticketHex}`)?.state).toBe(
+      "watching",
+    );
+  });
+
+  it("clears pendingTxHash on deterministic sendTransaction ERROR and keeps pendingTxHash when broadcast throws with no RPC response", async () => {
+    const signer = Keypair.random();
+    const feePayer = Keypair.random();
+    const txHashErr = "44".repeat(32);
+    const txHashLost = "55".repeat(32);
+
+    const { app, baseUrl } = await startTestRelayer({
+      getLatestLedger: async () => 6_500_005,
+      readPoolCash: async () => 500_0000000n,
+      executeLand: async (bundle, hooks) => {
+        if (bundle.terms.ticketHex === "4d".repeat(32)) {
+          await hooks?.onSubmitted?.({
+            txHash: txHashErr,
+            envelopeXdr: "",
+            feePayer: feePayer.publicKey(),
+          });
+          return {
+            status: "preflight_rejected",
+            reason: "sendTransaction rejected: txBadSeq",
+            retryable: true,
+          };
+        }
+        await hooks?.onSubmitted?.({
+          txHash: txHashLost,
+          envelopeXdr: "",
+          feePayer: feePayer.publicKey(),
+        });
+        throw new Error("Socket hang up during sendTransaction");
+      },
+    });
+
+    const bErr = await makeSignedBundle(signer, "4d".repeat(32), 6_510_000);
+    await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bundle: bErr }),
+    });
+    expect(app.exits.get(`${signer.publicKey()}:${bErr.terms.ticketHex}`)?.pendingTxHash).toBeUndefined();
+
+    const bLost = await makeSignedBundle(signer, "4e".repeat(32), 6_510_000);
+    await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bundle: bLost }),
+    });
+    expect(app.exits.get(`${signer.publicKey()}:${bLost.terms.ticketHex}`)?.pendingTxHash).toBe(
+      txHashLost,
+    );
   });
 });

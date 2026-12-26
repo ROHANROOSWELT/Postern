@@ -989,12 +989,6 @@ export class RelayerStore {
 
     const keptTerminal = terminal.slice(0, this.maxCompletedHistory);
     const prunedTerminal = terminal.slice(this.maxCompletedHistory);
-    const prunedKeys: string[] = [];
-    for (const old of prunedTerminal) {
-      const oldKey = exitStoreKey(old.bundle.signer, old.ticketHex);
-      this.exits.delete(oldKey);
-      prunedKeys.push(oldKey);
-    }
 
     // Ensure an initial checkpoint-bound backup+WAL exists before appending snapshot
     if (
@@ -1016,28 +1010,44 @@ export class RelayerStore {
 
     const toPersist = [...watching, ...keptTerminal];
 
-    // 1. Journal latest snapshot with fsync BEFORE replacing primary
+    // 1. Durable WAL commit point: journal latest snapshot with fsync BEFORE mutating
+    //    pruned map entries or touching primary/backup. If this throws, nothing was committed.
     appendLineSync(this.dataDir, this.exitsWalFile, {
       op: "snapshot",
       ts: Date.now(),
       exits: toPersist,
     } satisfies ExitsWalLine);
 
-    // 2. Sync primary and backup to the identical new checkpointId + sha256
-    const nextCheckpointId = newCheckpointId();
-    const nextSha = sha256Payload(toPersist);
-    const payload: VersionedExitsFile = {
-      schemaVersion: STORE_SCHEMA_VERSION,
-      checkpointId: nextCheckpointId,
-      sha256: nextSha,
-      exits: toPersist,
-    };
-    atomicWriteJsonSync(this.dataDir, this.exitsFile, payload);
-    atomicWriteJsonSync(this.dataDir, this.exitsBackupFile, payload);
+    const prunedKeys: string[] = [];
+    for (const old of prunedTerminal) {
+      const oldKey = exitStoreKey(old.bundle.signer, old.ticketHex);
+      this.exits.delete(oldKey);
+      prunedKeys.push(oldKey);
+    }
 
-    // 3. Atomically rotate WAL to the matching new checkpoint header (never 0 bytes!)
-    atomicWriteWalCheckpointSync(this.dataDir, this.exitsWalFile, nextCheckpointId, nextSha);
-    this.activeExitsCheckpointId = nextCheckpointId;
+    // 2. Checkpoint compaction (primary, backup, WAL rotation). Because Step 1 already
+    //    durably committed `toPersist` to the fsynced WAL (so restarts WILL replay it),
+    //    a checkpoint rename failure degrades the store (503 on health & future writes)
+    //    without throwing a false rollback that contradicts durable WAL state.
+    try {
+      const nextCheckpointId = newCheckpointId();
+      const nextSha = sha256Payload(toPersist);
+      const payload: VersionedExitsFile = {
+        schemaVersion: STORE_SCHEMA_VERSION,
+        checkpointId: nextCheckpointId,
+        sha256: nextSha,
+        exits: toPersist,
+      };
+      atomicWriteJsonSync(this.dataDir, this.exitsFile, payload);
+      atomicWriteJsonSync(this.dataDir, this.exitsBackupFile, payload);
+
+      // 3. Atomically rotate WAL to the matching new checkpoint header (never 0 bytes!)
+      atomicWriteWalCheckpointSync(this.dataDir, this.exitsWalFile, nextCheckpointId, nextSha);
+      this.activeExitsCheckpointId = nextCheckpointId;
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : "Checkpoint compaction failed";
+      this.markDegraded(`Checkpoint compaction failed after WAL commit (${reason})`);
+    }
     return prunedKeys;
   }
 

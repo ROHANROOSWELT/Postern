@@ -41,14 +41,23 @@ export const POSTERN_CLOUD_RELAYER_URL =
   "https://postern-phi.vercel.app/api/relayer";
 
 export interface RelayerHealthResponse {
-  ok: true;
+  ok: boolean;
+  storeOk?: boolean;
+  rpcOk?: boolean;
+  degraded?: boolean;
+  stateLoadError?: string | null;
   service: string;
+  gitSha?: string | null;
   network: "testnet";
   relayerPublicKey: string;
   latestLedger: number;
+  lastProcessedLedger?: number;
   watchedCount: number;
+  maxWatchingExits?: number;
   landedCount: number;
   totalTracked?: number;
+  dailySpendStroops?: string;
+  maxDailySpendStroops?: string;
   uptimeSeconds: number;
 }
 

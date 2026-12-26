@@ -596,10 +596,15 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
   async function reconcilePendingTx(
     item: StoredExit,
   ): Promise<"none" | "still_pending" | "resolved"> {
-    if (!item.pendingTxHash || !options.checkTransaction) return "none";
+    const expectedHash = item.pendingTxHash;
+    if (!expectedHash || !options.checkTransaction) return "none";
     const key = exitStoreKey(item.bundle.signer, item.ticketHex);
     try {
-      const check = await options.checkTransaction(item.pendingTxHash);
+      const check = await options.checkTransaction(expectedHash);
+      // Idempotency guard: if another holder already resolved this hash, never double-count
+      if (item.pendingTxHash !== expectedHash || item.state !== "watching") {
+        return "resolved";
+      }
       if (check.status === "landed") {
         item.state = "landed";
         item.txHash = check.txHash;
@@ -750,7 +755,8 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     try {
       saveExits();
     } catch (err) {
-      // Roll back in-memory registration completely and degrade relayer so health flips to 503
+      // WAL commit itself failed (nothing durable written): roll back in-memory registration
+      // completely and degrade relayer so health flips to 503.
       exits.delete(key);
       lastManualLandAt.delete(key);
       preflightBackoff.delete(key);
@@ -762,7 +768,10 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
         error: "Relayer persistence write failed; registration aborted.",
       };
     }
-    return { ok: true, item, shouldAttempt, skipPreflight, prepared };
+    // If WAL committed durably but secondary checkpoint compaction degraded the store,
+    // keep the accepted registration in memory (matching WAL replay) and pause broadcast.
+    const canAttemptNow = shouldAttempt && store.getStateLoadError() === null;
+    return { ok: true, item, shouldAttempt: canAttemptNow, skipPreflight, prepared };
   }
 
   async function attemptExit(
@@ -868,6 +877,7 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
         const reservationId = store.reserveSpend(maxFeePerTxStroops, item.bundle.signer);
         item.attempts += 1;
         item.updatedAt = Date.now();
+        let pendingPersistedBeforeSend = false;
         try {
           const result = await options.executeLand(item.bundle, {
             prepared,
@@ -876,7 +886,11 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
               item.pendingEnvelopeXdr = info.envelopeXdr;
               item.pendingSubmittedAt = Date.now();
               item.updatedAt = Date.now();
-              if (persist) safeSaveExits();
+              if (persist) {
+                // Persist pendingTxHash synchronously BEFORE broadcast; throw if WAL commit fails
+                saveExits();
+                pendingPersistedBeforeSend = true;
+              }
             },
           });
           // Always record real on-chain outcomes (`landed` / `failed_onchain`) even if a concurrent
@@ -927,13 +941,22 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
             preflightBackoff.delete(key);
             item.state = result.status;
             item.lastReason = result.reason;
+            item.pendingTxHash = undefined;
+            item.pendingSubmittedAt = undefined;
+            item.pendingEnvelopeXdr = undefined;
           } else if (result.status === "already_used") {
             store.releaseSpend(reservationId);
             preflightBackoff.delete(key);
             item.state = "used";
             item.lastReason = result.reason;
+            item.pendingTxHash = undefined;
+            item.pendingSubmittedAt = undefined;
+            item.pendingEnvelopeXdr = undefined;
           } else if (result.status === "preflight_rejected") {
             store.releaseSpend(reservationId);
+            item.pendingTxHash = undefined;
+            item.pendingSubmittedAt = undefined;
+            item.pendingEnvelopeXdr = undefined;
             item.lastReason = result.errorName
               ? `#${result.contractErrorCode} ${result.errorName}: ${result.reason}`
               : result.reason;
@@ -953,7 +976,9 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
         }
         if (
           persist &&
-          (item.state !== prevState || (item.onChainFailures ?? 0) !== prevFailures)
+          (item.state !== prevState ||
+            (item.onChainFailures ?? 0) !== prevFailures ||
+            (pendingPersistedBeforeSend && item.pendingTxHash === undefined))
         ) {
           safeSaveExits();
         }
@@ -986,12 +1011,19 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
       if (ledger <= lastProcessedLedger) return;
       lastProcessedLedger = ledger;
 
-      // 1. Reconcile any persisted pending broadcasts BEFORE expiry/policy checks so receipts survive restarts/timeouts
+      // 1. Reconcile any persisted pending broadcasts under inFlightKeys exclusivity BEFORE
+      //    expiry/policy checks so receipts survive restarts and never double-count with /land
       let policyMutated = false;
       for (const item of Array.from(exits.values())) {
         if (item.state !== "watching" || isItemInFlight(item)) continue;
         if (item.pendingTxHash) {
-          await reconcilePendingTx(item);
+          const itemKey = exitStoreKey(item.bundle.signer, item.ticketHex);
+          inFlightKeys.add(itemKey);
+          try {
+            await reconcilePendingTx(item);
+          } finally {
+            inFlightKeys.delete(itemKey);
+          }
           continue;
         }
         // Enforce current hosted policy on restored watching exits
