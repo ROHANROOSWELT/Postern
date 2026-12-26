@@ -15,6 +15,7 @@ import {
   STORE_SCHEMA_VERSION,
   exitStoreKey,
   fsyncDirectorySync,
+  type DirSyncFs,
 } from "../src/server/relayer-store.js";
 import type { TrackedExitItem } from "../src/server/relayer-engine.js";
 
@@ -46,7 +47,13 @@ async function makeStoredExit(ticketHex: string): Promise<TrackedExitItem> {
   };
 }
 
-describe("RelayerStore persistence, cryptographic validation, WAL fail-closed & process restart", () => {
+function makeErrno(code: string): NodeJS.ErrnoException {
+  const err = new Error(`Simulated ${code}`) as NodeJS.ErrnoException;
+  err.code = code;
+  return err;
+}
+
+describe("RelayerStore checkpoint-bound backup+WAL recovery, Linux fsync & child-process restarts", () => {
   const dirs: string[] = [];
 
   function mkDir(): string {
@@ -70,9 +77,13 @@ describe("RelayerStore persistence, cryptographic validation, WAL fail-closed & 
 
     const disk = JSON.parse(fs.readFileSync(path.join(dir, "exits.json"), "utf8")) as {
       schemaVersion: number;
+      checkpointId: string;
+      sha256: string;
       exits: TrackedExitItem[];
     };
     expect(disk.schemaVersion).toBe(STORE_SCHEMA_VERSION);
+    expect(disk.checkpointId).toBeTruthy();
+    expect(disk.sha256).toHaveLength(64);
     expect(disk.exits).toHaveLength(1);
 
     // Reload cleanly
@@ -109,84 +120,96 @@ describe("RelayerStore persistence, cryptographic validation, WAL fail-closed & 
     expect(tamperedReload.getStateLoadError()).toMatch(/tampered authorization/i);
   });
 
-  it("recovers spend from backup+intact WAL, fails closed on damaged WAL, and recovers missing primary from backup", () => {
+  it("verifies backup+WAL checkpoint match, rejects zero-byte WAL or mismatched backup, and narrows Linux dir fsync errors", () => {
     const dir = mkDir();
     const store = new RelayerStore({ dataDir: dir });
 
-    // Record a reconciled first spend (50k) so spend-budget.json.bak exists with r1
+    // 1. Reconcile r1 (50k) -> compacts to checkpoint A
     const r1 = store.reserveSpend(100_000n);
     store.reconcileSpend(r1, 50_000n);
+    const staleBakContent = fs.readFileSync(path.join(dir, "spend-budget.json.bak"), "utf8");
 
-    // Reserve r2 (210k) -> total 260k across primary + WAL
-    const r2 = store.reserveSpend(210_000n);
-    expect(r2).toBeTruthy();
+    // 2. Reserve r2 (210k) -> .bak stays at checkpoint A, WAL starts at checkpoint A + reserve(210k)
+    store.reserveSpend(210_000n);
 
-    // Case A: Corrupt primary + INTACT WAL -> recovers full 260,000 stroops cleanly
+    // Case A: Corrupt primary + matching checkpoint A (.bak + WAL) -> recovers full 260,000 stroops
     fs.writeFileSync(path.join(dir, "spend-budget.json"), "{corrupted-primary", "utf8");
     const intactRec = new RelayerStore({ dataDir: dir });
     intactRec.load();
     expect(intactRec.getStateLoadError()).toBeNull();
     expect(intactRec.pruneSpendRecords()).toBe(260_000n);
 
-    // Case B: Missing primary + existing backup + intact WAL -> recovers full 260,000 stroops
+    // Case B: Missing primary + stale .bak + zero-byte WAL -> MUST fail closed (never silently drop to 50k!)
     fs.rmSync(path.join(dir, "spend-budget.json"), { force: true });
-    const missingPrimaryRec = new RelayerStore({ dataDir: dir });
-    missingPrimaryRec.load();
-    expect(missingPrimaryRec.getStateLoadError()).toBeNull();
-    expect(missingPrimaryRec.pruneSpendRecords()).toBe(260_000n);
+    fs.writeFileSync(path.join(dir, "spend-budget.json.bak"), staleBakContent, "utf8");
+    fs.writeFileSync(path.join(dir, "spend-budget.wal.jsonl"), "", "utf8");
+    const zeroWalRec = new RelayerStore({ dataDir: dir });
+    zeroWalRec.load();
+    expect(zeroWalRec.getStateLoadError()).toMatch(/WAL is empty/i);
 
-    // Case B2: Missing primary + missing WAL (stale .bak alone) -> MUST fail closed (degraded)!
-    fs.rmSync(path.join(dir, "spend-budget.json"), { force: true });
-    fs.rmSync(path.join(dir, "spend-budget.wal.jsonl"), { force: true });
-    const staleBakOnlyRec = new RelayerStore({ dataDir: dir });
-    staleBakOnlyRec.load();
-    expect(staleBakOnlyRec.getStateLoadError()).toMatch(/incomplete backup\/WAL/i);
+    // Case C: Missing primary + stale .bak (checkpoint A) + WAL with different checkpoint B -> MUST fail closed!
+    const fakeCheckpointB = JSON.stringify({
+      op: "checkpoint",
+      checkpointId: "ff".repeat(16),
+      sha256: "00".repeat(32),
+      ts: Date.now(),
+    });
+    fs.writeFileSync(path.join(dir, "spend-budget.wal.jsonl"), `${fakeCheckpointB}\n`, "utf8");
+    const mismatchedRec = new RelayerStore({ dataDir: dir });
+    mismatchedRec.load();
+    expect(mismatchedRec.getStateLoadError()).toMatch(/checkpoint mismatch/i);
 
-    // Case C: Corrupt primary + DAMAGED WAL -> MUST fail closed (degraded, never silently drop to 50k!)
-    fs.writeFileSync(path.join(dir, "spend-budget.json"), "{corrupted-primary", "utf8");
-    fs.writeFileSync(path.join(dir, "spend-budget.wal.jsonl"), "{truncated-corrupt-wal\n", "utf8");
-    const damagedWalRec = new RelayerStore({ dataDir: dir });
-    damagedWalRec.load();
-    expect(damagedWalRec.getStateLoadError()).toMatch(/Corrupt spend WAL/i);
+    // Case D: fsyncDirectorySync on Linux propagates EIO, EPERM, and EBADF; only ignores EINVAL/ENOTSUP on fsync
+    for (const code of ["EIO", "EPERM", "EBADF"]) {
+      const failingFs: DirSyncFs = {
+        openSync: () => 42,
+        fsyncSync: () => {
+          throw makeErrno(code);
+        },
+        closeSync: () => {},
+      };
+      expect(() => fsyncDirectorySync(dir, "linux", failingFs)).toThrow(code);
+    }
+    const failingOpenFs: DirSyncFs = {
+      openSync: () => {
+        throw makeErrno("EPERM");
+      },
+      fsyncSync: () => {},
+      closeSync: () => {},
+    };
+    expect(() => fsyncDirectorySync(dir, "linux", failingOpenFs)).toThrow("EPERM");
 
-    // Case D: fsyncDirectorySync propagates genuine filesystem errors (e.g. ENOENT) instead of swallowing them
-    expect(() => fsyncDirectorySync(path.join(dir, "does-not-exist-subdir"))).toThrow();
+    const unsupportedFs: DirSyncFs = {
+      openSync: () => 42,
+      fsyncSync: () => {
+        throw makeErrno("EINVAL");
+      },
+      closeSync: () => {},
+    };
+    expect(() => fsyncDirectorySync(dir, "linux", unsupportedFs)).not.toThrow();
   });
 
-  it("requires complete backup+WAL for exit queue recovery and fails closed on stale exits.json.bak alone", async () => {
-    const dir = mkDir();
-    const store = new RelayerStore({ dataDir: dir });
-    const item = await makeStoredExit("22".repeat(32));
-    store.exits.set(exitStoreKey(item.bundle.signer, item.ticketHex), item);
-    store.saveExits();
-
-    // Missing primary + intact .bak + intact WAL -> recovers 1 exit cleanly
-    fs.rmSync(path.join(dir, "exits.json"), { force: true });
-    const okRec = new RelayerStore({ dataDir: dir });
-    okRec.load();
-    expect(okRec.getStateLoadError()).toBeNull();
-    expect(okRec.exits.size).toBe(1);
-
-    // Missing primary + missing WAL (stale .bak alone) -> MUST fail closed!
-    fs.rmSync(path.join(dir, "exits.json"), { force: true });
-    fs.rmSync(path.join(dir, "exits.wal.jsonl"), { force: true });
-    const staleExitsRec = new RelayerStore({ dataDir: dir });
-    staleExitsRec.load();
-    expect(staleExitsRec.getStateLoadError()).toMatch(/incomplete backup\/WAL/i);
-  });
-
-  it("recovers pending reservations and fail-closed state across a real separate Node child process", () => {
+  it("rejects stale exits.json.bak + zero-byte/mismatched WAL and recovers valid compacted pairs across real child processes", async () => {
     const dir = mkDir();
     const tsxBin = path.resolve(process.cwd(), "node_modules/.bin/tsx");
     const storeUrl = path.resolve(process.cwd(), "src/server/relayer-store.ts");
 
-    const script1 = path.join(dir, "proc1.mts");
-    const script2 = path.join(dir, "proc2.mts");
+    // Seed 1 valid exit + 1 reconciled 50k spend + 1 pending 210k reservation in Process 1
+    const exitItem = await makeStoredExit("22".repeat(32));
+    const seedExitPath = path.join(dir, "seed-exit.json");
+    fs.writeFileSync(seedExitPath, JSON.stringify(exitItem), "utf8");
+
+    const procInit = path.join(dir, "proc-init.mts");
+    const procLoad = path.join(dir, "proc-load.mts");
     fs.writeFileSync(
-      script1,
+      procInit,
       `
-import { RelayerStore } from ${JSON.stringify(storeUrl)};
+import fs from "node:fs";
+import { RelayerStore, exitStoreKey } from ${JSON.stringify(storeUrl)};
+const item = JSON.parse(fs.readFileSync(${JSON.stringify(seedExitPath)}, "utf8"));
 const s = new RelayerStore({ dataDir: ${JSON.stringify(dir)} });
+s.exits.set(exitStoreKey(item.bundle.signer, item.ticketHex), item);
+s.saveExits();
 const id1 = s.reserveSpend(100000n);
 s.reconcileSpend(id1, 50000n);
 s.reserveSpend(210000n);
@@ -194,40 +217,149 @@ s.reserveSpend(210000n);
       "utf8",
     );
     fs.writeFileSync(
-      script2,
+      procLoad,
       `
 import { RelayerStore } from ${JSON.stringify(storeUrl)};
 const s = new RelayerStore({ dataDir: ${JSON.stringify(dir)} });
 s.load();
-console.log(JSON.stringify({ err: s.getStateLoadError(), spent: s.pruneSpendRecords().toString() }));
+console.log(JSON.stringify({
+  err: s.getStateLoadError(),
+  exits: s.exits.size,
+  spent: s.pruneSpendRecords().toString(),
+}));
 `,
       "utf8",
     );
 
-    // Process 1: reserve 100k -> reconcile 50k -> reserve 210k -> exit while 210k pending
-    execFileSync(tsxBin, [script1], { cwd: process.cwd(), encoding: "utf8" });
+    execFileSync(tsxBin, [procInit], { cwd: process.cwd(), encoding: "utf8" });
 
-    // Corrupt primary on disk before Process 2 starts (WAL stays intact)
-    fs.writeFileSync(path.join(dir, "spend-budget.json"), "{corrupt-before-restart", "utf8");
+    // 1. Valid compacted exits pair + valid uncompacted spend pair with BOTH primaries removed -> full recovery!
+    const savedExitsBak = fs.readFileSync(path.join(dir, "exits.json.bak"), "utf8");
+    const savedExitsWal = fs.readFileSync(path.join(dir, "exits.wal.jsonl"), "utf8");
+    const savedSpendBak = fs.readFileSync(path.join(dir, "spend-budget.json.bak"), "utf8");
+    const savedSpendWal = fs.readFileSync(path.join(dir, "spend-budget.wal.jsonl"), "utf8");
 
-    // Process 2: separate OS process loads store and must report exact 260000n & null error
-    const out = execFileSync(tsxBin, [script2], { cwd: process.cwd(), encoding: "utf8" }).trim();
-    const parsed = JSON.parse(out) as { err: string | null; spent: string };
-    expect(parsed.err).toBeNull();
-    expect(parsed.spent).toBe("260000");
-
-    // Process 3: corrupt BOTH primary AND WAL -> separate OS process MUST report degraded error
-    fs.writeFileSync(path.join(dir, "spend-budget.json"), "{corrupt-again", "utf8");
-    fs.writeFileSync(path.join(dir, "spend-budget.wal.jsonl"), "{bad-wal-line\n", "utf8");
-    const out3 = execFileSync(tsxBin, [script2], { cwd: process.cwd(), encoding: "utf8" }).trim();
-    const parsed3 = JSON.parse(out3) as { err: string | null; spent: string };
-    expect(parsed3.err).toMatch(/Corrupt spend WAL/i);
-
-    // Process 4: missing primary AND missing WAL (stale .bak alone) -> separate OS process MUST degrade
+    fs.rmSync(path.join(dir, "exits.json"), { force: true });
     fs.rmSync(path.join(dir, "spend-budget.json"), { force: true });
-    fs.rmSync(path.join(dir, "spend-budget.wal.jsonl"), { force: true });
-    const out4 = execFileSync(tsxBin, [script2], { cwd: process.cwd(), encoding: "utf8" }).trim();
-    const parsed4 = JSON.parse(out4) as { err: string | null; spent: string };
-    expect(parsed4.err).toMatch(/incomplete backup\/WAL/i);
+
+    const outOk = JSON.parse(
+      execFileSync(tsxBin, [procLoad], { cwd: process.cwd(), encoding: "utf8" }).trim(),
+    ) as { err: string | null; exits: number; spent: string };
+    expect(outOk.err).toBeNull();
+    expect(outOk.exits).toBe(1);
+    expect(outOk.spent).toBe("260000");
+
+    // 2. Missing exits.json + stale empty .bak + 0-byte WAL -> separate OS process MUST degrade!
+    fs.rmSync(path.join(dir, "exits.json"), { force: true });
+    fs.writeFileSync(
+      path.join(dir, "exits.json.bak"),
+      JSON.stringify({ schemaVersion: 1, checkpointId: "aa".repeat(16), exits: [] }),
+      "utf8",
+    );
+    fs.writeFileSync(path.join(dir, "exits.wal.jsonl"), "", "utf8");
+
+    const outZeroExitsWal = JSON.parse(
+      execFileSync(tsxBin, [procLoad], { cwd: process.cwd(), encoding: "utf8" }).trim(),
+    ) as { err: string | null; exits: number; spent: string };
+    expect(outZeroExitsWal.err).toMatch(/exits WAL is empty/i);
+
+    // 3. Missing exits.json + stale empty .bak (checkpoint A) + real compacted WAL (checkpoint B) -> MUST degrade!
+    fs.writeFileSync(path.join(dir, "exits.wal.jsonl"), savedExitsWal, "utf8");
+    const outMismatchedExits = JSON.parse(
+      execFileSync(tsxBin, [procLoad], { cwd: process.cwd(), encoding: "utf8" }).trim(),
+    ) as { err: string | null; exits: number; spent: string };
+    expect(outMismatchedExits.err).toMatch(/checkpoint mismatch/i);
+
+    // Restore valid exits pair, then test missing spend-budget.json + mismatched spend .bak/WAL -> MUST degrade!
+    fs.writeFileSync(path.join(dir, "exits.json.bak"), savedExitsBak, "utf8");
+    fs.writeFileSync(path.join(dir, "exits.wal.jsonl"), savedExitsWal, "utf8");
+    fs.rmSync(path.join(dir, "spend-budget.json"), { force: true });
+    fs.writeFileSync(path.join(dir, "spend-budget.json.bak"), savedSpendBak, "utf8");
+    fs.writeFileSync(path.join(dir, "spend-budget.wal.jsonl"), "", "utf8");
+
+    const outZeroSpendWal = JSON.parse(
+      execFileSync(tsxBin, [procLoad], { cwd: process.cwd(), encoding: "utf8" }).trim(),
+    ) as { err: string | null; exits: number; spent: string };
+    expect(outZeroSpendWal.err).toMatch(/spend WAL is empty/i);
+
+    // Restore spend WAL and confirm clean recovery again
+    fs.writeFileSync(path.join(dir, "spend-budget.wal.jsonl"), savedSpendWal, "utf8");
+    const outRestored = JSON.parse(
+      execFileSync(tsxBin, [procLoad], { cwd: process.cwd(), encoding: "utf8" }).trim(),
+    ) as { err: string | null; exits: number; spent: string };
+    expect(outRestored.err).toBeNull();
+    expect(outRestored.exits).toBe(1);
+    expect(outRestored.spent).toBe("260000");
+  });
+
+  it("serves HTTP 503 on /health in a child process for unmatched backup/WAL and HTTP 200 for a valid compacted pair", async () => {
+    const dir = mkDir();
+    const tsxBin = path.resolve(process.cwd(), "node_modules/.bin/tsx");
+    const httpUrl = path.resolve(process.cwd(), "src/server/relayer-http.ts");
+    const storeUrl = path.resolve(process.cwd(), "src/server/relayer-store.ts");
+
+    const exitItem = await makeStoredExit("33".repeat(32));
+    const store = new RelayerStore({ dataDir: dir });
+    store.exits.set(exitStoreKey(exitItem.bundle.signer, exitItem.ticketHex), exitItem);
+    store.saveExits();
+    const id1 = store.reserveSpend(100_000n);
+    store.reconcileSpend(id1, 50_000n); // compacts both primary, .bak, and WAL checkpoint
+
+    const probeScript = path.join(dir, "http-probe.mts");
+    const relayerPub = Keypair.random().publicKey();
+    fs.writeFileSync(
+      probeScript,
+      `
+import type { AddressInfo } from "node:net";
+import { createRelayerApp } from ${JSON.stringify(httpUrl)};
+const app = createRelayerApp({
+  dataDir: ${JSON.stringify(dir)},
+  relayerPublicKey: ${JSON.stringify(relayerPub)},
+  getLatestLedger: async () => 6500000,
+  readPoolCash: async () => 0n,
+  executeLand: async () => { throw new Error("unused"); },
+});
+app.loadExits();
+await new Promise<void>((r) => app.server.listen(0, "127.0.0.1", r));
+const port = (app.server.address() as AddressInfo).port;
+const res = await fetch(\`http://127.0.0.1:\${port}/health\`);
+const body = await res.json();
+app.server.close();
+console.log(JSON.stringify({ status: res.status, ok: body.ok, degraded: body.degraded, spent: body.dailySpendStroops, watched: body.watchedCount }));
+`,
+      "utf8",
+    );
+    void storeUrl;
+
+    // 1. Remove both primaries; valid compacted .bak + WAL pairs must serve HTTP 200 with full state
+    const validSpendWal = fs.readFileSync(path.join(dir, "spend-budget.wal.jsonl"), "utf8");
+    fs.rmSync(path.join(dir, "exits.json"), { force: true });
+    fs.rmSync(path.join(dir, "spend-budget.json"), { force: true });
+
+    const okProbe = JSON.parse(
+      execFileSync(tsxBin, [probeScript], { cwd: process.cwd(), encoding: "utf8" }).trim(),
+    ) as { status: number; ok: boolean; degraded: boolean; spent: string; watched: number };
+    expect(okProbe.status).toBe(200);
+    expect(okProbe.ok).toBe(true);
+    expect(okProbe.degraded).toBe(false);
+    expect(okProbe.spent).toBe("50000");
+    expect(okProbe.watched).toBe(1);
+
+    // 2. Remove primary and corrupt WAL with mismatched checkpoint -> child process HTTP /health MUST serve 503!
+    fs.rmSync(path.join(dir, "spend-budget.json"), { force: true });
+    fs.writeFileSync(
+      path.join(dir, "spend-budget.wal.jsonl"),
+      `${JSON.stringify({ op: "checkpoint", checkpointId: "99".repeat(16), sha256: "00".repeat(32), ts: Date.now() })}\n`,
+      "utf8",
+    );
+    const badProbe = JSON.parse(
+      execFileSync(tsxBin, [probeScript], { cwd: process.cwd(), encoding: "utf8" }).trim(),
+    ) as { status: number; ok: boolean; degraded: boolean };
+    expect(badProbe.status).toBe(503);
+    expect(badProbe.ok).toBe(false);
+    expect(badProbe.degraded).toBe(true);
+
+    // Restore valid WAL for cleanliness
+    fs.writeFileSync(path.join(dir, "spend-budget.wal.jsonl"), validSpendWal, "utf8");
   });
 });

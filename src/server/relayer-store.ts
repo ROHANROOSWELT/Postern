@@ -22,27 +22,48 @@ export interface SpendRecord {
   status: "reserved" | "reconciled";
 }
 
-interface SpendWalEvent {
-  op: "reserve" | "reconcile" | "release";
-  id: string;
+interface WalCheckpointHeader {
+  op: "checkpoint";
+  checkpointId: string;
+  sha256: string;
   ts: number;
-  stroops?: string;
 }
 
-interface ExitsWalEvent {
-  op: "snapshot";
-  ts: number;
-  exits: StoredExit[];
-}
+type SpendWalLine =
+  | WalCheckpointHeader
+  | {
+      op: "reserve" | "reconcile" | "release";
+      id: string;
+      ts: number;
+      stroops?: string;
+    };
+
+type ExitsWalLine =
+  | WalCheckpointHeader
+  | {
+      op: "snapshot";
+      ts: number;
+      exits: StoredExit[];
+    };
 
 interface VersionedExitsFile {
   schemaVersion: 1;
+  checkpointId?: string;
+  sha256?: string;
   exits: StoredExit[];
 }
 
 interface VersionedSpendFile {
   schemaVersion: 1;
+  checkpointId?: string;
+  sha256?: string;
   records: SpendRecord[];
+}
+
+export interface ParsedSnapshot<T> {
+  items: T[];
+  checkpointId: string | null;
+  sha256: string | null;
 }
 
 export interface RelayerStoreOptions {
@@ -51,72 +72,77 @@ export interface RelayerStoreOptions {
   spendWindowMs?: number;
 }
 
+export interface DirSyncFs {
+  openSync: (p: fs.PathLike, flags: fs.OpenMode) => number;
+  fsyncSync: (fd: number) => void;
+  closeSync: (fd: number) => void;
+}
+
 export function exitStoreKey(signer: string, ticketHex: string): string {
   return `${signer}:${ticketHex.toLowerCase()}`;
 }
 
-const IGNORABLE_DIR_FSYNC_CODES = new Set([
+function sha256Payload(data: unknown): string {
+  return crypto.createHash("sha256").update(JSON.stringify(data)).digest("hex");
+}
+
+function newCheckpointId(): string {
+  return crypto.randomBytes(16).toString("hex");
+}
+
+const LINUX_IGNORABLE_DIR_FSYNC_CODES = new Set([
   "EINVAL",
-  "EPERM",
-  "EISDIR",
-  "EBADF",
   "ENOTSUP",
   "EOPNOTSUPP",
 ]);
 
-export function fsyncDirectorySync(dirPath: string) {
+const WIN32_IGNORABLE_DIR_OPEN_CODES = new Set([
+  "EPERM",
+  "EISDIR",
+  "EINVAL",
+  "EACCES",
+]);
+
+/**
+ * Syncs parent directory entries after atomic rename or file creation.
+ * Narrowly ignores only expected OS/filesystem unsupported-operation errors
+ * (e.g. tmpfs/FAT `EINVAL`/`ENOTSUP` on `fsyncSync`, or directory `openSync` on `win32`).
+ * Genuine I/O or descriptor errors (`EIO`, `EPERM`, `EBADF`, `ENOENT`, `ENOSPC`) always propagate on POSIX.
+ */
+export function fsyncDirectorySync(
+  dirPath: string,
+  platform: NodeJS.Platform = process.platform,
+  fsImpl: DirSyncFs = fs,
+) {
   let dirFd: number;
   try {
-    dirFd = fs.openSync(dirPath, "r");
+    dirFd = fsImpl.openSync(dirPath, "r");
   } catch (err) {
     const code = (err as NodeJS.ErrnoException)?.code;
-    if (code && IGNORABLE_DIR_FSYNC_CODES.has(code)) return;
-    throw err;
-  }
-  try {
-    fs.fsyncSync(dirFd);
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException)?.code;
-    if (code && IGNORABLE_DIR_FSYNC_CODES.has(code)) return;
-    throw err;
-  } finally {
-    fs.closeSync(dirFd);
-  }
-}
-
-function fsyncAndRenameSync(tmpFile: string, targetPath: string) {
-  const fd = fs.openSync(tmpFile, "r+");
-  try {
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
-  }
-  fs.renameSync(tmpFile, targetPath);
-  fsyncDirectorySync(path.dirname(targetPath));
-}
-
-function atomicWriteJsonSync(
-  dataDir: string,
-  targetPath: string,
-  data: unknown,
-  backupPath?: string,
-) {
-  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-  if (backupPath && fs.existsSync(targetPath)) {
-    try {
-      const bakTmp = `${backupPath}.${process.pid}.${Date.now()}.tmp`;
-      fs.copyFileSync(targetPath, bakTmp);
-      fs.chmodSync(bakTmp, 0o600);
-      fsyncAndRenameSync(bakTmp, backupPath);
-    } catch {
-      // Best-effort backup snapshot.
+    if (platform === "win32" && code && WIN32_IGNORABLE_DIR_OPEN_CODES.has(code)) {
+      return;
     }
+    throw err;
   }
+  try {
+    fsImpl.fsyncSync(dirFd);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code && LINUX_IGNORABLE_DIR_FSYNC_CODES.has(code)) {
+      return;
+    }
+    throw err;
+  } finally {
+    fsImpl.closeSync(dirFd);
+  }
+}
+
+function atomicWriteTextSync(dataDir: string, targetPath: string, content: string) {
+  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const tmpFile = `${targetPath}.${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString("hex")}.tmp`;
-  const payload = `${JSON.stringify(data, null, 2)}\n`;
   const fd = fs.openSync(tmpFile, "w", 0o600);
   try {
-    fs.writeSync(fd, payload, undefined, "utf8");
+    fs.writeSync(fd, content, undefined, "utf8");
     fs.fsyncSync(fd);
   } finally {
     fs.closeSync(fd);
@@ -125,12 +151,32 @@ function atomicWriteJsonSync(
   fsyncDirectorySync(dataDir);
 }
 
-function appendWalLineSync(dataDir: string, walPath: string, event: SpendWalEvent) {
+function atomicWriteJsonSync(dataDir: string, targetPath: string, data: unknown) {
+  atomicWriteTextSync(dataDir, targetPath, `${JSON.stringify(data, null, 2)}\n`);
+}
+
+function atomicWriteWalCheckpointSync(
+  dataDir: string,
+  walPath: string,
+  checkpointId: string,
+  sha256: string,
+  ts = Date.now(),
+) {
+  const header: WalCheckpointHeader = {
+    op: "checkpoint",
+    checkpointId,
+    sha256,
+    ts,
+  };
+  atomicWriteTextSync(dataDir, walPath, `${JSON.stringify(header)}\n`);
+}
+
+function appendLineSync(dataDir: string, filePath: string, lineObj: unknown) {
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-  const existed = fs.existsSync(walPath);
-  const fd = fs.openSync(walPath, "a", 0o600);
+  const existed = fs.existsSync(filePath);
+  const fd = fs.openSync(filePath, "a", 0o600);
   try {
-    fs.writeSync(fd, `${JSON.stringify(event)}\n`, undefined, "utf8");
+    fs.writeSync(fd, `${JSON.stringify(lineObj)}\n`, undefined, "utf8");
     fs.fsyncSync(fd);
   } finally {
     fs.closeSync(fd);
@@ -138,61 +184,6 @@ function appendWalLineSync(dataDir: string, walPath: string, event: SpendWalEven
   if (!existed) {
     fsyncDirectorySync(dataDir);
   }
-}
-
-function truncateWalSync(walPath: string) {
-  const fd = fs.openSync(walPath, "w", 0o600);
-  try {
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
-  }
-}
-
-function appendExitsWalSync(dataDir: string, walPath: string, event: ExitsWalEvent) {
-  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-  const existed = fs.existsSync(walPath);
-  const fd = fs.openSync(walPath, "a", 0o600);
-  try {
-    fs.writeSync(fd, `${JSON.stringify(event)}\n`, undefined, "utf8");
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
-  }
-  if (!existed) {
-    fsyncDirectorySync(dataDir);
-  }
-}
-
-function replayExitsWal(baseExits: StoredExit[], walPath: string): StoredExit[] {
-  if (!fs.existsSync(walPath)) return baseExits;
-  const lines = fs
-    .readFileSync(walPath, "utf8")
-    .split(/\r?\n/u)
-    .map((l) => l.trim())
-    .filter(Boolean);
-  let latest = baseExits;
-  for (let idx = 0; idx < lines.length; idx += 1) {
-    const line = lines[idx]!;
-    let ev: ExitsWalEvent;
-    try {
-      ev = JSON.parse(line) as ExitsWalEvent;
-    } catch {
-      throw new Error(`Corrupt exits WAL entry at line ${idx + 1}.`);
-    }
-    if (
-      !ev ||
-      typeof ev !== "object" ||
-      ev.op !== "snapshot" ||
-      typeof ev.ts !== "number" ||
-      !Number.isFinite(ev.ts) ||
-      !Array.isArray(ev.exits)
-    ) {
-      throw new Error(`Malformed exits WAL entry at line ${idx + 1}.`);
-    }
-    latest = ev.exits.map(validateStoredExitEntry);
-  }
-  return latest;
 }
 
 function isContractId(value: unknown): value is string {
@@ -209,6 +200,19 @@ function isHex64(value: unknown): value is string {
 
 function isStrictIntegerString(value: unknown): value is string {
   return typeof value === "string" && /^\d+$/u.test(value);
+}
+
+function isCheckpointHeader(value: unknown): value is WalCheckpointHeader {
+  if (!value || typeof value !== "object") return false;
+  const v = value as WalCheckpointHeader;
+  return (
+    v.op === "checkpoint" &&
+    typeof v.checkpointId === "string" &&
+    v.checkpointId.length > 0 &&
+    isHex64(v.sha256) &&
+    typeof v.ts === "number" &&
+    Number.isFinite(v.ts)
+  );
 }
 
 export function validateStoredExitEntry(raw: unknown): StoredExit {
@@ -289,11 +293,12 @@ export function validateStoredExitEntry(raw: unknown): StoredExit {
   };
 }
 
-export function parseExitsFile(filePath: string): StoredExit[] {
+export function parseExitsSnapshot(filePath: string): ParsedSnapshot<StoredExit> {
   const raw = JSON.parse(fs.readFileSync(filePath, "utf8")) as unknown;
   let list: unknown;
+  let checkpointId: string | null = null;
+  let sha256: string | null = null;
   if (Array.isArray(raw)) {
-    // Backwards-compatible v0 array format
     list = raw;
   } else if (
     raw &&
@@ -301,19 +306,31 @@ export function parseExitsFile(filePath: string): StoredExit[] {
     (raw as VersionedExitsFile).schemaVersion === STORE_SCHEMA_VERSION &&
     Array.isArray((raw as VersionedExitsFile).exits)
   ) {
-    list = (raw as VersionedExitsFile).exits;
+    const vf = raw as VersionedExitsFile;
+    list = vf.exits;
+    checkpointId = typeof vf.checkpointId === "string" ? vf.checkpointId : null;
+    sha256 = typeof vf.sha256 === "string" ? vf.sha256 : null;
   } else {
     throw new Error("State file root is not a valid versioned exits payload.");
   }
 
-  return (list as unknown[]).map(validateStoredExitEntry);
+  const items = (list as unknown[]).map(validateStoredExitEntry);
+  if (sha256 !== null && sha256Payload(items) !== sha256) {
+    throw new Error("State file sha256 digest mismatch.");
+  }
+  return { items, checkpointId, sha256 };
 }
 
-export function parseSpendFile(filePath: string): SpendRecord[] {
+export function parseExitsFile(filePath: string): StoredExit[] {
+  return parseExitsSnapshot(filePath).items;
+}
+
+export function parseSpendSnapshot(filePath: string): ParsedSnapshot<SpendRecord> {
   const raw = JSON.parse(fs.readFileSync(filePath, "utf8")) as unknown;
   let list: unknown;
+  let checkpointId: string | null = null;
+  let sha256: string | null = null;
   if (Array.isArray(raw)) {
-    // Backwards-compatible v0 array format
     list = raw;
   } else if (
     raw &&
@@ -321,7 +338,10 @@ export function parseSpendFile(filePath: string): SpendRecord[] {
     (raw as VersionedSpendFile).schemaVersion === STORE_SCHEMA_VERSION &&
     Array.isArray((raw as VersionedSpendFile).records)
   ) {
-    list = (raw as VersionedSpendFile).records;
+    const vf = raw as VersionedSpendFile;
+    list = vf.records;
+    checkpointId = typeof vf.checkpointId === "string" ? vf.checkpointId : null;
+    sha256 = typeof vf.sha256 === "string" ? vf.sha256 : null;
   } else {
     throw new Error("Spend file root is not a valid versioned spend payload.");
   }
@@ -356,32 +376,79 @@ export function parseSpendFile(filePath: string): SpendRecord[] {
       status: statusRaw === "reserved" ? "reserved" : "reconciled",
     });
   }
-  return out;
+  if (sha256 !== null && sha256Payload(out) !== sha256) {
+    throw new Error("Spend file sha256 digest mismatch.");
+  }
+  return { items: out, checkpointId, sha256 };
 }
 
-function replaySpendWal(baseRecords: SpendRecord[], walPath: string): SpendRecord[] {
-  if (!fs.existsSync(walPath)) return baseRecords;
-  const byId = new Map<string, SpendRecord>();
-  for (const r of baseRecords) {
-    byId.set(r.id, { ...r });
-  }
-  const lines = fs
-    .readFileSync(walPath, "utf8")
+export function parseSpendFile(filePath: string): SpendRecord[] {
+  return parseSpendSnapshot(filePath).items;
+}
+
+function readWalLinesStrict(walPath: string, label: string): unknown[] {
+  const raw = fs.readFileSync(walPath, "utf8");
+  const lines = raw
     .split(/\r?\n/u)
     .map((l) => l.trim())
     .filter(Boolean);
-
-  for (let idx = 0; idx < lines.length; idx += 1) {
-    const line = lines[idx]!;
-    let ev: SpendWalEvent;
+  if (lines.length === 0) {
+    throw new Error(`${label} WAL is empty (missing checkpoint header).`);
+  }
+  return lines.map((line, idx) => {
     try {
-      ev = JSON.parse(line) as SpendWalEvent;
+      return JSON.parse(line) as unknown;
     } catch {
-      throw new Error(`Corrupt spend WAL entry at line ${idx + 1}.`);
+      throw new Error(`Corrupt ${label} WAL entry at line ${idx + 1}.`);
     }
+  });
+}
+
+function assertCheckpointMatch<T>(
+  header: unknown,
+  snapshot: ParsedSnapshot<T>,
+  label: string,
+): WalCheckpointHeader {
+  if (!isCheckpointHeader(header)) {
+    throw new Error(`${label} WAL line 1 is missing a valid checkpoint header.`);
+  }
+  if (!snapshot.checkpointId || snapshot.checkpointId !== header.checkpointId) {
+    throw new Error(
+      `${label} backup and WAL checkpoint mismatch (backup=${snapshot.checkpointId ?? "none"}, wal=${header.checkpointId}).`,
+    );
+  }
+  const actualSha = sha256Payload(snapshot.items);
+  if (actualSha !== header.sha256) {
+    throw new Error(`${label} backup digest does not match WAL checkpoint sha256.`);
+  }
+  return header;
+}
+
+function replaySpendWalStrict(
+  base: ParsedSnapshot<SpendRecord>,
+  walPath: string,
+  requireCheckpointMatch: boolean,
+): SpendRecord[] {
+  const parsedLines = readWalLinesStrict(walPath, "spend");
+  let startIdx = 0;
+  if (requireCheckpointMatch) {
+    assertCheckpointMatch(parsedLines[0], base, "Spend");
+    startIdx = 1;
+  } else if (isCheckpointHeader(parsedLines[0])) {
+    startIdx = 1;
+  }
+
+  const byId = new Map<string, SpendRecord>();
+  for (const r of base.items) {
+    byId.set(r.id, { ...r });
+  }
+
+  for (let idx = startIdx; idx < parsedLines.length; idx += 1) {
+    const ev = parsedLines[idx] as SpendWalLine;
     if (
       !ev ||
       typeof ev !== "object" ||
+      ev.op === "checkpoint" ||
       typeof ev.id !== "string" ||
       ev.id.length === 0 ||
       typeof ev.ts !== "number" ||
@@ -419,21 +486,55 @@ function replaySpendWal(baseRecords: SpendRecord[], walPath: string): SpendRecor
   return Array.from(byId.values());
 }
 
+function replayExitsWalStrict(
+  base: ParsedSnapshot<StoredExit>,
+  walPath: string,
+  requireCheckpointMatch: boolean,
+): StoredExit[] {
+  const parsedLines = readWalLinesStrict(walPath, "exits");
+  let startIdx = 0;
+  if (requireCheckpointMatch) {
+    assertCheckpointMatch(parsedLines[0], base, "Exits");
+    startIdx = 1;
+  } else if (isCheckpointHeader(parsedLines[0])) {
+    startIdx = 1;
+  }
+
+  let latest = base.items;
+  for (let idx = startIdx; idx < parsedLines.length; idx += 1) {
+    const ev = parsedLines[idx] as ExitsWalLine;
+    if (
+      !ev ||
+      typeof ev !== "object" ||
+      ev.op !== "snapshot" ||
+      typeof ev.ts !== "number" ||
+      !Number.isFinite(ev.ts) ||
+      !Array.isArray(ev.exits)
+    ) {
+      throw new Error(`Malformed exits WAL entry at line ${idx + 1}.`);
+    }
+    latest = ev.exits.map(validateStoredExitEntry);
+  }
+  return latest;
+}
+
 /**
  * Isolated persistence and durable spend-accounting boundary for Postern's relayer.
  *
  * Guarantees:
- * - Versioned schemas (`schemaVersion: 1`) with strict structural validation.
- * - `fsync` + atomic rename for primary state and `.bak` snapshots.
- * - Append-only fsynced spend WAL (`spend-budget.wal.jsonl`) so recovering from a corrupt
- *   `spend-budget.json` using `.bak` replays and preserves the newest pending reservations.
- * - Fail-closed `stateLoadError` whenever persisted queue or spend accounting is unreadable
- *   without a valid backup.
+ * - Versioned schemas (`schemaVersion: 1`) with `checkpointId` + `sha256` payload digest
+ *   and cryptographic Ed25519 verification of persisted `SignedExitBundle`s on load.
+ * - `fsync` + atomic rename + POSIX directory `fsync` (propagating genuine I/O errors).
+ * - Checkpoint-bound WAL journals (`spend-budget.wal.jsonl`, `exits.wal.jsonl`) whose
+ *   Line 1 checkpoint header must match `.bak`'s `checkpointId` and `sha256` before recovery
+ *   can succeed; a zero-byte WAL or mismatched backup/WAL pair always fails closed (`503`).
  */
 export class RelayerStore {
   readonly exits = new Map<string, StoredExit>();
   private spendRecords: SpendRecord[] = [];
   private stateLoadError: string | null = null;
+  private activeSpendCheckpointId: string | null = null;
+  private activeExitsCheckpointId: string | null = null;
 
   private readonly dataDir: string;
   private readonly exitsFile: string;
@@ -480,36 +581,60 @@ export class RelayerStore {
     }
   }
 
-  private persistSpendSnapshot() {
+  private writeSpendCheckpointPair(records: SpendRecord[]) {
+    const checkpointId = newCheckpointId();
+    const sha256 = sha256Payload(records);
     const payload: VersionedSpendFile = {
       schemaVersion: STORE_SCHEMA_VERSION,
+      checkpointId,
+      sha256,
+      records,
+    };
+    atomicWriteJsonSync(this.dataDir, this.spendFile, payload);
+    atomicWriteJsonSync(this.dataDir, this.spendBackupFile, payload);
+    atomicWriteWalCheckpointSync(this.dataDir, this.spendWalFile, checkpointId, sha256);
+    this.activeSpendCheckpointId = checkpointId;
+  }
+
+  private ensureSpendWalInitialized() {
+    if (
+      this.activeSpendCheckpointId &&
+      fs.existsSync(this.spendBackupFile) &&
+      fs.existsSync(this.spendWalFile)
+    ) {
+      return;
+    }
+    this.writeSpendCheckpointPair(this.spendRecords);
+  }
+
+  private writePrimarySpendSnapshot() {
+    const payload: VersionedSpendFile = {
+      schemaVersion: STORE_SCHEMA_VERSION,
+      checkpointId: this.activeSpendCheckpointId ?? newCheckpointId(),
+      sha256: sha256Payload(this.spendRecords),
       records: this.spendRecords,
     };
-    atomicWriteJsonSync(this.dataDir, this.spendFile, payload, this.spendBackupFile);
+    atomicWriteJsonSync(this.dataDir, this.spendFile, payload);
   }
 
   private loadSpendRecords(): string | null {
     this.spendRecords = [];
+    this.activeSpendCheckpointId = null;
     const hasPrimary = fs.existsSync(this.spendFile);
     const hasBackup = fs.existsSync(this.spendBackupFile);
     const hasWal = fs.existsSync(this.spendWalFile);
 
     if (!hasPrimary) {
-      // Clean fresh start: no spend files exist yet.
       if (!hasBackup && !hasWal) return null;
-      // Missing primary requires BOTH backup AND WAL to prove no recent reservation was omitted!
       if (!hasBackup || !hasWal) {
         return "Failed to recover missing spend budget (incomplete backup/WAL pair; cannot prove complete spend history)";
       }
       try {
-        const base = parseSpendFile(this.spendBackupFile);
-        this.spendRecords = replaySpendWal(base, this.spendWalFile);
+        const backup = parseSpendSnapshot(this.spendBackupFile);
+        this.spendRecords = replaySpendWalStrict(backup, this.spendWalFile, true);
         this.pruneSpendRecords();
-        const payload: VersionedSpendFile = {
-          schemaVersion: STORE_SCHEMA_VERSION,
-          records: this.spendRecords,
-        };
-        atomicWriteJsonSync(this.dataDir, this.spendFile, payload);
+        this.activeSpendCheckpointId = backup.checkpointId;
+        this.writePrimarySpendSnapshot();
         return null;
       } catch (err) {
         const reason = err instanceof Error ? err.message : "Corrupt spend backup/WAL";
@@ -518,24 +643,25 @@ export class RelayerStore {
     }
 
     try {
-      const primary = parseSpendFile(this.spendFile);
-      this.spendRecords = replaySpendWal(primary, this.spendWalFile);
+      const primary = parseSpendSnapshot(this.spendFile);
+      if (hasWal) {
+        this.spendRecords = replaySpendWalStrict(primary, this.spendWalFile, false);
+      } else {
+        this.spendRecords = primary.items;
+      }
       this.pruneSpendRecords();
+      this.activeSpendCheckpointId = primary.checkpointId;
       return null;
     } catch (err) {
       const reason = err instanceof Error ? err.message : "Corrupt spend-budget.json";
       this.snapshotCorrupt(this.spendFile);
-      // Fail closed unless BOTH backup AND intact WAL exist to establish a conservative total
       if (hasBackup && hasWal) {
         try {
-          const backup = parseSpendFile(this.spendBackupFile);
-          this.spendRecords = replaySpendWal(backup, this.spendWalFile);
+          const backup = parseSpendSnapshot(this.spendBackupFile);
+          this.spendRecords = replaySpendWalStrict(backup, this.spendWalFile, true);
           this.pruneSpendRecords();
-          const payload: VersionedSpendFile = {
-            schemaVersion: STORE_SCHEMA_VERSION,
-            records: this.spendRecords,
-          };
-          atomicWriteJsonSync(this.dataDir, this.spendFile, payload);
+          this.activeSpendCheckpointId = backup.checkpointId;
+          this.writePrimarySpendSnapshot();
           return null;
         } catch (recErr) {
           const recReason =
@@ -549,6 +675,7 @@ export class RelayerStore {
 
   load(): void {
     this.exits.clear();
+    this.activeExitsCheckpointId = null;
     const errors: string[] = [];
 
     const spendErr = this.loadSpendRecords();
@@ -560,27 +687,32 @@ export class RelayerStore {
 
     if (hasPrimary) {
       try {
-        const primaryItems = parseExitsFile(this.exitsFile);
-        const currentItems = replayExitsWal(primaryItems, this.exitsWalFile);
+        const primary = parseExitsSnapshot(this.exitsFile);
+        const currentItems = hasWal
+          ? replayExitsWalStrict(primary, this.exitsWalFile, false)
+          : primary.items;
         this.hydrateExits(currentItems);
+        this.activeExitsCheckpointId = primary.checkpointId;
       } catch (err) {
         const reason = err instanceof Error ? err.message : "Corrupt exits.json";
         this.snapshotCorrupt(this.exitsFile);
         let recovered = false;
-        // Require BOTH backup AND intact WAL to prove no acknowledged tickets were lost
         if (hasBackup && hasWal) {
           try {
-            const backupItems = parseExitsFile(this.exitsBackupFile);
-            const currentItems = replayExitsWal(backupItems, this.exitsWalFile);
+            const backup = parseExitsSnapshot(this.exitsBackupFile);
+            const currentItems = replayExitsWalStrict(backup, this.exitsWalFile, true);
             this.hydrateExits(currentItems);
             const payload: VersionedExitsFile = {
               schemaVersion: STORE_SCHEMA_VERSION,
+              checkpointId: backup.checkpointId ?? undefined,
+              sha256: sha256Payload(currentItems),
               exits: currentItems,
             };
             atomicWriteJsonSync(this.dataDir, this.exitsFile, payload);
+            this.activeExitsCheckpointId = backup.checkpointId;
             recovered = true;
           } catch {
-            // Backup or WAL unusable -> remain degraded.
+            // Backup/WAL unmatched or corrupt -> remain degraded.
           }
         }
         if (!recovered) {
@@ -588,21 +720,23 @@ export class RelayerStore {
         }
       }
     } else if (hasBackup || hasWal) {
-      // Missing exits.json: require BOTH backup AND intact WAL to prove current state
       if (!hasBackup || !hasWal) {
         errors.push(
           "Failed to recover missing watch queue (incomplete backup/WAL pair; cannot prove current exit state)",
         );
       } else {
         try {
-          const backupItems = parseExitsFile(this.exitsBackupFile);
-          const currentItems = replayExitsWal(backupItems, this.exitsWalFile);
+          const backup = parseExitsSnapshot(this.exitsBackupFile);
+          const currentItems = replayExitsWalStrict(backup, this.exitsWalFile, true);
           this.hydrateExits(currentItems);
           const payload: VersionedExitsFile = {
             schemaVersion: STORE_SCHEMA_VERSION,
+            checkpointId: backup.checkpointId ?? undefined,
+            sha256: sha256Payload(currentItems),
             exits: currentItems,
           };
           atomicWriteJsonSync(this.dataDir, this.exitsFile, payload);
+          this.activeExitsCheckpointId = backup.checkpointId;
         } catch (err) {
           const reason = err instanceof Error ? err.message : "Corrupt exits backup/WAL";
           errors.push(`Failed to recover missing watch queue (${reason})`);
@@ -616,8 +750,9 @@ export class RelayerStore {
   /**
    * Persists EVERY active ("watching") exit without ever dropping or truncating them,
    * plus up to `maxCompletedHistory` of the newest terminal exits.
-   * Writes an fsynced WAL snapshot first, then syncs both primary and `.bak` to the
-   * latest state before truncating the WAL, guaranteeing complete recovery or fail-closed.
+   * Ensures a checkpoint-bound backup+WAL pair exists, journals the new snapshot to the
+   * WAL with fsync before touching primary, then syncs primary, backup, and the new
+   * matching WAL checkpoint header.
    */
   saveExits(): string[] {
     const watching: StoredExit[] = [];
@@ -643,23 +778,48 @@ export class RelayerStore {
       prunedKeys.push(oldKey);
     }
 
-    const toPersist = [...watching, ...keptTerminal];
-    const payload: VersionedExitsFile = {
-      schemaVersion: STORE_SCHEMA_VERSION,
-      exits: toPersist,
-    };
+    // Ensure an initial checkpoint-bound backup+WAL exists before appending snapshot
+    if (
+      !this.activeExitsCheckpointId ||
+      !fs.existsSync(this.exitsBackupFile) ||
+      !fs.existsSync(this.exitsWalFile)
+    ) {
+      const genesisId = newCheckpointId();
+      const genesisSha = sha256Payload([]);
+      atomicWriteJsonSync(this.dataDir, this.exitsBackupFile, {
+        schemaVersion: STORE_SCHEMA_VERSION,
+        checkpointId: genesisId,
+        sha256: genesisSha,
+        exits: [],
+      } satisfies VersionedExitsFile);
+      atomicWriteWalCheckpointSync(this.dataDir, this.exitsWalFile, genesisId, genesisSha);
+      this.activeExitsCheckpointId = genesisId;
+    }
 
-    // 1. Journal latest exits state with fsync BEFORE replacing primary
-    appendExitsWalSync(this.dataDir, this.exitsWalFile, {
+    const toPersist = [...watching, ...keptTerminal];
+
+    // 1. Journal latest snapshot with fsync BEFORE replacing primary
+    appendLineSync(this.dataDir, this.exitsWalFile, {
       op: "snapshot",
       ts: Date.now(),
       exits: toPersist,
-    });
-    // 2. Sync primary and backup to the identical latest snapshot
+    } satisfies ExitsWalLine);
+
+    // 2. Sync primary and backup to the identical new checkpointId + sha256
+    const nextCheckpointId = newCheckpointId();
+    const nextSha = sha256Payload(toPersist);
+    const payload: VersionedExitsFile = {
+      schemaVersion: STORE_SCHEMA_VERSION,
+      checkpointId: nextCheckpointId,
+      sha256: nextSha,
+      exits: toPersist,
+    };
     atomicWriteJsonSync(this.dataDir, this.exitsFile, payload);
     atomicWriteJsonSync(this.dataDir, this.exitsBackupFile, payload);
-    // 3. Truncate WAL only after both primary and backup hold the exact latest state
-    truncateWalSync(this.exitsWalFile);
+
+    // 3. Atomically rotate WAL to the matching new checkpoint header (never 0 bytes!)
+    atomicWriteWalCheckpointSync(this.dataDir, this.exitsWalFile, nextCheckpointId, nextSha);
+    this.activeExitsCheckpointId = nextCheckpointId;
     return prunedKeys;
   }
 
@@ -675,73 +835,64 @@ export class RelayerStore {
 
   reserveSpend(stroops: bigint, now = Date.now()): string {
     this.pruneSpendRecords(now);
+    this.ensureSpendWalInitialized();
     const id = `${now}-${crypto.randomBytes(6).toString("hex")}`;
-    // 1. Append fsynced WAL entry first so a crash or primary corruption never loses the reservation
-    appendWalLineSync(this.dataDir, this.spendWalFile, {
+    // 1. Append fsynced WAL entry first so crash or primary corruption never loses the reservation
+    appendLineSync(this.dataDir, this.spendWalFile, {
       op: "reserve",
       id,
       ts: now,
       stroops: stroops.toString(),
-    });
-    // 2. Update in-memory list and atomically snapshot primary + backup
+    } satisfies SpendWalLine);
+    // 2. Update in-memory list and primary snapshot (keeping .bak pinned to WAL Line 1 checkpoint)
     this.spendRecords.push({
       id,
       ts: now,
       stroops: stroops.toString(),
       status: "reserved",
     });
-    this.persistSpendSnapshot();
+    this.writePrimarySpendSnapshot();
     return id;
   }
 
   releaseSpend(id: string, now = Date.now()): void {
-    appendWalLineSync(this.dataDir, this.spendWalFile, {
+    this.ensureSpendWalInitialized();
+    appendLineSync(this.dataDir, this.spendWalFile, {
       op: "release",
       id,
       ts: now,
-    });
+    } satisfies SpendWalLine);
     this.spendRecords = this.spendRecords.filter((r) => r.id !== id);
     this.pruneSpendRecords(now);
-    this.persistSpendSnapshot();
+    this.writePrimarySpendSnapshot();
     this.compactWalIfQuiet();
   }
 
   reconcileSpend(id: string, actualMaxFeeStroops: bigint, now = Date.now()): void {
-    appendWalLineSync(this.dataDir, this.spendWalFile, {
+    this.ensureSpendWalInitialized();
+    appendLineSync(this.dataDir, this.spendWalFile, {
       op: "reconcile",
       id,
       ts: now,
       stroops: actualMaxFeeStroops.toString(),
-    });
+    } satisfies SpendWalLine);
     const rec = this.spendRecords.find((r) => r.id === id);
     if (rec) {
       rec.stroops = actualMaxFeeStroops.toString();
       rec.status = "reconciled";
     }
     this.pruneSpendRecords(now);
-    this.persistSpendSnapshot();
+    this.writePrimarySpendSnapshot();
     this.compactWalIfQuiet();
   }
 
   /**
-   * Compact the WAL once no reservations are pending AND backup matches current snapshot,
-   * keeping disk usage bounded while preserving durability for in-flight reservations.
+   * Compact the spend WAL once no reservations are pending by atomically advancing
+   * primary, backup, and the WAL checkpoint header to a fresh matching checkpointId.
    */
   private compactWalIfQuiet() {
     const hasPending = this.spendRecords.some((r) => r.status === "reserved");
     if (hasPending) return;
-    try {
-      // Ensure backup also reflects the latest settled records before clearing WAL
-      const payload: VersionedSpendFile = {
-        schemaVersion: STORE_SCHEMA_VERSION,
-        records: this.spendRecords,
-      };
-      atomicWriteJsonSync(this.dataDir, this.spendBackupFile, payload);
-      if (fs.existsSync(this.spendWalFile)) {
-        truncateWalSync(this.spendWalFile);
-      }
-    } catch {
-      // Non-fatal; WAL replay is idempotent.
-    }
+    this.writeSpendCheckpointPair(this.spendRecords);
   }
 }

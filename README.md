@@ -8,13 +8,13 @@
 
 [![Live App](https://img.shields.io/badge/Live_App-postern--phi.vercel.app-CBD0CC?style=for-the-badge&logo=vercel&logoColor=black)](https://postern-phi.vercel.app)
 [![Judge Guide](https://img.shields.io/badge/Judge_Guide-Fast_Audit-94D2BD?style=for-the-badge)](JUDGE.md)
-[![SDK Release](https://img.shields.io/badge/%40postern%2Fsdk-v0.1.7-3B82F6?style=for-the-badge&logo=typescript&logoColor=white)](https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.7)
+[![SDK Release](https://img.shields.io/badge/%40postern%2Fsdk-v0.1.8-3B82F6?style=for-the-badge&logo=typescript&logoColor=white)](https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.8)
 [![Tests](https://img.shields.io/badge/Tests-50_Passing-22C55E?style=for-the-badge)](docs/security-model.md)
 
 **[🚀 Live App](https://postern-phi.vercel.app)** •
 **[🧩 Blend Embed Demo](https://postern-phi.vercel.app/#embed)** •
 **[⚡ Judge Guide](JUDGE.md)** •
-**[📦 `@postern/sdk` v0.1.7](https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.7)** •
+**[📦 `@postern/sdk` v0.1.8](https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.8)** •
 **[📊 Mainnet Backtest](docs/backtest-report.md)** •
 **[🛡️ Security Model](docs/security-model.md)**
 
@@ -79,12 +79,12 @@ Postern builds on Soroban's native host authorization model (where a reverted co
 
 ---
 
-## 📦 Standalone TypeScript SDK (`@postern/sdk` v0.1.7)
+## 📦 Standalone TypeScript SDK (`@postern/sdk` v0.1.8)
 
 > **Before installing (zero-advisory `npm audit`):** Requires Node.js `>=22.12.0` (peer `@stellar/stellar-sdk >=17.4.0`). Upstream `@stellar/stellar-sdk@17.5.0` currently resolves `axios@1.20.0`; add `"overrides": { "axios": ">=1.22.0 <2.0.0" }` to your consumer `package.json` **before** running `npm install` (verified in our CI fresh-consumer audit job).
 
 ```sh
-npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.7/postern-sdk-0.1.7.tgz @stellar/stellar-sdk
+npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.8/postern-sdk-0.1.8.tgz @stellar/stellar-sdk
 ```
 
 ```ts

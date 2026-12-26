@@ -7,7 +7,7 @@
  * - Frontend sponsors ~0.00619 XLM per landed exit via PosternRelayerClient.
  *
  * Install:
- *   npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.7/postern-sdk-0.1.7.tgz @stellar/stellar-sdk @stellar/freighter-api
+ *   npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.8/postern-sdk-0.1.8.tgz @stellar/stellar-sdk @stellar/freighter-api
  */
 import { useState } from "react";
 import { signAuthEntry } from "@stellar/freighter-api";
