@@ -64,6 +64,8 @@ interface VersionedSpendFile {
   sha256?: string;
   /** Number of WAL lines (including checkpoint header) already reflected in this primary snapshot. */
   walLineCount?: number;
+  /** Exact pruning cutoff (ms epoch) applied by pruneSpendRecords() when writing this snapshot. */
+  prunedCutoffTs?: number;
   /** Present ONLY on an empty initial bootstrap backup written before any WAL or record existed. */
   genesis?: typeof GENESIS_PRE_WAL_MARKER;
   records: SpendRecord[];
@@ -105,6 +107,7 @@ export interface ParsedSnapshot<T> {
   checkpointId: string | null;
   sha256: string | null;
   walLineCount?: number | null;
+  prunedCutoffTs?: number | null;
 }
 
 export interface RelayerStoreOptions {
@@ -487,6 +490,7 @@ export function parseSpendSnapshot(filePath: string): ParsedSnapshot<SpendRecord
   let checkpointId: string | null = null;
   let sha256: string | null = null;
   let walLineCount: number | null = null;
+  let prunedCutoffTs: number | null = null;
   if (Array.isArray(raw)) {
     list = raw;
   } else if (
@@ -504,6 +508,10 @@ export function parseSpendSnapshot(filePath: string): ParsedSnapshot<SpendRecord
       Number.isInteger(vf.walLineCount) &&
       vf.walLineCount >= 1
         ? vf.walLineCount
+        : null;
+    prunedCutoffTs =
+      typeof vf.prunedCutoffTs === "number" && Number.isFinite(vf.prunedCutoffTs)
+        ? vf.prunedCutoffTs
         : null;
   } else {
     throw new Error("Spend file root is not a valid versioned spend payload.");
@@ -546,7 +554,7 @@ export function parseSpendSnapshot(filePath: string): ParsedSnapshot<SpendRecord
   if (sha256 !== null && sha256Payload(out) !== sha256) {
     throw new Error("Spend file sha256 digest mismatch.");
   }
-  return { items: out, checkpointId, sha256, walLineCount };
+  return { items: out, checkpointId, sha256, walLineCount, prunedCutoffTs };
 }
 
 export function parseSpendFile(filePath: string): SpendRecord[] {
@@ -594,13 +602,11 @@ function assertCheckpointMatch<T>(
 function spendRecordsMatchPrimary(
   candidate: Map<string, SpendRecord>,
   primaryItems: SpendRecord[],
-  spendWindowMs: number,
+  effectivePruneCutoff: number,
 ): boolean {
   const primaryById = new Map<string, SpendRecord>();
-  let maxPrimaryTs = -Infinity;
   for (const r of primaryItems) {
     primaryById.set(r.id, r);
-    if (r.ts > maxPrimaryTs) maxPrimaryTs = r.ts;
   }
   // Every record present in primary MUST exist in candidate with identical fields.
   for (const [id, pr] of primaryById) {
@@ -615,15 +621,11 @@ function spendRecordsMatchPrimary(
       return false;
     }
   }
-  // Any extra record in candidate absent from primary is only allowed if it could have been
-  // pruned by `pruneSpendRecords()` (> spendWindowMs older than primary's newest record).
+  // Any extra record in candidate absent from primary is only allowed if its timestamp
+  // was at or below the verified pruning cutoff (i.e., expired and pruned by pruneSpendRecords).
   for (const [id, cr] of candidate) {
     if (primaryById.has(id)) continue;
-    if (Number.isFinite(maxPrimaryTs) && cr.ts > maxPrimaryTs - spendWindowMs) {
-      return false;
-    }
-    // If primary is empty, allow extra records only if they are older than spendWindowMs now.
-    if (!Number.isFinite(maxPrimaryTs) && cr.ts > Date.now() - spendWindowMs) {
+    if (cr.ts > effectivePruneCutoff) {
       return false;
     }
   }
@@ -633,25 +635,50 @@ function spendRecordsMatchPrimary(
 /**
  * Verifies that replaying `walLines` onto `baseItems` actually passes through `primaryItems`
  * at some prefix step (preventing a restored older/truncated same-checkpoint WAL from silently
- * undercounting reservations already committed to `primary`).
+ * undercounting reservations already committed to `primary`), while honoring the true pruning
+ * cutoff from WAL event timestamps and `primary.prunedCutoffTs` (bounded by current wall clock).
  */
 function spendWalCoversPrimary(
   baseItems: SpendRecord[],
   walLines: unknown[],
-  primaryItems: SpendRecord[],
+  primary: ParsedSnapshot<SpendRecord>,
   spendWindowMs: number,
+  now = Date.now(),
 ): boolean {
+  const primaryItems = primary.items;
+  let maxPrimaryTs = -Infinity;
+  for (const r of primaryItems) {
+    if (r.ts > maxPrimaryTs) maxPrimaryTs = r.ts;
+  }
+  const persistedCutoff =
+    typeof primary.prunedCutoffTs === "number" && Number.isFinite(primary.prunedCutoffTs)
+      ? Math.min(primary.prunedCutoffTs, now - spendWindowMs)
+      : -Infinity;
+
   const byId = new Map<string, SpendRecord>();
   for (const r of baseItems) {
     byId.set(r.id, { ...r });
   }
-  if (spendRecordsMatchPrimary(byId, primaryItems, spendWindowMs)) {
+  let maxObservedTs = maxPrimaryTs;
+  const header = walLines[0];
+  if (isCheckpointHeader(header) && Number.isFinite(header.ts)) {
+    maxObservedTs = Math.max(maxObservedTs, header.ts);
+  }
+  const initialCutoff = Math.max(
+    persistedCutoff,
+    Number.isFinite(maxObservedTs) ? maxObservedTs - spendWindowMs : -Infinity,
+  );
+  if (spendRecordsMatchPrimary(byId, primaryItems, initialCutoff)) {
     return true;
   }
+
   const startIdx = isCheckpointHeader(walLines[0]) ? 1 : 0;
   for (let idx = startIdx; idx < walLines.length; idx += 1) {
     const ev = walLines[idx] as SpendWalLine;
     if (!ev || typeof ev !== "object" || ev.op === "checkpoint") continue;
+    if (typeof ev.ts === "number" && Number.isFinite(ev.ts)) {
+      maxObservedTs = Math.max(maxObservedTs, ev.ts);
+    }
     if (ev.op === "reserve" && typeof ev.id === "string" && isStrictIntegerString(ev.stroops)) {
       byId.set(ev.id, {
         id: ev.id,
@@ -676,7 +703,11 @@ function spendWalCoversPrimary(
     } else if (ev.op === "release" && typeof ev.id === "string") {
       byId.delete(ev.id);
     }
-    if (spendRecordsMatchPrimary(byId, primaryItems, spendWindowMs)) {
+    const stepCutoff = Math.max(
+      persistedCutoff,
+      Number.isFinite(maxObservedTs) ? maxObservedTs - spendWindowMs : -Infinity,
+    );
+    if (spendRecordsMatchPrimary(byId, primaryItems, stepCutoff)) {
       return true;
     }
   }
@@ -817,6 +848,7 @@ export class RelayerStore {
   private activeSpendCheckpointId: string | null = null;
   private activeExitsCheckpointId: string | null = null;
   private spendWalLineCount = 0;
+  private lastSpendPruneCutoffTs: number | null = null;
 
   private readonly dataDir: string;
   private readonly exitsFile: string;
@@ -1016,6 +1048,9 @@ export class RelayerStore {
       checkpointId: this.activeSpendCheckpointId ?? newCheckpointId(),
       sha256: sha256Payload(this.spendRecords),
       ...(this.spendWalLineCount >= 1 ? { walLineCount: this.spendWalLineCount } : {}),
+      ...(this.lastSpendPruneCutoffTs !== null
+        ? { prunedCutoffTs: this.lastSpendPruneCutoffTs }
+        : {}),
       records: this.spendRecords,
     };
     atomicWriteJsonSync(this.dataDir, this.spendFile, payload);
@@ -1025,6 +1060,7 @@ export class RelayerStore {
     this.spendRecords = [];
     this.activeSpendCheckpointId = null;
     this.spendWalLineCount = 0;
+    this.lastSpendPruneCutoffTs = null;
     const hasPrimary = fs.existsSync(this.spendFile);
     const hasBackup = fs.existsSync(this.spendBackupFile);
     const hasWal = fs.existsSync(this.spendWalFile);
@@ -1147,7 +1183,7 @@ export class RelayerStore {
               return "Failed to load persisted spend budget (spend primary digest does not match empty WAL checkpoint header)";
             }
             const replayed = replaySpendWalStrict(backup, this.spendWalFile, true);
-            if (!spendWalCoversPrimary(backup.items, walLines, primary.items, this.spendWindowMs)) {
+            if (!spendWalCoversPrimary(backup.items, walLines, primary, this.spendWindowMs)) {
               return "Failed to load persisted spend budget (spend WAL does not cover reservations recorded in primary; preserving valid snapshots)";
             }
             this.spendRecords = replayed;
@@ -1555,6 +1591,7 @@ export class RelayerStore {
 
   pruneSpendRecords(now = Date.now()): bigint {
     const cutoff = now - this.spendWindowMs;
+    this.lastSpendPruneCutoffTs = cutoff;
     this.spendRecords = this.spendRecords.filter((r) => r.ts > cutoff);
     let total = 0n;
     for (const r of this.spendRecords) {

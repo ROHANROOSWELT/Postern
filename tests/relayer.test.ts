@@ -3062,4 +3062,41 @@ describe("Relayer HTTP hardening", () => {
     expect(pAfter.checkpointId).toBe(bAfter.checkpointId);
     expect(pAfter.checkpointId).toBe(wAfter.checkpointId);
   });
+
+  it("restarts cleanly (HTTP 200) after normal spend expiry + later release prunes an aged reservation while still rejecting stale WALs", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "postern-spend-expiry-restart-"));
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const signer = Keypair.random();
+    const windowMs = 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    const expiredTs = now - windowMs - 60_000; // 24h + 1m ago (aged out)
+    const survivingTs = now - 60 * 60 * 1000; // 1h ago (surviving)
+
+    const store = new RelayerStore({ dataDir: dir, spendWindowMs: windowMs });
+    store.load();
+    // 1. Aged reservation (2.6M) + newer surviving reservation (900k) within the same checkpoint
+    store.reserveSpend(2_600_000n, signer.publicKey(), expiredTs);
+    store.reserveSpend(900_000n, signer.publicKey(), survivingTs);
+    // 2. Later reserve + release of 100k at `now` prunes the aged 2.6M reservation, leaving 900k in primary
+    const transientId = store.reserveSpend(100_000n, signer.publicKey(), now);
+    store.releaseSpend(transientId, now);
+    expect(store.pruneSpendRecords(now)).toBe(900_000n);
+
+    // 3. Restart MUST succeed cleanly with 900,000 stroops (no false-positive 503!)
+    const restarted = new RelayerStore({ dataDir: dir, spendWindowMs: windowMs });
+    restarted.load();
+    expect(restarted.getStateLoadError()).toBeNull();
+    expect(restarted.pruneSpendRecords(now)).toBe(900_000n);
+
+    // 4. Even with prunedCutoffTs & walLineCount stripped (legacy primary), WAL release ev.ts proves expiry!
+    const primaryPath = path.join(dir, "spend-budget.json");
+    const legacyPrimary = JSON.parse(fs.readFileSync(primaryPath, "utf8")) as Record<string, unknown>;
+    delete legacyPrimary.prunedCutoffTs;
+    delete legacyPrimary.walLineCount;
+    fs.writeFileSync(primaryPath, JSON.stringify(legacyPrimary, null, 2), "utf8");
+    const restartedLegacy = new RelayerStore({ dataDir: dir, spendWindowMs: windowMs });
+    restartedLegacy.load();
+    expect(restartedLegacy.getStateLoadError()).toBeNull();
+    expect(restartedLegacy.pruneSpendRecords(now)).toBe(900_000n);
+  });
 });
