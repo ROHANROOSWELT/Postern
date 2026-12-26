@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2026-12-26T06:00:11.509949+00:00",
+  "generated_at_utc": "2026-12-26T06:09:35.827558+00:00",
   "methodology_note": "Observed reserve utilization and available cash are derived directly from Lendwise Stellar Mainnet Blend Fixed v2.1 hourly series. Wait-mode fill rates, manual-retry schedule comparisons (rolling starts, blocked-run onsets, and strictly non-overlapping 24h windows), Pre/Post-Dec 11 regime splits, Early-mode escape rates, competing-withdrawal sensitivity, and bad-debt floor outcomes are SIMULATED over that historical data and must not be conflated with live Mainnet usage.",
   "observed_mainnet_reserves": {
     "USDC": {
@@ -299,10 +299,10 @@
                 "blocked_run_onsets_filled": 6,
                 "blocked_run_onset_fill_rate_pct": 50.0,
                 "blocked_run_onset_median_wait_hours": 7.0,
-                "non_overlapping_24h_n": 21,
+                "non_overlapping_24h_n": 20,
                 "non_overlapping_24h_filled": 10,
-                "non_overlapping_24h_fill_rate_pct": 47.62,
-                "non_overlapping_24h_median_wait_hours": 6.5,
+                "non_overlapping_24h_fill_rate_pct": 50.0,
+                "non_overlapping_24h_median_wait_hours": 6.0,
                 "non_overlapping_24h_missed_where_postern_filled": 0
               },
               "manual_2h_sleep": {
@@ -317,9 +317,9 @@
                 "blocked_run_onsets_filled": 6,
                 "blocked_run_onset_fill_rate_pct": 50.0,
                 "blocked_run_onset_median_wait_hours": 7.0,
-                "non_overlapping_24h_n": 21,
+                "non_overlapping_24h_n": 20,
                 "non_overlapping_24h_filled": 10,
-                "non_overlapping_24h_fill_rate_pct": 47.62,
+                "non_overlapping_24h_fill_rate_pct": 50.0,
                 "non_overlapping_24h_median_wait_hours": 8.0,
                 "non_overlapping_24h_missed_where_postern_filled": 0
               },
@@ -335,9 +335,9 @@
                 "blocked_run_onsets_filled": 5,
                 "blocked_run_onset_fill_rate_pct": 41.67,
                 "blocked_run_onset_median_wait_hours": 8.0,
-                "non_overlapping_24h_n": 21,
+                "non_overlapping_24h_n": 20,
                 "non_overlapping_24h_filled": 9,
-                "non_overlapping_24h_fill_rate_pct": 42.86,
+                "non_overlapping_24h_fill_rate_pct": 45.0,
                 "non_overlapping_24h_median_wait_hours": 8.0,
                 "non_overlapping_24h_missed_where_postern_filled": 1
               },
@@ -353,9 +353,9 @@
                 "blocked_run_onsets_filled": 5,
                 "blocked_run_onset_fill_rate_pct": 41.67,
                 "blocked_run_onset_median_wait_hours": 8.0,
-                "non_overlapping_24h_n": 21,
+                "non_overlapping_24h_n": 20,
                 "non_overlapping_24h_filled": 9,
-                "non_overlapping_24h_fill_rate_pct": 42.86,
+                "non_overlapping_24h_fill_rate_pct": 45.0,
                 "non_overlapping_24h_median_wait_hours": 8.0,
                 "non_overlapping_24h_missed_where_postern_filled": 1
               }
@@ -378,10 +378,10 @@
                 "blocked_run_onsets_filled": 4,
                 "blocked_run_onset_fill_rate_pct": 44.44,
                 "blocked_run_onset_median_wait_hours": 5.5,
-                "non_overlapping_24h_n": 18,
-                "non_overlapping_24h_filled": 7,
-                "non_overlapping_24h_fill_rate_pct": 38.89,
-                "non_overlapping_24h_median_wait_hours": 6.0,
+                "non_overlapping_24h_n": 17,
+                "non_overlapping_24h_filled": 6,
+                "non_overlapping_24h_fill_rate_pct": 35.29,
+                "non_overlapping_24h_median_wait_hours": 9.0,
                 "non_overlapping_24h_missed_where_postern_filled": 0
               },
               "manual_2h_sleep": {
@@ -396,11 +396,11 @@
                 "blocked_run_onsets_filled": 3,
                 "blocked_run_onset_fill_rate_pct": 33.33,
                 "blocked_run_onset_median_wait_hours": 4.0,
-                "non_overlapping_24h_n": 18,
-                "non_overlapping_24h_filled": 6,
-                "non_overlapping_24h_fill_rate_pct": 33.33,
-                "non_overlapping_24h_median_wait_hours": 5.0,
-                "non_overlapping_24h_missed_where_postern_filled": 1
+                "non_overlapping_24h_n": 17,
+                "non_overlapping_24h_filled": 4,
+                "non_overlapping_24h_fill_rate_pct": 23.53,
+                "non_overlapping_24h_median_wait_hours": 9.0,
+                "non_overlapping_24h_missed_where_postern_filled": 2
               },
               "manual_4h_sleep": {
                 "starts_n": 326,
@@ -414,10 +414,10 @@
                 "blocked_run_onsets_filled": 3,
                 "blocked_run_onset_fill_rate_pct": 33.33,
                 "blocked_run_onset_median_wait_hours": 4.0,
-                "non_overlapping_24h_n": 18,
-                "non_overlapping_24h_filled": 5,
-                "non_overlapping_24h_fill_rate_pct": 27.78,
-                "non_overlapping_24h_median_wait_hours": 4.0,
+                "non_overlapping_24h_n": 17,
+                "non_overlapping_24h_filled": 4,
+                "non_overlapping_24h_fill_rate_pct": 23.53,
+                "non_overlapping_24h_median_wait_hours": 10.0,
                 "non_overlapping_24h_missed_where_postern_filled": 2
               },
               "manual_8h_fixed": {
@@ -432,11 +432,90 @@
                 "blocked_run_onsets_filled": 4,
                 "blocked_run_onset_fill_rate_pct": 44.44,
                 "blocked_run_onset_median_wait_hours": 8.0,
-                "non_overlapping_24h_n": 18,
-                "non_overlapping_24h_filled": 6,
-                "non_overlapping_24h_fill_rate_pct": 33.33,
-                "non_overlapping_24h_median_wait_hours": 12.0,
+                "non_overlapping_24h_n": 17,
+                "non_overlapping_24h_filled": 5,
+                "non_overlapping_24h_fill_rate_pct": 29.41,
+                "non_overlapping_24h_median_wait_hours": 16.0,
                 "non_overlapping_24h_missed_where_postern_filled": 1
+              }
+            }
+          },
+          {
+            "withdraw_amount": 100000,
+            "expiry_hours": 24,
+            "competing_capture_pct": 0,
+            "schedules": {
+              "postern_wait_24x7": {
+                "starts_n": 28,
+                "landed": 0,
+                "expired": 28,
+                "fill_rate_pct": 0.0,
+                "median_wait_hours": null,
+                "median_extra_delay_vs_postern_hours": 0.0,
+                "missed_rolling_starts_where_postern_filled": 0,
+                "blocked_run_onsets_n": 1,
+                "blocked_run_onsets_filled": 0,
+                "blocked_run_onset_fill_rate_pct": 0.0,
+                "blocked_run_onset_median_wait_hours": null,
+                "non_overlapping_24h_n": 2,
+                "non_overlapping_24h_filled": 0,
+                "non_overlapping_24h_fill_rate_pct": 0.0,
+                "non_overlapping_24h_median_wait_hours": null,
+                "non_overlapping_24h_missed_where_postern_filled": 0
+              },
+              "manual_2h_sleep": {
+                "starts_n": 28,
+                "landed": 0,
+                "expired": 28,
+                "fill_rate_pct": 0.0,
+                "median_wait_hours": null,
+                "median_extra_delay_vs_postern_hours": null,
+                "missed_rolling_starts_where_postern_filled": 0,
+                "blocked_run_onsets_n": 1,
+                "blocked_run_onsets_filled": 0,
+                "blocked_run_onset_fill_rate_pct": 0.0,
+                "blocked_run_onset_median_wait_hours": null,
+                "non_overlapping_24h_n": 2,
+                "non_overlapping_24h_filled": 0,
+                "non_overlapping_24h_fill_rate_pct": 0.0,
+                "non_overlapping_24h_median_wait_hours": null,
+                "non_overlapping_24h_missed_where_postern_filled": 0
+              },
+              "manual_4h_sleep": {
+                "starts_n": 28,
+                "landed": 0,
+                "expired": 28,
+                "fill_rate_pct": 0.0,
+                "median_wait_hours": null,
+                "median_extra_delay_vs_postern_hours": null,
+                "missed_rolling_starts_where_postern_filled": 0,
+                "blocked_run_onsets_n": 1,
+                "blocked_run_onsets_filled": 0,
+                "blocked_run_onset_fill_rate_pct": 0.0,
+                "blocked_run_onset_median_wait_hours": null,
+                "non_overlapping_24h_n": 2,
+                "non_overlapping_24h_filled": 0,
+                "non_overlapping_24h_fill_rate_pct": 0.0,
+                "non_overlapping_24h_median_wait_hours": null,
+                "non_overlapping_24h_missed_where_postern_filled": 0
+              },
+              "manual_8h_fixed": {
+                "starts_n": 28,
+                "landed": 0,
+                "expired": 28,
+                "fill_rate_pct": 0.0,
+                "median_wait_hours": null,
+                "median_extra_delay_vs_postern_hours": null,
+                "missed_rolling_starts_where_postern_filled": 0,
+                "blocked_run_onsets_n": 1,
+                "blocked_run_onsets_filled": 0,
+                "blocked_run_onset_fill_rate_pct": 0.0,
+                "blocked_run_onset_median_wait_hours": null,
+                "non_overlapping_24h_n": 2,
+                "non_overlapping_24h_filled": 0,
+                "non_overlapping_24h_fill_rate_pct": 0.0,
+                "non_overlapping_24h_median_wait_hours": null,
+                "non_overlapping_24h_missed_where_postern_filled": 0
               }
             }
           }
@@ -698,6 +777,85 @@
                 "non_overlapping_24h_missed_where_postern_filled": 0
               }
             }
+          },
+          {
+            "withdraw_amount": 100000,
+            "expiry_hours": 24,
+            "competing_capture_pct": 0,
+            "schedules": {
+              "postern_wait_24x7": {
+                "starts_n": 0,
+                "landed": 0,
+                "expired": 0,
+                "fill_rate_pct": null,
+                "median_wait_hours": null,
+                "median_extra_delay_vs_postern_hours": 0.0,
+                "missed_rolling_starts_where_postern_filled": 0,
+                "blocked_run_onsets_n": 0,
+                "blocked_run_onsets_filled": 0,
+                "blocked_run_onset_fill_rate_pct": null,
+                "blocked_run_onset_median_wait_hours": null,
+                "non_overlapping_24h_n": 0,
+                "non_overlapping_24h_filled": 0,
+                "non_overlapping_24h_fill_rate_pct": null,
+                "non_overlapping_24h_median_wait_hours": null,
+                "non_overlapping_24h_missed_where_postern_filled": 0
+              },
+              "manual_2h_sleep": {
+                "starts_n": 0,
+                "landed": 0,
+                "expired": 0,
+                "fill_rate_pct": null,
+                "median_wait_hours": null,
+                "median_extra_delay_vs_postern_hours": null,
+                "missed_rolling_starts_where_postern_filled": 0,
+                "blocked_run_onsets_n": 0,
+                "blocked_run_onsets_filled": 0,
+                "blocked_run_onset_fill_rate_pct": null,
+                "blocked_run_onset_median_wait_hours": null,
+                "non_overlapping_24h_n": 0,
+                "non_overlapping_24h_filled": 0,
+                "non_overlapping_24h_fill_rate_pct": null,
+                "non_overlapping_24h_median_wait_hours": null,
+                "non_overlapping_24h_missed_where_postern_filled": 0
+              },
+              "manual_4h_sleep": {
+                "starts_n": 0,
+                "landed": 0,
+                "expired": 0,
+                "fill_rate_pct": null,
+                "median_wait_hours": null,
+                "median_extra_delay_vs_postern_hours": null,
+                "missed_rolling_starts_where_postern_filled": 0,
+                "blocked_run_onsets_n": 0,
+                "blocked_run_onsets_filled": 0,
+                "blocked_run_onset_fill_rate_pct": null,
+                "blocked_run_onset_median_wait_hours": null,
+                "non_overlapping_24h_n": 0,
+                "non_overlapping_24h_filled": 0,
+                "non_overlapping_24h_fill_rate_pct": null,
+                "non_overlapping_24h_median_wait_hours": null,
+                "non_overlapping_24h_missed_where_postern_filled": 0
+              },
+              "manual_8h_fixed": {
+                "starts_n": 0,
+                "landed": 0,
+                "expired": 0,
+                "fill_rate_pct": null,
+                "median_wait_hours": null,
+                "median_extra_delay_vs_postern_hours": null,
+                "missed_rolling_starts_where_postern_filled": 0,
+                "blocked_run_onsets_n": 0,
+                "blocked_run_onsets_filled": 0,
+                "blocked_run_onset_fill_rate_pct": null,
+                "blocked_run_onset_median_wait_hours": null,
+                "non_overlapping_24h_n": 0,
+                "non_overlapping_24h_filled": 0,
+                "non_overlapping_24h_fill_rate_pct": null,
+                "non_overlapping_24h_median_wait_hours": null,
+                "non_overlapping_24h_missed_where_postern_filled": 0
+              }
+            }
           }
         ]
       }
@@ -911,7 +1069,7 @@
                 "non_overlapping_24h_n": 20,
                 "non_overlapping_24h_filled": 2,
                 "non_overlapping_24h_fill_rate_pct": 10.0,
-                "non_overlapping_24h_median_wait_hours": 20.0,
+                "non_overlapping_24h_median_wait_hours": 11.0,
                 "non_overlapping_24h_missed_where_postern_filled": 0
               },
               "manual_2h_sleep": {
@@ -929,7 +1087,7 @@
                 "non_overlapping_24h_n": 20,
                 "non_overlapping_24h_filled": 2,
                 "non_overlapping_24h_fill_rate_pct": 10.0,
-                "non_overlapping_24h_median_wait_hours": 20.0,
+                "non_overlapping_24h_median_wait_hours": 12.0,
                 "non_overlapping_24h_missed_where_postern_filled": 0
               },
               "manual_4h_sleep": {
@@ -947,7 +1105,7 @@
                 "non_overlapping_24h_n": 20,
                 "non_overlapping_24h_filled": 2,
                 "non_overlapping_24h_fill_rate_pct": 10.0,
-                "non_overlapping_24h_median_wait_hours": 20.0,
+                "non_overlapping_24h_median_wait_hours": 12.0,
                 "non_overlapping_24h_missed_where_postern_filled": 0
               },
               "manual_8h_fixed": {
@@ -965,7 +1123,86 @@
                 "non_overlapping_24h_n": 20,
                 "non_overlapping_24h_filled": 2,
                 "non_overlapping_24h_fill_rate_pct": 10.0,
-                "non_overlapping_24h_median_wait_hours": 20.0,
+                "non_overlapping_24h_median_wait_hours": 16.0,
+                "non_overlapping_24h_missed_where_postern_filled": 0
+              }
+            }
+          },
+          {
+            "withdraw_amount": 10000,
+            "expiry_hours": 24,
+            "competing_capture_pct": 0,
+            "schedules": {
+              "postern_wait_24x7": {
+                "starts_n": 538,
+                "landed": 46,
+                "expired": 492,
+                "fill_rate_pct": 8.55,
+                "median_wait_hours": 13.0,
+                "median_extra_delay_vs_postern_hours": 0.0,
+                "missed_rolling_starts_where_postern_filled": 0,
+                "blocked_run_onsets_n": 4,
+                "blocked_run_onsets_filled": 0,
+                "blocked_run_onset_fill_rate_pct": 0.0,
+                "blocked_run_onset_median_wait_hours": null,
+                "non_overlapping_24h_n": 24,
+                "non_overlapping_24h_filled": 2,
+                "non_overlapping_24h_fill_rate_pct": 8.33,
+                "non_overlapping_24h_median_wait_hours": 12.0,
+                "non_overlapping_24h_missed_where_postern_filled": 0
+              },
+              "manual_2h_sleep": {
+                "starts_n": 538,
+                "landed": 34,
+                "expired": 504,
+                "fill_rate_pct": 6.32,
+                "median_wait_hours": 16.0,
+                "median_extra_delay_vs_postern_hours": 5.0,
+                "missed_rolling_starts_where_postern_filled": 12,
+                "blocked_run_onsets_n": 4,
+                "blocked_run_onsets_filled": 0,
+                "blocked_run_onset_fill_rate_pct": 0.0,
+                "blocked_run_onset_median_wait_hours": null,
+                "non_overlapping_24h_n": 24,
+                "non_overlapping_24h_filled": 2,
+                "non_overlapping_24h_fill_rate_pct": 8.33,
+                "non_overlapping_24h_median_wait_hours": 18.0,
+                "non_overlapping_24h_missed_where_postern_filled": 0
+              },
+              "manual_4h_sleep": {
+                "starts_n": 538,
+                "landed": 27,
+                "expired": 511,
+                "fill_rate_pct": 5.02,
+                "median_wait_hours": 18.0,
+                "median_extra_delay_vs_postern_hours": 6.0,
+                "missed_rolling_starts_where_postern_filled": 19,
+                "blocked_run_onsets_n": 4,
+                "blocked_run_onsets_filled": 0,
+                "blocked_run_onset_fill_rate_pct": 0.0,
+                "blocked_run_onset_median_wait_hours": null,
+                "non_overlapping_24h_n": 24,
+                "non_overlapping_24h_filled": 2,
+                "non_overlapping_24h_fill_rate_pct": 8.33,
+                "non_overlapping_24h_median_wait_hours": 19.0,
+                "non_overlapping_24h_missed_where_postern_filled": 0
+              },
+              "manual_8h_fixed": {
+                "starts_n": 538,
+                "landed": 37,
+                "expired": 501,
+                "fill_rate_pct": 6.88,
+                "median_wait_hours": 16.0,
+                "median_extra_delay_vs_postern_hours": 3.0,
+                "missed_rolling_starts_where_postern_filled": 9,
+                "blocked_run_onsets_n": 4,
+                "blocked_run_onsets_filled": 0,
+                "blocked_run_onset_fill_rate_pct": 0.0,
+                "blocked_run_onset_median_wait_hours": null,
+                "non_overlapping_24h_n": 24,
+                "non_overlapping_24h_filled": 2,
+                "non_overlapping_24h_fill_rate_pct": 8.33,
+                "non_overlapping_24h_median_wait_hours": 17.0,
                 "non_overlapping_24h_missed_where_postern_filled": 0
               }
             }
@@ -1225,6 +1462,85 @@
                 "non_overlapping_24h_filled": 0,
                 "non_overlapping_24h_fill_rate_pct": null,
                 "non_overlapping_24h_median_wait_hours": null,
+                "non_overlapping_24h_missed_where_postern_filled": 0
+              }
+            }
+          },
+          {
+            "withdraw_amount": 10000,
+            "expiry_hours": 24,
+            "competing_capture_pct": 0,
+            "schedules": {
+              "postern_wait_24x7": {
+                "starts_n": 252,
+                "landed": 24,
+                "expired": 228,
+                "fill_rate_pct": 9.52,
+                "median_wait_hours": 12.5,
+                "median_extra_delay_vs_postern_hours": 0.0,
+                "missed_rolling_starts_where_postern_filled": 0,
+                "blocked_run_onsets_n": 2,
+                "blocked_run_onsets_filled": 0,
+                "blocked_run_onset_fill_rate_pct": 0.0,
+                "blocked_run_onset_median_wait_hours": null,
+                "non_overlapping_24h_n": 11,
+                "non_overlapping_24h_filled": 1,
+                "non_overlapping_24h_fill_rate_pct": 9.09,
+                "non_overlapping_24h_median_wait_hours": 9.0,
+                "non_overlapping_24h_missed_where_postern_filled": 0
+              },
+              "manual_2h_sleep": {
+                "starts_n": 252,
+                "landed": 24,
+                "expired": 228,
+                "fill_rate_pct": 9.52,
+                "median_wait_hours": 13.0,
+                "median_extra_delay_vs_postern_hours": 0.5,
+                "missed_rolling_starts_where_postern_filled": 0,
+                "blocked_run_onsets_n": 2,
+                "blocked_run_onsets_filled": 0,
+                "blocked_run_onset_fill_rate_pct": 0.0,
+                "blocked_run_onset_median_wait_hours": null,
+                "non_overlapping_24h_n": 11,
+                "non_overlapping_24h_filled": 1,
+                "non_overlapping_24h_fill_rate_pct": 9.09,
+                "non_overlapping_24h_median_wait_hours": 10.0,
+                "non_overlapping_24h_missed_where_postern_filled": 0
+              },
+              "manual_4h_sleep": {
+                "starts_n": 252,
+                "landed": 24,
+                "expired": 228,
+                "fill_rate_pct": 9.52,
+                "median_wait_hours": 14.0,
+                "median_extra_delay_vs_postern_hours": 1.5,
+                "missed_rolling_starts_where_postern_filled": 0,
+                "blocked_run_onsets_n": 2,
+                "blocked_run_onsets_filled": 0,
+                "blocked_run_onset_fill_rate_pct": 0.0,
+                "blocked_run_onset_median_wait_hours": null,
+                "non_overlapping_24h_n": 11,
+                "non_overlapping_24h_filled": 1,
+                "non_overlapping_24h_fill_rate_pct": 9.09,
+                "non_overlapping_24h_median_wait_hours": 12.0,
+                "non_overlapping_24h_missed_where_postern_filled": 0
+              },
+              "manual_8h_fixed": {
+                "starts_n": 252,
+                "landed": 24,
+                "expired": 228,
+                "fill_rate_pct": 9.52,
+                "median_wait_hours": 16.0,
+                "median_extra_delay_vs_postern_hours": 3.5,
+                "missed_rolling_starts_where_postern_filled": 0,
+                "blocked_run_onsets_n": 2,
+                "blocked_run_onsets_filled": 0,
+                "blocked_run_onset_fill_rate_pct": 0.0,
+                "blocked_run_onset_median_wait_hours": null,
+                "non_overlapping_24h_n": 11,
+                "non_overlapping_24h_filled": 1,
+                "non_overlapping_24h_fill_rate_pct": 9.09,
+                "non_overlapping_24h_median_wait_hours": 16.0,
                 "non_overlapping_24h_missed_where_postern_filled": 0
               }
             }
@@ -3084,10 +3400,10 @@
             "blocked_run_onsets_filled": 6,
             "blocked_run_onset_fill_rate_pct": 50.0,
             "blocked_run_onset_median_wait_hours": 7.0,
-            "non_overlapping_24h_n": 21,
+            "non_overlapping_24h_n": 20,
             "non_overlapping_24h_filled": 10,
-            "non_overlapping_24h_fill_rate_pct": 47.62,
-            "non_overlapping_24h_median_wait_hours": 6.5,
+            "non_overlapping_24h_fill_rate_pct": 50.0,
+            "non_overlapping_24h_median_wait_hours": 6.0,
             "non_overlapping_24h_missed_where_postern_filled": 0
           },
           "manual_2h_sleep": {
@@ -3102,9 +3418,9 @@
             "blocked_run_onsets_filled": 6,
             "blocked_run_onset_fill_rate_pct": 50.0,
             "blocked_run_onset_median_wait_hours": 7.0,
-            "non_overlapping_24h_n": 21,
+            "non_overlapping_24h_n": 20,
             "non_overlapping_24h_filled": 10,
-            "non_overlapping_24h_fill_rate_pct": 47.62,
+            "non_overlapping_24h_fill_rate_pct": 50.0,
             "non_overlapping_24h_median_wait_hours": 8.0,
             "non_overlapping_24h_missed_where_postern_filled": 0
           },
@@ -3120,9 +3436,9 @@
             "blocked_run_onsets_filled": 5,
             "blocked_run_onset_fill_rate_pct": 41.67,
             "blocked_run_onset_median_wait_hours": 8.0,
-            "non_overlapping_24h_n": 21,
+            "non_overlapping_24h_n": 20,
             "non_overlapping_24h_filled": 9,
-            "non_overlapping_24h_fill_rate_pct": 42.86,
+            "non_overlapping_24h_fill_rate_pct": 45.0,
             "non_overlapping_24h_median_wait_hours": 8.0,
             "non_overlapping_24h_missed_where_postern_filled": 1
           },
@@ -3138,9 +3454,9 @@
             "blocked_run_onsets_filled": 5,
             "blocked_run_onset_fill_rate_pct": 41.67,
             "blocked_run_onset_median_wait_hours": 8.0,
-            "non_overlapping_24h_n": 21,
+            "non_overlapping_24h_n": 20,
             "non_overlapping_24h_filled": 9,
-            "non_overlapping_24h_fill_rate_pct": 42.86,
+            "non_overlapping_24h_fill_rate_pct": 45.0,
             "non_overlapping_24h_median_wait_hours": 8.0,
             "non_overlapping_24h_missed_where_postern_filled": 1
           }
@@ -3163,9 +3479,9 @@
             "blocked_run_onsets_filled": 5,
             "blocked_run_onset_fill_rate_pct": 41.67,
             "blocked_run_onset_median_wait_hours": 6.0,
-            "non_overlapping_24h_n": 21,
+            "non_overlapping_24h_n": 20,
             "non_overlapping_24h_filled": 7,
-            "non_overlapping_24h_fill_rate_pct": 33.33,
+            "non_overlapping_24h_fill_rate_pct": 35.0,
             "non_overlapping_24h_median_wait_hours": 9.0,
             "non_overlapping_24h_missed_where_postern_filled": 0
           },
@@ -3181,10 +3497,10 @@
             "blocked_run_onsets_filled": 4,
             "blocked_run_onset_fill_rate_pct": 33.33,
             "blocked_run_onset_median_wait_hours": 4.0,
-            "non_overlapping_24h_n": 21,
+            "non_overlapping_24h_n": 20,
             "non_overlapping_24h_filled": 6,
-            "non_overlapping_24h_fill_rate_pct": 28.57,
-            "non_overlapping_24h_median_wait_hours": 7.0,
+            "non_overlapping_24h_fill_rate_pct": 30.0,
+            "non_overlapping_24h_median_wait_hours": 9.0,
             "non_overlapping_24h_missed_where_postern_filled": 1
           },
           "manual_4h_sleep": {
@@ -3199,11 +3515,11 @@
             "blocked_run_onsets_filled": 4,
             "blocked_run_onset_fill_rate_pct": 33.33,
             "blocked_run_onset_median_wait_hours": 8.0,
-            "non_overlapping_24h_n": 21,
-            "non_overlapping_24h_filled": 5,
-            "non_overlapping_24h_fill_rate_pct": 23.81,
-            "non_overlapping_24h_median_wait_hours": 4.0,
-            "non_overlapping_24h_missed_where_postern_filled": 2
+            "non_overlapping_24h_n": 20,
+            "non_overlapping_24h_filled": 6,
+            "non_overlapping_24h_fill_rate_pct": 30.0,
+            "non_overlapping_24h_median_wait_hours": 10.0,
+            "non_overlapping_24h_missed_where_postern_filled": 1
           },
           "manual_8h_fixed": {
             "starts_n": 345,
@@ -3217,9 +3533,9 @@
             "blocked_run_onsets_filled": 5,
             "blocked_run_onset_fill_rate_pct": 41.67,
             "blocked_run_onset_median_wait_hours": 8.0,
-            "non_overlapping_24h_n": 21,
+            "non_overlapping_24h_n": 20,
             "non_overlapping_24h_filled": 7,
-            "non_overlapping_24h_fill_rate_pct": 33.33,
+            "non_overlapping_24h_fill_rate_pct": 35.0,
             "non_overlapping_24h_median_wait_hours": 16.0,
             "non_overlapping_24h_missed_where_postern_filled": 0
           }
@@ -3242,10 +3558,10 @@
             "blocked_run_onsets_filled": 4,
             "blocked_run_onset_fill_rate_pct": 44.44,
             "blocked_run_onset_median_wait_hours": 5.5,
-            "non_overlapping_24h_n": 19,
-            "non_overlapping_24h_filled": 8,
-            "non_overlapping_24h_fill_rate_pct": 42.11,
-            "non_overlapping_24h_median_wait_hours": 10.0,
+            "non_overlapping_24h_n": 18,
+            "non_overlapping_24h_filled": 7,
+            "non_overlapping_24h_fill_rate_pct": 38.89,
+            "non_overlapping_24h_median_wait_hours": 11.0,
             "non_overlapping_24h_missed_where_postern_filled": 0
           },
           "manual_2h_sleep": {
@@ -3260,11 +3576,11 @@
             "blocked_run_onsets_filled": 3,
             "blocked_run_onset_fill_rate_pct": 33.33,
             "blocked_run_onset_median_wait_hours": 4.0,
-            "non_overlapping_24h_n": 19,
-            "non_overlapping_24h_filled": 7,
-            "non_overlapping_24h_fill_rate_pct": 36.84,
-            "non_overlapping_24h_median_wait_hours": 6.0,
-            "non_overlapping_24h_missed_where_postern_filled": 1
+            "non_overlapping_24h_n": 18,
+            "non_overlapping_24h_filled": 5,
+            "non_overlapping_24h_fill_rate_pct": 27.78,
+            "non_overlapping_24h_median_wait_hours": 14.0,
+            "non_overlapping_24h_missed_where_postern_filled": 2
           },
           "manual_4h_sleep": {
             "starts_n": 355,
@@ -3278,10 +3594,10 @@
             "blocked_run_onsets_filled": 3,
             "blocked_run_onset_fill_rate_pct": 33.33,
             "blocked_run_onset_median_wait_hours": 4.0,
-            "non_overlapping_24h_n": 19,
-            "non_overlapping_24h_filled": 6,
-            "non_overlapping_24h_fill_rate_pct": 31.58,
-            "non_overlapping_24h_median_wait_hours": 10.0,
+            "non_overlapping_24h_n": 18,
+            "non_overlapping_24h_filled": 5,
+            "non_overlapping_24h_fill_rate_pct": 27.78,
+            "non_overlapping_24h_median_wait_hours": 16.0,
             "non_overlapping_24h_missed_where_postern_filled": 2
           },
           "manual_8h_fixed": {
@@ -3296,9 +3612,9 @@
             "blocked_run_onsets_filled": 4,
             "blocked_run_onset_fill_rate_pct": 44.44,
             "blocked_run_onset_median_wait_hours": 8.0,
-            "non_overlapping_24h_n": 19,
-            "non_overlapping_24h_filled": 7,
-            "non_overlapping_24h_fill_rate_pct": 36.84,
+            "non_overlapping_24h_n": 18,
+            "non_overlapping_24h_filled": 6,
+            "non_overlapping_24h_fill_rate_pct": 33.33,
             "non_overlapping_24h_median_wait_hours": 16.0,
             "non_overlapping_24h_missed_where_postern_filled": 1
           }
@@ -3321,10 +3637,10 @@
             "blocked_run_onsets_filled": 3,
             "blocked_run_onset_fill_rate_pct": 33.33,
             "blocked_run_onset_median_wait_hours": 7.0,
-            "non_overlapping_24h_n": 19,
+            "non_overlapping_24h_n": 18,
             "non_overlapping_24h_filled": 6,
-            "non_overlapping_24h_fill_rate_pct": 31.58,
-            "non_overlapping_24h_median_wait_hours": 10.0,
+            "non_overlapping_24h_fill_rate_pct": 33.33,
+            "non_overlapping_24h_median_wait_hours": 12.5,
             "non_overlapping_24h_missed_where_postern_filled": 0
           },
           "manual_2h_sleep": {
@@ -3339,11 +3655,11 @@
             "blocked_run_onsets_filled": 2,
             "blocked_run_onset_fill_rate_pct": 22.22,
             "blocked_run_onset_median_wait_hours": 6.0,
-            "non_overlapping_24h_n": 19,
-            "non_overlapping_24h_filled": 5,
-            "non_overlapping_24h_fill_rate_pct": 26.32,
-            "non_overlapping_24h_median_wait_hours": 6.0,
-            "non_overlapping_24h_missed_where_postern_filled": 1
+            "non_overlapping_24h_n": 18,
+            "non_overlapping_24h_filled": 4,
+            "non_overlapping_24h_fill_rate_pct": 22.22,
+            "non_overlapping_24h_median_wait_hours": 14.0,
+            "non_overlapping_24h_missed_where_postern_filled": 2
           },
           "manual_4h_sleep": {
             "starts_n": 355,
@@ -3357,9 +3673,9 @@
             "blocked_run_onsets_filled": 2,
             "blocked_run_onset_fill_rate_pct": 22.22,
             "blocked_run_onset_median_wait_hours": 6.0,
-            "non_overlapping_24h_n": 19,
+            "non_overlapping_24h_n": 18,
             "non_overlapping_24h_filled": 4,
-            "non_overlapping_24h_fill_rate_pct": 21.05,
+            "non_overlapping_24h_fill_rate_pct": 22.22,
             "non_overlapping_24h_median_wait_hours": 16.0,
             "non_overlapping_24h_missed_where_postern_filled": 2
           },
@@ -3375,11 +3691,169 @@
             "blocked_run_onsets_filled": 2,
             "blocked_run_onset_fill_rate_pct": 22.22,
             "blocked_run_onset_median_wait_hours": 8.0,
-            "non_overlapping_24h_n": 19,
+            "non_overlapping_24h_n": 18,
             "non_overlapping_24h_filled": 4,
-            "non_overlapping_24h_fill_rate_pct": 21.05,
-            "non_overlapping_24h_median_wait_hours": 12.0,
+            "non_overlapping_24h_fill_rate_pct": 22.22,
+            "non_overlapping_24h_median_wait_hours": 16.0,
             "non_overlapping_24h_missed_where_postern_filled": 2
+          }
+        }
+      },
+      {
+        "withdraw_amount": 100000,
+        "expiry_hours": 24,
+        "competing_capture_pct": 0,
+        "schedules": {
+          "postern_wait_24x7": {
+            "starts_n": 28,
+            "landed": 0,
+            "expired": 28,
+            "fill_rate_pct": 0.0,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": 0.0,
+            "missed_rolling_starts_where_postern_filled": 0,
+            "blocked_run_onsets_n": 1,
+            "blocked_run_onsets_filled": 0,
+            "blocked_run_onset_fill_rate_pct": 0.0,
+            "blocked_run_onset_median_wait_hours": null,
+            "non_overlapping_24h_n": 2,
+            "non_overlapping_24h_filled": 0,
+            "non_overlapping_24h_fill_rate_pct": 0.0,
+            "non_overlapping_24h_median_wait_hours": null,
+            "non_overlapping_24h_missed_where_postern_filled": 0
+          },
+          "manual_2h_sleep": {
+            "starts_n": 28,
+            "landed": 0,
+            "expired": 28,
+            "fill_rate_pct": 0.0,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": null,
+            "missed_rolling_starts_where_postern_filled": 0,
+            "blocked_run_onsets_n": 1,
+            "blocked_run_onsets_filled": 0,
+            "blocked_run_onset_fill_rate_pct": 0.0,
+            "blocked_run_onset_median_wait_hours": null,
+            "non_overlapping_24h_n": 2,
+            "non_overlapping_24h_filled": 0,
+            "non_overlapping_24h_fill_rate_pct": 0.0,
+            "non_overlapping_24h_median_wait_hours": null,
+            "non_overlapping_24h_missed_where_postern_filled": 0
+          },
+          "manual_4h_sleep": {
+            "starts_n": 28,
+            "landed": 0,
+            "expired": 28,
+            "fill_rate_pct": 0.0,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": null,
+            "missed_rolling_starts_where_postern_filled": 0,
+            "blocked_run_onsets_n": 1,
+            "blocked_run_onsets_filled": 0,
+            "blocked_run_onset_fill_rate_pct": 0.0,
+            "blocked_run_onset_median_wait_hours": null,
+            "non_overlapping_24h_n": 2,
+            "non_overlapping_24h_filled": 0,
+            "non_overlapping_24h_fill_rate_pct": 0.0,
+            "non_overlapping_24h_median_wait_hours": null,
+            "non_overlapping_24h_missed_where_postern_filled": 0
+          },
+          "manual_8h_fixed": {
+            "starts_n": 28,
+            "landed": 0,
+            "expired": 28,
+            "fill_rate_pct": 0.0,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": null,
+            "missed_rolling_starts_where_postern_filled": 0,
+            "blocked_run_onsets_n": 1,
+            "blocked_run_onsets_filled": 0,
+            "blocked_run_onset_fill_rate_pct": 0.0,
+            "blocked_run_onset_median_wait_hours": null,
+            "non_overlapping_24h_n": 2,
+            "non_overlapping_24h_filled": 0,
+            "non_overlapping_24h_fill_rate_pct": 0.0,
+            "non_overlapping_24h_median_wait_hours": null,
+            "non_overlapping_24h_missed_where_postern_filled": 0
+          }
+        }
+      },
+      {
+        "withdraw_amount": 100000,
+        "expiry_hours": 24,
+        "competing_capture_pct": 50,
+        "schedules": {
+          "postern_wait_24x7": {
+            "starts_n": 28,
+            "landed": 0,
+            "expired": 28,
+            "fill_rate_pct": 0.0,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": 0.0,
+            "missed_rolling_starts_where_postern_filled": 0,
+            "blocked_run_onsets_n": 1,
+            "blocked_run_onsets_filled": 0,
+            "blocked_run_onset_fill_rate_pct": 0.0,
+            "blocked_run_onset_median_wait_hours": null,
+            "non_overlapping_24h_n": 2,
+            "non_overlapping_24h_filled": 0,
+            "non_overlapping_24h_fill_rate_pct": 0.0,
+            "non_overlapping_24h_median_wait_hours": null,
+            "non_overlapping_24h_missed_where_postern_filled": 0
+          },
+          "manual_2h_sleep": {
+            "starts_n": 28,
+            "landed": 0,
+            "expired": 28,
+            "fill_rate_pct": 0.0,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": null,
+            "missed_rolling_starts_where_postern_filled": 0,
+            "blocked_run_onsets_n": 1,
+            "blocked_run_onsets_filled": 0,
+            "blocked_run_onset_fill_rate_pct": 0.0,
+            "blocked_run_onset_median_wait_hours": null,
+            "non_overlapping_24h_n": 2,
+            "non_overlapping_24h_filled": 0,
+            "non_overlapping_24h_fill_rate_pct": 0.0,
+            "non_overlapping_24h_median_wait_hours": null,
+            "non_overlapping_24h_missed_where_postern_filled": 0
+          },
+          "manual_4h_sleep": {
+            "starts_n": 28,
+            "landed": 0,
+            "expired": 28,
+            "fill_rate_pct": 0.0,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": null,
+            "missed_rolling_starts_where_postern_filled": 0,
+            "blocked_run_onsets_n": 1,
+            "blocked_run_onsets_filled": 0,
+            "blocked_run_onset_fill_rate_pct": 0.0,
+            "blocked_run_onset_median_wait_hours": null,
+            "non_overlapping_24h_n": 2,
+            "non_overlapping_24h_filled": 0,
+            "non_overlapping_24h_fill_rate_pct": 0.0,
+            "non_overlapping_24h_median_wait_hours": null,
+            "non_overlapping_24h_missed_where_postern_filled": 0
+          },
+          "manual_8h_fixed": {
+            "starts_n": 28,
+            "landed": 0,
+            "expired": 28,
+            "fill_rate_pct": 0.0,
+            "median_wait_hours": null,
+            "median_extra_delay_vs_postern_hours": null,
+            "missed_rolling_starts_where_postern_filled": 0,
+            "blocked_run_onsets_n": 1,
+            "blocked_run_onsets_filled": 0,
+            "blocked_run_onset_fill_rate_pct": 0.0,
+            "blocked_run_onset_median_wait_hours": null,
+            "non_overlapping_24h_n": 2,
+            "non_overlapping_24h_filled": 0,
+            "non_overlapping_24h_fill_rate_pct": 0.0,
+            "non_overlapping_24h_median_wait_hours": null,
+            "non_overlapping_24h_missed_where_postern_filled": 0
           }
         }
       }
@@ -3721,7 +4195,7 @@
             "non_overlapping_24h_n": 20,
             "non_overlapping_24h_filled": 2,
             "non_overlapping_24h_fill_rate_pct": 10.0,
-            "non_overlapping_24h_median_wait_hours": 20.0,
+            "non_overlapping_24h_median_wait_hours": 11.0,
             "non_overlapping_24h_missed_where_postern_filled": 0
           },
           "manual_2h_sleep": {
@@ -3739,7 +4213,7 @@
             "non_overlapping_24h_n": 20,
             "non_overlapping_24h_filled": 2,
             "non_overlapping_24h_fill_rate_pct": 10.0,
-            "non_overlapping_24h_median_wait_hours": 20.0,
+            "non_overlapping_24h_median_wait_hours": 12.0,
             "non_overlapping_24h_missed_where_postern_filled": 0
           },
           "manual_4h_sleep": {
@@ -3757,7 +4231,7 @@
             "non_overlapping_24h_n": 20,
             "non_overlapping_24h_filled": 2,
             "non_overlapping_24h_fill_rate_pct": 10.0,
-            "non_overlapping_24h_median_wait_hours": 20.0,
+            "non_overlapping_24h_median_wait_hours": 12.0,
             "non_overlapping_24h_missed_where_postern_filled": 0
           },
           "manual_8h_fixed": {
@@ -3775,7 +4249,7 @@
             "non_overlapping_24h_n": 20,
             "non_overlapping_24h_filled": 2,
             "non_overlapping_24h_fill_rate_pct": 10.0,
-            "non_overlapping_24h_median_wait_hours": 20.0,
+            "non_overlapping_24h_median_wait_hours": 16.0,
             "non_overlapping_24h_missed_where_postern_filled": 0
           }
         }
@@ -3798,9 +4272,9 @@
             "blocked_run_onset_fill_rate_pct": 0.0,
             "blocked_run_onset_median_wait_hours": null,
             "non_overlapping_24h_n": 20,
-            "non_overlapping_24h_filled": 2,
-            "non_overlapping_24h_fill_rate_pct": 10.0,
-            "non_overlapping_24h_median_wait_hours": 20.0,
+            "non_overlapping_24h_filled": 1,
+            "non_overlapping_24h_fill_rate_pct": 5.0,
+            "non_overlapping_24h_median_wait_hours": 19.0,
             "non_overlapping_24h_missed_where_postern_filled": 0
           },
           "manual_2h_sleep": {
@@ -3816,8 +4290,8 @@
             "blocked_run_onset_fill_rate_pct": 0.0,
             "blocked_run_onset_median_wait_hours": null,
             "non_overlapping_24h_n": 20,
-            "non_overlapping_24h_filled": 2,
-            "non_overlapping_24h_fill_rate_pct": 10.0,
+            "non_overlapping_24h_filled": 1,
+            "non_overlapping_24h_fill_rate_pct": 5.0,
             "non_overlapping_24h_median_wait_hours": 20.0,
             "non_overlapping_24h_missed_where_postern_filled": 0
           },
@@ -3834,8 +4308,8 @@
             "blocked_run_onset_fill_rate_pct": 0.0,
             "blocked_run_onset_median_wait_hours": null,
             "non_overlapping_24h_n": 20,
-            "non_overlapping_24h_filled": 2,
-            "non_overlapping_24h_fill_rate_pct": 10.0,
+            "non_overlapping_24h_filled": 1,
+            "non_overlapping_24h_fill_rate_pct": 5.0,
             "non_overlapping_24h_median_wait_hours": 20.0,
             "non_overlapping_24h_missed_where_postern_filled": 0
           },
@@ -3852,9 +4326,167 @@
             "blocked_run_onset_fill_rate_pct": 0.0,
             "blocked_run_onset_median_wait_hours": null,
             "non_overlapping_24h_n": 20,
-            "non_overlapping_24h_filled": 2,
-            "non_overlapping_24h_fill_rate_pct": 10.0,
+            "non_overlapping_24h_filled": 0,
+            "non_overlapping_24h_fill_rate_pct": 0.0,
+            "non_overlapping_24h_median_wait_hours": null,
+            "non_overlapping_24h_missed_where_postern_filled": 1
+          }
+        }
+      },
+      {
+        "withdraw_amount": 10000,
+        "expiry_hours": 24,
+        "competing_capture_pct": 0,
+        "schedules": {
+          "postern_wait_24x7": {
+            "starts_n": 814,
+            "landed": 70,
+            "expired": 744,
+            "fill_rate_pct": 8.6,
+            "median_wait_hours": 13.0,
+            "median_extra_delay_vs_postern_hours": 0.0,
+            "missed_rolling_starts_where_postern_filled": 0,
+            "blocked_run_onsets_n": 5,
+            "blocked_run_onsets_filled": 0,
+            "blocked_run_onset_fill_rate_pct": 0.0,
+            "blocked_run_onset_median_wait_hours": null,
+            "non_overlapping_24h_n": 35,
+            "non_overlapping_24h_filled": 3,
+            "non_overlapping_24h_fill_rate_pct": 8.57,
+            "non_overlapping_24h_median_wait_hours": 12.0,
+            "non_overlapping_24h_missed_where_postern_filled": 0
+          },
+          "manual_2h_sleep": {
+            "starts_n": 814,
+            "landed": 58,
+            "expired": 756,
+            "fill_rate_pct": 7.13,
+            "median_wait_hours": 16.0,
+            "median_extra_delay_vs_postern_hours": 4.0,
+            "missed_rolling_starts_where_postern_filled": 12,
+            "blocked_run_onsets_n": 5,
+            "blocked_run_onsets_filled": 0,
+            "blocked_run_onset_fill_rate_pct": 0.0,
+            "blocked_run_onset_median_wait_hours": null,
+            "non_overlapping_24h_n": 35,
+            "non_overlapping_24h_filled": 3,
+            "non_overlapping_24h_fill_rate_pct": 8.57,
+            "non_overlapping_24h_median_wait_hours": 16.0,
+            "non_overlapping_24h_missed_where_postern_filled": 0
+          },
+          "manual_4h_sleep": {
+            "starts_n": 814,
+            "landed": 51,
+            "expired": 763,
+            "fill_rate_pct": 6.27,
+            "median_wait_hours": 16.0,
+            "median_extra_delay_vs_postern_hours": 4.0,
+            "missed_rolling_starts_where_postern_filled": 19,
+            "blocked_run_onsets_n": 5,
+            "blocked_run_onsets_filled": 0,
+            "blocked_run_onset_fill_rate_pct": 0.0,
+            "blocked_run_onset_median_wait_hours": null,
+            "non_overlapping_24h_n": 35,
+            "non_overlapping_24h_filled": 3,
+            "non_overlapping_24h_fill_rate_pct": 8.57,
+            "non_overlapping_24h_median_wait_hours": 16.0,
+            "non_overlapping_24h_missed_where_postern_filled": 0
+          },
+          "manual_8h_fixed": {
+            "starts_n": 814,
+            "landed": 61,
+            "expired": 753,
+            "fill_rate_pct": 7.49,
+            "median_wait_hours": 16.0,
+            "median_extra_delay_vs_postern_hours": 3.0,
+            "missed_rolling_starts_where_postern_filled": 9,
+            "blocked_run_onsets_n": 5,
+            "blocked_run_onsets_filled": 0,
+            "blocked_run_onset_fill_rate_pct": 0.0,
+            "blocked_run_onset_median_wait_hours": null,
+            "non_overlapping_24h_n": 35,
+            "non_overlapping_24h_filled": 3,
+            "non_overlapping_24h_fill_rate_pct": 8.57,
+            "non_overlapping_24h_median_wait_hours": 16.0,
+            "non_overlapping_24h_missed_where_postern_filled": 0
+          }
+        }
+      },
+      {
+        "withdraw_amount": 10000,
+        "expiry_hours": 24,
+        "competing_capture_pct": 50,
+        "schedules": {
+          "postern_wait_24x7": {
+            "starts_n": 814,
+            "landed": 22,
+            "expired": 792,
+            "fill_rate_pct": 2.7,
+            "median_wait_hours": 13.5,
+            "median_extra_delay_vs_postern_hours": 0.0,
+            "missed_rolling_starts_where_postern_filled": 0,
+            "blocked_run_onsets_n": 5,
+            "blocked_run_onsets_filled": 0,
+            "blocked_run_onset_fill_rate_pct": 0.0,
+            "blocked_run_onset_median_wait_hours": null,
+            "non_overlapping_24h_n": 35,
+            "non_overlapping_24h_filled": 1,
+            "non_overlapping_24h_fill_rate_pct": 2.86,
+            "non_overlapping_24h_median_wait_hours": 12.0,
+            "non_overlapping_24h_missed_where_postern_filled": 0
+          },
+          "manual_2h_sleep": {
+            "starts_n": 814,
+            "landed": 14,
+            "expired": 800,
+            "fill_rate_pct": 1.72,
+            "median_wait_hours": 18.0,
+            "median_extra_delay_vs_postern_hours": 8.5,
+            "missed_rolling_starts_where_postern_filled": 8,
+            "blocked_run_onsets_n": 5,
+            "blocked_run_onsets_filled": 0,
+            "blocked_run_onset_fill_rate_pct": 0.0,
+            "blocked_run_onset_median_wait_hours": null,
+            "non_overlapping_24h_n": 35,
+            "non_overlapping_24h_filled": 1,
+            "non_overlapping_24h_fill_rate_pct": 2.86,
             "non_overlapping_24h_median_wait_hours": 20.0,
+            "non_overlapping_24h_missed_where_postern_filled": 0
+          },
+          "manual_4h_sleep": {
+            "starts_n": 814,
+            "landed": 12,
+            "expired": 802,
+            "fill_rate_pct": 1.47,
+            "median_wait_hours": 18.0,
+            "median_extra_delay_vs_postern_hours": 9.5,
+            "missed_rolling_starts_where_postern_filled": 10,
+            "blocked_run_onsets_n": 5,
+            "blocked_run_onsets_filled": 0,
+            "blocked_run_onset_fill_rate_pct": 0.0,
+            "blocked_run_onset_median_wait_hours": null,
+            "non_overlapping_24h_n": 35,
+            "non_overlapping_24h_filled": 1,
+            "non_overlapping_24h_fill_rate_pct": 2.86,
+            "non_overlapping_24h_median_wait_hours": 22.0,
+            "non_overlapping_24h_missed_where_postern_filled": 0
+          },
+          "manual_8h_fixed": {
+            "starts_n": 814,
+            "landed": 16,
+            "expired": 798,
+            "fill_rate_pct": 1.97,
+            "median_wait_hours": 14.0,
+            "median_extra_delay_vs_postern_hours": 3.5,
+            "missed_rolling_starts_where_postern_filled": 6,
+            "blocked_run_onsets_n": 5,
+            "blocked_run_onsets_filled": 0,
+            "blocked_run_onset_fill_rate_pct": 0.0,
+            "blocked_run_onset_median_wait_hours": null,
+            "non_overlapping_24h_n": 35,
+            "non_overlapping_24h_filled": 1,
+            "non_overlapping_24h_fill_rate_pct": 2.86,
+            "non_overlapping_24h_median_wait_hours": 18.0,
             "non_overlapping_24h_missed_where_postern_filled": 0
           }
         }

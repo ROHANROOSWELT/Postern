@@ -81,24 +81,27 @@ To quantify Postern Wait mode's concrete advantage over manually refreshing a Bl
 
 Remember two key caveats upfront: (1) on Nov 2, the clearest archived `3,730 USDC` withdrawal sequence was one position replenishing its own liquidity ([`blend-demand.md`](blend-demand.md)), and (2) after Dec 11 (`336` hours through Dec 24), gross USDC supply scaled up to `$116.4k–$26.88M` with **`0` crunches (`>=95%`)** (see Section 2c side-by-side split below).
 
-| Reserve & Size (Rival Stress) | Schedule | Rolling Starts Filled (`n`) | Blocked-Run Onsets (`k`) | **Strictly Non-Overlapping 24h (`m`)** | Non-Overlapping Median Wait | **Non-Overlapping Missed** *(Rolling Missed)* |
+| Reserve & Size (Rival Stress) | Schedule | Rolling Starts Filled (`n`) | Blocked-Run Onsets (`k`) | **Strictly Non-Overlapping 24h (`m`, `>24h` gap)** | Non-Overlapping Median Wait | **Non-Overlapping Missed** *(Rolling Missed)* |
 | :--- | :--- | ---: | ---: | ---: | :---: | ---: |
 | **USDC $1,000** *(0% rival)* | **Postern Wait (24/7)** | 100.0% (`16/16`) | 5/5 | **5/5** (`100.0%`) | **2.0 h** | **0** *(0)* |
 | **USDC $1,000** *(0% rival)* | Manual 2h + 8h sleep | 100.0% (`16/16`) | 5/5 | 5/5 (`100.0%`) | 6.0 h | **0** *(0)* |
 | **USDC $1,000** *(0% rival)* | Manual 4h + 8h sleep | 100.0% (`16/16`) | 5/5 | 5/5 (`100.0%`) | 8.0 h | **0** *(0)* |
 | **USDC $1,000** *(0% rival)* | Manual every 8h | 100.0% (`16/16`) | 5/5 | 5/5 (`100.0%`) | 8.0 h | **0** *(0)* |
-| **USDC $5,000** *(0% rival)* | **Postern Wait (24/7)** | 52.17% (`180/345`) | 6/12 | **10/21** (`47.62%`) | **6.5 h** | **0** *(0)* |
-| **USDC $5,000** *(0% rival)* | Manual 4h + 8h sleep | 49.86% (`172/345`) | 5/12 | 9/21 (`42.86%`) | 8.0 h | **1** *(8)* |
-| **USDC $5,000** *(50% rival)* | **Postern Wait (24/7)** | 30.72% (`106/345`) | 5/12 | **7/21** (`33.33%`) | 9.0 h | **0** *(0)* |
-| **USDC $5,000** *(50% rival)* | Manual 4h + 8h sleep | 26.96% (`93/345`) | 4/12 | 5/21 (`23.81%`) | 4.0 h | **2** *(13)* |
-| **USDC $25,000** *(0% rival)* | **Postern Wait (24/7)** | 36.34% (`129/355`) | 4/9 | **8/19** (`42.11%`) | 10.0 h | **0** *(0)* |
-| **USDC $25,000** *(0% rival)* | Manual 4h + 8h sleep | 28.17% (`100/355`) | 3/9 | 6/19 (`31.58%`) | 10.0 h | **2** *(29)* |
-| **USDC $25,000** *(50% rival)* | **Postern Wait (24/7)** | 34.37% (`122/355`) | 3/9 | **6/19** (`31.58%`) | 10.0 h | **0** *(0)* |
-| **USDC $25,000** *(50% rival)* | Manual 4h + 8h sleep | 26.48% (`94/355`) | 2/9 | 4/19 (`21.05%`) | 16.0 h | **2** *(28)* |
+| **USDC $5,000** *(0% rival)* | **Postern Wait (24/7)** | 52.17% (`180/345`) | 6/12 | **10/20** (`50.00%`) | **6.0 h** | **0** *(0)* |
+| **USDC $5,000** *(0% rival)* | Manual 4h + 8h sleep | 49.86% (`172/345`) | 5/12 | 9/20 (`45.00%`) | 8.0 h | **1** *(8)* |
+| **USDC $5,000** *(50% rival)* | **Postern Wait (24/7)** | 30.72% (`106/345`) | 5/12 | **7/20** (`35.00%`) | 9.0 h | **0** *(0)* |
+| **USDC $5,000** *(50% rival)* | Manual 4h + 8h sleep | 26.96% (`93/345`) | 4/12 | 6/20 (`30.00%`) | 10.0 h | **1** *(13)* |
+| **USDC $25,000** *(0% rival)* | **Postern Wait (24/7)** | 36.34% (`129/355`) | 4/9 | **7/18** (`38.89%`) | **11.0 h** | **0** *(0)* |
+| **USDC $25,000** *(0% rival)* | Manual 4h + 8h sleep | 28.17% (`100/355`) | 3/9 | 5/18 (`27.78%`) | 16.0 h | **2** *(29)* |
+| **USDC $25,000** *(50% rival)* | **Postern Wait (24/7)** | 34.37% (`122/355`) | 3/9 | **6/18** (`33.33%`) | **12.5 h** | **0** *(0)* |
+| **USDC $25,000** *(50% rival)* | Manual 4h + 8h sleep | 26.48% (`94/355`) | 2/9 | 4/18 (`22.22%`) | 16.0 h | **2** *(28)* |
+| **USDC $100,000** *(0% rival)* | **Postern Wait / Manual** | 0.00% (`0/28`) | 0/1 | **0/2** (`0.00%`) | — | **0** *(0)* |
 | **EURC 2,000** *(0% rival)* | **Postern Wait (24/7)** | 100.0% (`9/9`) | 2/2 | **2/2** (`100.0%`) | **4.5 h** | **0** *(0)* |
 | **EURC 2,000** *(0% rival)* | Manual 4h + 8h sleep | 100.0% (`9/9`) | 2/2 | 2/2 (`100.0%`) | 6.0 h | **0** *(0)* |
-| **EURC 5,000** *(0% rival)* | **Postern Wait (24/7)** | 10.17% (`48/472`) | 0/2 | 2/20 (`10.00%`) | 20.0 h | **0** *(0)* |
-| **EURC 5,000** *(0% rival)* | Manual 4h + 8h sleep | 6.78% (`32/472`) | 0/2 | 2/20 (`10.00%`) | 20.0 h | **0** *(16)* |
+| **EURC 5,000** *(0% rival)* | **Postern Wait (24/7)** | 10.17% (`48/472`) | 0/2 | 2/20 (`10.00%`) | 11.0 h | **0** *(0)* |
+| **EURC 5,000** *(0% rival)* | Manual 4h + 8h sleep | 6.78% (`32/472`) | 0/2 | 2/20 (`10.00%`) | 12.0 h | **0** *(16)* |
+| **EURC 10,000** *(0% rival)* | **Postern Wait (24/7)** | 8.60% (`70/814`) | 0/5 | 3/35 (`8.57%`) | 12.0 h | **0** *(0)* |
+| **EURC 10,000** *(0% rival)* | Manual 4h + 8h sleep | 6.27% (`51/814`) | 0/5 | 3/35 (`8.57%`) | 16.0 h | **0** *(19)* |
 
 ---
 
@@ -106,17 +109,17 @@ Remember two key caveats upfront: (1) on Nov 2, the clearest archived `3,730 USD
 
 To make clear how much of the modeled advantage occurred before versus after Blend Fixed v2.1 USDC scaled up on **Dec 11, 2026 (`00:00 UTC`)**, we split the series cleanly at that boundary (`0%` rival baseline):
 
-| Reserve & Regime | Observed Hours | Gross Supply Range | Hours `>= 90%` / `>= 95%` | Peak Util | Modeled Wait vs. Manual 4h+Sleep *(Non-Overlapping 24h `m`)* |
+| Reserve & Regime | Observed Hours | Gross Supply Range | Hours `>= 90%` / `>= 95%` | Peak Util | Modeled Wait vs. Manual 4h+Sleep *(Strictly Non-Overlapping 24h `m`)* |
 | :--- | ---: | ---: | :---: | ---: | :--- |
-| **USDC · Pre-Dec 11** *(Oct 9 – Dec 10)* | 1,493 | `$31.0k – $204.9k` | **215 h / 43 h** | **100.0%** | `$1k`: `5/5` (`2.0h` vs `8.0h`); `$5k`: `10/21` vs `9/21` (`1` unique missed); `$25k`: `7/18` vs `5/18` (`2` unique missed) |
-| **USDC · Post-Dec 11** *(Dec 11 – Dec 24)* | 336 | `$116.4k – $26.88M` | **1 h / 0 h** | **90.05%** | `$1k` & `$5k`: `0` blocked hours; `$25k`: **`1/1` non-ov (`5` blocked hrs), filled `5.0h` vs `8.0h` manual (`0` missed)** |
-| **EURC · Pre-Dec 11** *(Oct 9 – Dec 10)* | 1,493 | `12.7k – 80.2k` | **262 h / 1 h** | **95.70%** | `2k`: `2/2` (`4.5h` vs `6.0h`); `5k`: `2/20` vs `2/20` (`0` unique missed) |
-| **EURC · Post-Dec 11** *(Dec 11 – Dec 24)* | 336 | `45.0k – 49.0k` | **0 h / 0 h** | **86.10%** | `0` blocked hours for `2k` & `5k` |
+| **USDC · Pre-Dec 11** *(Oct 9 – Dec 10)* | 1,493 | `$31.0k – $204.9k` | **215 h / 43 h** | **100.0%** | `$1k`: `5/5` (`2.0h` vs `8.0h`); `$5k`: `10/20` vs `9/20` (`1` unique missed); `$25k`: `6/17` vs `4/17` (`2` unique missed); `$100k`: `0/2` |
+| **USDC · Post-Dec 11** *(Dec 11 – Dec 24)* | 336 | `$116.4k – $26.88M` | **1 h / 0 h** | **90.05%** | `$1k`, `$5k`, `$100k`: `0` blocked hours; `$25k`: **`1/1` non-ov (`5` blocked hrs), filled `5.0h` vs `8.0h` manual (`0` missed)** |
+| **EURC · Pre-Dec 11** *(Oct 9 – Dec 10)* | 1,493 | `12.7k – 80.2k` | **262 h / 1 h** | **95.70%** | `2k`: `2/2` (`4.5h` vs `6.0h`); `5k`: `2/20` (`11.0h` vs `12.0h`); `10k`: `2/24` (`12.0h` vs `19.0h`, `0` missed) |
+| **EURC · Post-Dec 11** *(Dec 11 – Dec 24)* | 336 | `45.0k – 49.0k` | **0 h / 0 h** | **86.10%** | `2k` & `5k`: `0` blocked hours; `10k`: **`1/11` non-ov (`9.0h` vs `12.0h` manual, `0` missed)** |
 | **XLM · Pre / Post Dec 11** *(control)* | 1,493 / 336 | `141k–143M` / `143M–701M` | **0 h / 0 h** | 63.3% / 0.24% | `0` blocked hours in both regimes |
 
 **What this shows honestly:**
-- Almost all crunch activity (`43/43` USDC `>=95%` hours, `1/1` EURC `>=95%` hour, and `5/5` `$1k` / `21/21` `$5k` non-overlapping episodes) occurred **pre-Dec 11** when Fixed v2.1 USDC was small (`$31k–$205k`). **Post-Dec 11** (`336` hours), only `$25k` saw a single `5`-hour blocked run (`1/1` non-overlapping episode: `5.0h` Postern vs `8.0h` manual 4h+sleep).
-- On strictly non-overlapping 24h windows (`m`), `$1k USDC` (`5/5`) and `2k EURC` (`2/2`) are purely **time-to-exit and hands-free wins** (`2.0h` vs `6–8h`), while `$5k`–`$25k USDC` saw **`1`–`2` unique non-overlapping episodes missed** by Manual 4h+sleep (rather than double-counting rolling starts). Postern Wait mode is therefore best framed as **episodic crunch insurance + bad-debt floor protection**, not continuous daily illiquidity arbitrage.
+- Almost all crunch activity (`43/43` USDC `>=95%` hours, `1/1` EURC `>=95%` hour, and `5/5` `$1k` / `20/20` `$5k` strictly non-overlapping episodes) occurred **pre-Dec 11** when Fixed v2.1 USDC was small (`$31k–$205k`). **Post-Dec 11** (`336` hours), USDC had only `1` non-overlapping `$25k` blocked episode (`5.0h` Postern vs `8.0h` manual), and EURC had `1/11` `10k` non-overlapping fills (`9.0h` vs `12.0h` manual).
+- On strictly non-overlapping 24h windows (`m`, zero shared hours across windows), `$1k USDC` (`5/5`) and `2k EURC` (`2/2`) are purely **time-to-exit and hands-free wins** (`2.0h` vs `6–8h`), while `$5k`–`$25k USDC` saw **`1`–`2` unique non-overlapping episodes missed** by Manual 4h+sleep (`1` at `$5k` under both `0%` and `50%` rival capture; `2` at `$25k`). Postern Wait mode is therefore best framed as **episodic crunch insurance + bad-debt floor protection**, not continuous daily illiquidity arbitrage.
 
 ---
 

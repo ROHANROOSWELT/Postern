@@ -14,6 +14,7 @@ import {
   RelayerStore,
   STORE_SCHEMA_VERSION,
   exitStoreKey,
+  fsyncDirectorySync,
 } from "../src/server/relayer-store.js";
 import type { TrackedExitItem } from "../src/server/relayer-engine.js";
 
@@ -127,12 +128,19 @@ describe("RelayerStore persistence, cryptographic validation, WAL fail-closed & 
     expect(intactRec.getStateLoadError()).toBeNull();
     expect(intactRec.pruneSpendRecords()).toBe(260_000n);
 
-    // Case B: Missing primary + existing backup -> recovers full 260,000 stroops (never silently resets to 0!)
+    // Case B: Missing primary + existing backup + intact WAL -> recovers full 260,000 stroops
     fs.rmSync(path.join(dir, "spend-budget.json"), { force: true });
     const missingPrimaryRec = new RelayerStore({ dataDir: dir });
     missingPrimaryRec.load();
     expect(missingPrimaryRec.getStateLoadError()).toBeNull();
     expect(missingPrimaryRec.pruneSpendRecords()).toBe(260_000n);
+
+    // Case B2: Missing primary + missing WAL (stale .bak alone) -> MUST fail closed (degraded)!
+    fs.rmSync(path.join(dir, "spend-budget.json"), { force: true });
+    fs.rmSync(path.join(dir, "spend-budget.wal.jsonl"), { force: true });
+    const staleBakOnlyRec = new RelayerStore({ dataDir: dir });
+    staleBakOnlyRec.load();
+    expect(staleBakOnlyRec.getStateLoadError()).toMatch(/incomplete backup\/WAL/i);
 
     // Case C: Corrupt primary + DAMAGED WAL -> MUST fail closed (degraded, never silently drop to 50k!)
     fs.writeFileSync(path.join(dir, "spend-budget.json"), "{corrupted-primary", "utf8");
@@ -140,6 +148,31 @@ describe("RelayerStore persistence, cryptographic validation, WAL fail-closed & 
     const damagedWalRec = new RelayerStore({ dataDir: dir });
     damagedWalRec.load();
     expect(damagedWalRec.getStateLoadError()).toMatch(/Corrupt spend WAL/i);
+
+    // Case D: fsyncDirectorySync propagates genuine filesystem errors (e.g. ENOENT) instead of swallowing them
+    expect(() => fsyncDirectorySync(path.join(dir, "does-not-exist-subdir"))).toThrow();
+  });
+
+  it("requires complete backup+WAL for exit queue recovery and fails closed on stale exits.json.bak alone", async () => {
+    const dir = mkDir();
+    const store = new RelayerStore({ dataDir: dir });
+    const item = await makeStoredExit("22".repeat(32));
+    store.exits.set(exitStoreKey(item.bundle.signer, item.ticketHex), item);
+    store.saveExits();
+
+    // Missing primary + intact .bak + intact WAL -> recovers 1 exit cleanly
+    fs.rmSync(path.join(dir, "exits.json"), { force: true });
+    const okRec = new RelayerStore({ dataDir: dir });
+    okRec.load();
+    expect(okRec.getStateLoadError()).toBeNull();
+    expect(okRec.exits.size).toBe(1);
+
+    // Missing primary + missing WAL (stale .bak alone) -> MUST fail closed!
+    fs.rmSync(path.join(dir, "exits.json"), { force: true });
+    fs.rmSync(path.join(dir, "exits.wal.jsonl"), { force: true });
+    const staleExitsRec = new RelayerStore({ dataDir: dir });
+    staleExitsRec.load();
+    expect(staleExitsRec.getStateLoadError()).toMatch(/incomplete backup\/WAL/i);
   });
 
   it("recovers pending reservations and fail-closed state across a real separate Node child process", () => {
@@ -189,5 +222,12 @@ console.log(JSON.stringify({ err: s.getStateLoadError(), spent: s.pruneSpendReco
     const out3 = execFileSync(tsxBin, [script2], { cwd: process.cwd(), encoding: "utf8" }).trim();
     const parsed3 = JSON.parse(out3) as { err: string | null; spent: string };
     expect(parsed3.err).toMatch(/Corrupt spend WAL/i);
+
+    // Process 4: missing primary AND missing WAL (stale .bak alone) -> separate OS process MUST degrade
+    fs.rmSync(path.join(dir, "spend-budget.json"), { force: true });
+    fs.rmSync(path.join(dir, "spend-budget.wal.jsonl"), { force: true });
+    const out4 = execFileSync(tsxBin, [script2], { cwd: process.cwd(), encoding: "utf8" }).trim();
+    const parsed4 = JSON.parse(out4) as { err: string | null; spent: string };
+    expect(parsed4.err).toMatch(/incomplete backup\/WAL/i);
   });
 });

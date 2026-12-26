@@ -29,6 +29,12 @@ interface SpendWalEvent {
   stroops?: string;
 }
 
+interface ExitsWalEvent {
+  op: "snapshot";
+  ts: number;
+  exits: StoredExit[];
+}
+
 interface VersionedExitsFile {
   schemaVersion: 1;
   exits: StoredExit[];
@@ -49,16 +55,32 @@ export function exitStoreKey(signer: string, ticketHex: string): string {
   return `${signer}:${ticketHex.toLowerCase()}`;
 }
 
-function fsyncDirectorySync(dirPath: string) {
+const IGNORABLE_DIR_FSYNC_CODES = new Set([
+  "EINVAL",
+  "EPERM",
+  "EISDIR",
+  "EBADF",
+  "ENOTSUP",
+  "EOPNOTSUPP",
+]);
+
+export function fsyncDirectorySync(dirPath: string) {
+  let dirFd: number;
   try {
-    const dirFd = fs.openSync(dirPath, "r");
-    try {
-      fs.fsyncSync(dirFd);
-    } finally {
-      fs.closeSync(dirFd);
-    }
-  } catch {
-    // Non-POSIX filesystems (e.g. Windows) do not support fsync on directories.
+    dirFd = fs.openSync(dirPath, "r");
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code && IGNORABLE_DIR_FSYNC_CODES.has(code)) return;
+    throw err;
+  }
+  try {
+    fs.fsyncSync(dirFd);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code && IGNORABLE_DIR_FSYNC_CODES.has(code)) return;
+    throw err;
+  } finally {
+    fs.closeSync(dirFd);
   }
 }
 
@@ -116,6 +138,61 @@ function appendWalLineSync(dataDir: string, walPath: string, event: SpendWalEven
   if (!existed) {
     fsyncDirectorySync(dataDir);
   }
+}
+
+function truncateWalSync(walPath: string) {
+  const fd = fs.openSync(walPath, "w", 0o600);
+  try {
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function appendExitsWalSync(dataDir: string, walPath: string, event: ExitsWalEvent) {
+  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const existed = fs.existsSync(walPath);
+  const fd = fs.openSync(walPath, "a", 0o600);
+  try {
+    fs.writeSync(fd, `${JSON.stringify(event)}\n`, undefined, "utf8");
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+  if (!existed) {
+    fsyncDirectorySync(dataDir);
+  }
+}
+
+function replayExitsWal(baseExits: StoredExit[], walPath: string): StoredExit[] {
+  if (!fs.existsSync(walPath)) return baseExits;
+  const lines = fs
+    .readFileSync(walPath, "utf8")
+    .split(/\r?\n/u)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  let latest = baseExits;
+  for (let idx = 0; idx < lines.length; idx += 1) {
+    const line = lines[idx]!;
+    let ev: ExitsWalEvent;
+    try {
+      ev = JSON.parse(line) as ExitsWalEvent;
+    } catch {
+      throw new Error(`Corrupt exits WAL entry at line ${idx + 1}.`);
+    }
+    if (
+      !ev ||
+      typeof ev !== "object" ||
+      ev.op !== "snapshot" ||
+      typeof ev.ts !== "number" ||
+      !Number.isFinite(ev.ts) ||
+      !Array.isArray(ev.exits)
+    ) {
+      throw new Error(`Malformed exits WAL entry at line ${idx + 1}.`);
+    }
+    latest = ev.exits.map(validateStoredExitEntry);
+  }
+  return latest;
 }
 
 function isContractId(value: unknown): value is string {
@@ -361,6 +438,7 @@ export class RelayerStore {
   private readonly dataDir: string;
   private readonly exitsFile: string;
   private readonly exitsBackupFile: string;
+  private readonly exitsWalFile: string;
   private readonly spendFile: string;
   private readonly spendBackupFile: string;
   private readonly spendWalFile: string;
@@ -371,6 +449,7 @@ export class RelayerStore {
     this.dataDir = options.dataDir;
     this.exitsFile = path.join(options.dataDir, "exits.json");
     this.exitsBackupFile = path.join(options.dataDir, "exits.json.bak");
+    this.exitsWalFile = path.join(options.dataDir, "exits.wal.jsonl");
     this.spendFile = path.join(options.dataDir, "spend-budget.json");
     this.spendBackupFile = path.join(options.dataDir, "spend-budget.json.bak");
     this.spendWalFile = path.join(options.dataDir, "spend-budget.wal.jsonl");
@@ -416,10 +495,14 @@ export class RelayerStore {
     const hasWal = fs.existsSync(this.spendWalFile);
 
     if (!hasPrimary) {
-      // Missing primary: recover from backup + WAL if either exists; fail closed if damaged!
+      // Clean fresh start: no spend files exist yet.
       if (!hasBackup && !hasWal) return null;
+      // Missing primary requires BOTH backup AND WAL to prove no recent reservation was omitted!
+      if (!hasBackup || !hasWal) {
+        return "Failed to recover missing spend budget (incomplete backup/WAL pair; cannot prove complete spend history)";
+      }
       try {
-        const base = hasBackup ? parseSpendFile(this.spendBackupFile) : [];
+        const base = parseSpendFile(this.spendBackupFile);
         this.spendRecords = replaySpendWal(base, this.spendWalFile);
         this.pruneSpendRecords();
         const payload: VersionedSpendFile = {
@@ -471,43 +554,59 @@ export class RelayerStore {
     const spendErr = this.loadSpendRecords();
     if (spendErr) errors.push(spendErr);
 
-    if (fs.existsSync(this.exitsFile)) {
+    const hasPrimary = fs.existsSync(this.exitsFile);
+    const hasBackup = fs.existsSync(this.exitsBackupFile);
+    const hasWal = fs.existsSync(this.exitsWalFile);
+
+    if (hasPrimary) {
       try {
-        this.hydrateExits(parseExitsFile(this.exitsFile));
+        const primaryItems = parseExitsFile(this.exitsFile);
+        const currentItems = replayExitsWal(primaryItems, this.exitsWalFile);
+        this.hydrateExits(currentItems);
       } catch (err) {
         const reason = err instanceof Error ? err.message : "Corrupt exits.json";
         this.snapshotCorrupt(this.exitsFile);
         let recovered = false;
-        if (fs.existsSync(this.exitsBackupFile)) {
+        // Require BOTH backup AND intact WAL to prove no acknowledged tickets were lost
+        if (hasBackup && hasWal) {
           try {
             const backupItems = parseExitsFile(this.exitsBackupFile);
-            this.hydrateExits(backupItems);
+            const currentItems = replayExitsWal(backupItems, this.exitsWalFile);
+            this.hydrateExits(currentItems);
             const payload: VersionedExitsFile = {
               schemaVersion: STORE_SCHEMA_VERSION,
-              exits: backupItems,
+              exits: currentItems,
             };
             atomicWriteJsonSync(this.dataDir, this.exitsFile, payload);
             recovered = true;
           } catch {
-            // Backup unusable -> remain degraded.
+            // Backup or WAL unusable -> remain degraded.
           }
         }
         if (!recovered) {
           errors.push(`Failed to load persisted watch queue (${reason})`);
         }
       }
-    } else if (fs.existsSync(this.exitsBackupFile)) {
-      try {
-        const backupItems = parseExitsFile(this.exitsBackupFile);
-        this.hydrateExits(backupItems);
-        const payload: VersionedExitsFile = {
-          schemaVersion: STORE_SCHEMA_VERSION,
-          exits: backupItems,
-        };
-        atomicWriteJsonSync(this.dataDir, this.exitsFile, payload);
-      } catch (err) {
-        const reason = err instanceof Error ? err.message : "Corrupt exits.json.bak";
-        errors.push(`Failed to recover missing watch queue from backup (${reason})`);
+    } else if (hasBackup || hasWal) {
+      // Missing exits.json: require BOTH backup AND intact WAL to prove current state
+      if (!hasBackup || !hasWal) {
+        errors.push(
+          "Failed to recover missing watch queue (incomplete backup/WAL pair; cannot prove current exit state)",
+        );
+      } else {
+        try {
+          const backupItems = parseExitsFile(this.exitsBackupFile);
+          const currentItems = replayExitsWal(backupItems, this.exitsWalFile);
+          this.hydrateExits(currentItems);
+          const payload: VersionedExitsFile = {
+            schemaVersion: STORE_SCHEMA_VERSION,
+            exits: currentItems,
+          };
+          atomicWriteJsonSync(this.dataDir, this.exitsFile, payload);
+        } catch (err) {
+          const reason = err instanceof Error ? err.message : "Corrupt exits backup/WAL";
+          errors.push(`Failed to recover missing watch queue (${reason})`);
+        }
       }
     }
 
@@ -517,7 +616,8 @@ export class RelayerStore {
   /**
    * Persists EVERY active ("watching") exit without ever dropping or truncating them,
    * plus up to `maxCompletedHistory` of the newest terminal exits.
-   * Returns keys of pruned terminal entries so callers can clean auxiliary maps.
+   * Writes an fsynced WAL snapshot first, then syncs both primary and `.bak` to the
+   * latest state before truncating the WAL, guaranteeing complete recovery or fail-closed.
    */
   saveExits(): string[] {
     const watching: StoredExit[] = [];
@@ -543,11 +643,23 @@ export class RelayerStore {
       prunedKeys.push(oldKey);
     }
 
+    const toPersist = [...watching, ...keptTerminal];
     const payload: VersionedExitsFile = {
       schemaVersion: STORE_SCHEMA_VERSION,
-      exits: [...watching, ...keptTerminal],
+      exits: toPersist,
     };
-    atomicWriteJsonSync(this.dataDir, this.exitsFile, payload, this.exitsBackupFile);
+
+    // 1. Journal latest exits state with fsync BEFORE replacing primary
+    appendExitsWalSync(this.dataDir, this.exitsWalFile, {
+      op: "snapshot",
+      ts: Date.now(),
+      exits: toPersist,
+    });
+    // 2. Sync primary and backup to the identical latest snapshot
+    atomicWriteJsonSync(this.dataDir, this.exitsFile, payload);
+    atomicWriteJsonSync(this.dataDir, this.exitsBackupFile, payload);
+    // 3. Truncate WAL only after both primary and backup hold the exact latest state
+    truncateWalSync(this.exitsWalFile);
     return prunedKeys;
   }
 
@@ -626,7 +738,7 @@ export class RelayerStore {
       };
       atomicWriteJsonSync(this.dataDir, this.spendBackupFile, payload);
       if (fs.existsSync(this.spendWalFile)) {
-        fs.writeFileSync(this.spendWalFile, "", { mode: 0o600 });
+        truncateWalSync(this.spendWalFile);
       }
     } catch {
       // Non-fatal; WAL replay is idempotent.

@@ -278,7 +278,9 @@ def simulate_wait_vs_manual_retry(
             continue
         is_run_onset = i == 0 or rows[i - 1]["cash"] >= amount or rows[i - 1]["supply"] < amount * 2
         row_ts = rows[i]["dt"].timestamp()
-        is_non_overlapping = row_ts >= next_non_overlapping_ts
+        # Strict inequality `>`: prior outcome window scans [T+1h .. T+24h] inclusive,
+        # so next strictly non-overlapping start must occur strictly AFTER T+24h (zero shared hours!).
+        is_non_overlapping = row_ts > next_non_overlapping_ts
         if is_non_overlapping:
             next_non_overlapping_ts = row_ts + expiry_hours * 3600.0
         start_cash = rows[i]["cash"]
@@ -735,14 +737,14 @@ def main():
                 "observed": summarize_observed(asset, pre_rows),
                 "wait_vs_manual_24h": [
                     simulate_wait_vs_manual_retry(pre_rows, sz, 24, 0.0)
-                    for sz in cfg["withdraw_sizes"][:3]
+                    for sz in cfg["withdraw_sizes"]
                 ],
             },
             "post_dec11": {
                 "observed": summarize_observed(asset, post_rows),
                 "wait_vs_manual_24h": [
                     simulate_wait_vs_manual_retry(post_rows, sz, 24, 0.0)
-                    for sz in cfg["withdraw_sizes"][:3]
+                    for sz in cfg["withdraw_sizes"]
                 ],
             },
         }
@@ -760,7 +762,7 @@ def main():
         simulated_wait[asset] = wait_runs
 
         manual_runs = []
-        for sz in cfg["withdraw_sizes"][:3]:
+        for sz in cfg["withdraw_sizes"]:
             manual_runs.append(simulate_wait_vs_manual_retry(rows, sz, 24, 0.0))
             manual_runs.append(simulate_wait_vs_manual_retry(rows, sz, 24, 0.50))
         simulated_wait_vs_manual[asset] = manual_runs

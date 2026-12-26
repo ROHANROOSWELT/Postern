@@ -5,7 +5,7 @@
 - **Live Cloud App:** https://postern-phi.vercel.app (**[Blend Portfolio Embed Preview](https://postern-phi.vercel.app/#embed)**)
 - **Immutable Testnet Contract:** [`CBXSEN44U6VC7UXJWK46WWQQ7B5Z6DNUGS4AEGBDSYFK5H3MT5LWETQH`](https://stellar.expert/explorer/testnet/contract/CBXSEN44U6VC7UXJWK46WWQQ7B5Z6DNUGS4AEGBDSYFK5H3MT5LWETQH) (`6,218` bytes, zero admin keys, zero upgrade path)
 - **Live Cloud Relayer Health (Vercel → Azure, reports deployed `gitSha`):** https://postern-phi.vercel.app/api/relayer/health (`GCENJUKUZNZGVKVAP46LVSDPGDY32G3KJS2TB3MJWFSLDSR5HGXTU5MC`)
-- **Standalone SDK Release:** https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.6
+- **Standalone SDK Release:** https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.7
 
 ---
 
@@ -19,13 +19,13 @@ Inspect the 5 core verified public Stellar Testnet receipts directly on Stellar.
 | **2** | **Byte-Identical Auth Retry by Different Relayer** | `SUCCESS` at Ledger `6,406,649` · Relayer B `GCA2QR…BWP4` submits **byte-identical signed `SorobanAuthorizationEntry`** → **`+1,000 PUSD`** to lender | [View Retry Tx ↗](https://stellar.expert/explorer/testnet/tx/284213191e240242def8c5eb273b7c938c8c788b39783f0a6c4a781b9af7cb03) |
 | **3** | **Bad-Debt Shield (600 vs. 990 PUSD)** | After 400 PUSD write-off, plain pre-signed tx silently pays `600 PUSD` and closes position; Postern preflight refuses `< 990 PUSD`, preserving the lender's remaining share position *(post-write-off claim remains impaired to 600 PUSD until recovery)* | [View Plain Loss Tx ↗](https://stellar.expert/explorer/testnet/tx/0142201d832e9c83f04d3221b1ab5113c780311e3a0da11fb5837e757e84011b) |
 | **4** | **Unmodified Blend V2 Exit** | `SUCCESS` · Unrelated relayer lands **`+4 XLM`** on unmodified Blend V2 (`e58503…` steady-state fee **`0.00619 XLM`**, live RPC; saved offline-checked `a0a357…` paid `72.06 XLM` including Testnet TTL/footprint cost) | [Live Run `e58503…` ↗](https://stellar.expert/explorer/testnet/tx/e58503306e408c2fc296969c1e9ed403864fb75241ca016ade54669c7d38b4aa) · [Saved XDR `a0a357…` ↗](https://stellar.expert/explorer/testnet/tx/a0a35757ebf04f5022f4858658dcbd94156f91b2ee370cec6dfe48dd62dbb94b) |
-| **5** | **Hosted Azure Cloud Relayer (Blend V2 + Fixture)** | `SUCCESS` · Azure relayer `GCENJU…U5MC` lands **`+4 XLM` directly on unmodified Blend V2** (`0.00401 XLM` fee, `b469f6…`) and **`+25 XLM`** on fixture (`0.00367 XLM`, `133f2a…`) on `CBXSEN44…` | [Blend via Azure `b469f6…` ↗](https://stellar.expert/explorer/testnet/tx/b469f69e5677f929ddda38f3b82a0954a970f6f14072c775586293f4c6785f4f) · [Fixture `133f2a…` ↗](https://stellar.expert/explorer/testnet/tx/133f2aded92738a32b2117a6ca6897dafe35d948670f28a9d093a4033811f6ca) |
+| **5** | **Hosted Azure Cloud Relayer (Blend V2 Wait + Immediate + Fixture)** | `SUCCESS` · Azure relayer `GCENJU…U5MC` holds `#10` below floor then autonomously lands **`+6 XLM` on unmodified Blend V2** (`1b6162…`, zero manual retry), **`+4 XLM`** immediate Blend V2 (`0.00401 XLM`, `b469f6…`), and **`+25 XLM`** fixture (`0.00367 XLM`, `133f2a…`) | [Blend Wait Auto-Land `1b6162…` ↗](https://stellar.expert/explorer/testnet/tx/1b61627ed27f276497e882ddbd9eee44a3381094b66a28a05736ec92ed04618b) · [Blend `b469f6…` ↗](https://stellar.expert/explorer/testnet/tx/b469f69e5677f929ddda38f3b82a0954a970f6f14072c775586293f4c6785f4f) · [Fixture `133f2a…` ↗](https://stellar.expert/explorer/testnet/tx/133f2aded92738a32b2117a6ca6897dafe35d948670f28a9d093a4033811f6ca) |
 
 **Offline Cryptographic Re-Verification (~2–3s after `npm ci`; ~6–7s combined):**
 ```sh
 npm ci && npm run verify
 ```
-Runs 100% offline after `npm ci` against the saved `evidence/` JSON files: recomputes transaction hashes, verifies Ed25519 Soroban auth signatures, confirms byte-identical `SorobanAuthorizationEntry` XDR across Tx 1 & Tx 2 (`602ea9…` / `284213…`), checks `ExitReceipt` amounts, verifies the 600-vs-990 write-off comparison (`014220…`), CAP-85 tag-swap refusal, OpenZeppelin SEP-56 `withdraw`/`redeem`, saved Blend V2 receipt (`a0a357…`), browser-to-CLI handoff, and scans tracked evidence files for secret keys. *(Newer live receipts `e58503…`, `133f2a…`, and `b469f6…` are inspected via Stellar.Expert / Horizon rather than bundled in `evidence/`.)*
+Runs 100% offline after `npm ci` against the saved `evidence/` JSON files: recomputes transaction hashes, verifies Ed25519 Soroban auth signatures, confirms byte-identical `SorobanAuthorizationEntry` XDR across Tx 1 & Tx 2 (`602ea9…` / `284213…`), checks `ExitReceipt` amounts, verifies the 600-vs-990 write-off comparison (`014220…`), CAP-85 tag-swap refusal, OpenZeppelin SEP-56 `withdraw`/`redeem`, saved Blend V2 receipt (`a0a357…`), browser-to-CLI handoff, and scans tracked evidence files for secret keys. *(Newer live receipts `e58503…`, `133f2a…`, `b469f6…`, and `1b6162…` are inspected via Stellar.Expert / Horizon rather than bundled in `evidence/`.)*
 
 ---
 
