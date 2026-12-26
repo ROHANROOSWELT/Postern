@@ -62,6 +62,8 @@ interface VersionedSpendFile {
   schemaVersion: 1;
   checkpointId?: string;
   sha256?: string;
+  /** Number of WAL lines (including checkpoint header) already reflected in this primary snapshot. */
+  walLineCount?: number;
   /** Present ONLY on an empty initial bootstrap backup written before any WAL or record existed. */
   genesis?: typeof GENESIS_PRE_WAL_MARKER;
   records: SpendRecord[];
@@ -102,6 +104,7 @@ export interface ParsedSnapshot<T> {
   items: T[];
   checkpointId: string | null;
   sha256: string | null;
+  walLineCount?: number | null;
 }
 
 export interface RelayerStoreOptions {
@@ -483,6 +486,7 @@ export function parseSpendSnapshot(filePath: string): ParsedSnapshot<SpendRecord
   let list: unknown;
   let checkpointId: string | null = null;
   let sha256: string | null = null;
+  let walLineCount: number | null = null;
   if (Array.isArray(raw)) {
     list = raw;
   } else if (
@@ -495,6 +499,12 @@ export function parseSpendSnapshot(filePath: string): ParsedSnapshot<SpendRecord
     list = vf.records;
     checkpointId = typeof vf.checkpointId === "string" ? vf.checkpointId : null;
     sha256 = typeof vf.sha256 === "string" ? vf.sha256 : null;
+    walLineCount =
+      typeof vf.walLineCount === "number" &&
+      Number.isInteger(vf.walLineCount) &&
+      vf.walLineCount >= 1
+        ? vf.walLineCount
+        : null;
   } else {
     throw new Error("Spend file root is not a valid versioned spend payload.");
   }
@@ -536,7 +546,7 @@ export function parseSpendSnapshot(filePath: string): ParsedSnapshot<SpendRecord
   if (sha256 !== null && sha256Payload(out) !== sha256) {
     throw new Error("Spend file sha256 digest mismatch.");
   }
-  return { items: out, checkpointId, sha256 };
+  return { items: out, checkpointId, sha256, walLineCount };
 }
 
 export function parseSpendFile(filePath: string): SpendRecord[] {
@@ -579,6 +589,116 @@ function assertCheckpointMatch<T>(
     throw new Error(`${label} backup digest does not match WAL checkpoint sha256.`);
   }
   return header;
+}
+
+function spendRecordsMatchPrimary(
+  candidate: Map<string, SpendRecord>,
+  primaryItems: SpendRecord[],
+  spendWindowMs: number,
+): boolean {
+  const primaryById = new Map<string, SpendRecord>();
+  let maxPrimaryTs = -Infinity;
+  for (const r of primaryItems) {
+    primaryById.set(r.id, r);
+    if (r.ts > maxPrimaryTs) maxPrimaryTs = r.ts;
+  }
+  // Every record present in primary MUST exist in candidate with identical fields.
+  for (const [id, pr] of primaryById) {
+    const cr = candidate.get(id);
+    if (
+      !cr ||
+      cr.ts !== pr.ts ||
+      cr.stroops !== pr.stroops ||
+      cr.status !== pr.status ||
+      (cr.signer ?? undefined) !== (pr.signer ?? undefined)
+    ) {
+      return false;
+    }
+  }
+  // Any extra record in candidate absent from primary is only allowed if it could have been
+  // pruned by `pruneSpendRecords()` (> spendWindowMs older than primary's newest record).
+  for (const [id, cr] of candidate) {
+    if (primaryById.has(id)) continue;
+    if (Number.isFinite(maxPrimaryTs) && cr.ts > maxPrimaryTs - spendWindowMs) {
+      return false;
+    }
+    // If primary is empty, allow extra records only if they are older than spendWindowMs now.
+    if (!Number.isFinite(maxPrimaryTs) && cr.ts > Date.now() - spendWindowMs) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Verifies that replaying `walLines` onto `baseItems` actually passes through `primaryItems`
+ * at some prefix step (preventing a restored older/truncated same-checkpoint WAL from silently
+ * undercounting reservations already committed to `primary`).
+ */
+function spendWalCoversPrimary(
+  baseItems: SpendRecord[],
+  walLines: unknown[],
+  primaryItems: SpendRecord[],
+  spendWindowMs: number,
+): boolean {
+  const byId = new Map<string, SpendRecord>();
+  for (const r of baseItems) {
+    byId.set(r.id, { ...r });
+  }
+  if (spendRecordsMatchPrimary(byId, primaryItems, spendWindowMs)) {
+    return true;
+  }
+  const startIdx = isCheckpointHeader(walLines[0]) ? 1 : 0;
+  for (let idx = startIdx; idx < walLines.length; idx += 1) {
+    const ev = walLines[idx] as SpendWalLine;
+    if (!ev || typeof ev !== "object" || ev.op === "checkpoint") continue;
+    if (ev.op === "reserve" && typeof ev.id === "string" && isStrictIntegerString(ev.stroops)) {
+      byId.set(ev.id, {
+        id: ev.id,
+        ts: ev.ts,
+        stroops: ev.stroops,
+        status: "reserved",
+        ...(typeof ev.signer === "string" && ev.signer.length > 0 ? { signer: ev.signer } : {}),
+      });
+    } else if (
+      ev.op === "reconcile" &&
+      typeof ev.id === "string" &&
+      isStrictIntegerString(ev.stroops)
+    ) {
+      const prev = byId.get(ev.id);
+      byId.set(ev.id, {
+        id: ev.id,
+        ts: prev?.ts ?? ev.ts,
+        stroops: ev.stroops,
+        status: "reconciled",
+        ...(prev?.signer ? { signer: prev.signer } : {}),
+      });
+    } else if (ev.op === "release" && typeof ev.id === "string") {
+      byId.delete(ev.id);
+    }
+    if (spendRecordsMatchPrimary(byId, primaryItems, spendWindowMs)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function exitsWalCoversPrimary(
+  baseItems: StoredExit[],
+  walLines: unknown[],
+  primarySha: string,
+): boolean {
+  if (sha256Payload(baseItems) === primarySha) return true;
+  const startIdx = isCheckpointHeader(walLines[0]) ? 1 : 0;
+  for (let idx = startIdx; idx < walLines.length; idx += 1) {
+    const ev = walLines[idx] as ExitsWalLine;
+    if (ev && typeof ev === "object" && ev.op === "snapshot" && Array.isArray(ev.exits)) {
+      if (sha256Payload(ev.exits) === primarySha) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 function replaySpendWalStrict(
@@ -696,6 +816,7 @@ export class RelayerStore {
   private stateLoadError: string | null = null;
   private activeSpendCheckpointId: string | null = null;
   private activeExitsCheckpointId: string | null = null;
+  private spendWalLineCount = 0;
 
   private readonly dataDir: string;
   private readonly exitsFile: string;
@@ -802,6 +923,13 @@ export class RelayerStore {
       schemaVersion: STORE_SCHEMA_VERSION,
       checkpointId,
       sha256,
+      walLineCount: 1,
+      records,
+    };
+    const cleanBackupPayload: VersionedSpendFile = {
+      schemaVersion: STORE_SCHEMA_VERSION,
+      checkpointId,
+      sha256,
       records,
     };
     atomicWriteJsonSync(this.dataDir, this.spendBackupFile, backupPayload);
@@ -822,10 +950,11 @@ export class RelayerStore {
     // Clear `genesis` marker immediately once the matching WAL exists — BEFORE writing
     // primary or appending any spend record — so a populated store can NEVER retain genesis.
     if (backupPayload.genesis) {
-      atomicWriteJsonSync(this.dataDir, this.spendBackupFile, primaryPayload);
+      atomicWriteJsonSync(this.dataDir, this.spendBackupFile, cleanBackupPayload);
     }
     atomicWriteJsonSync(this.dataDir, this.spendFile, primaryPayload);
     this.activeSpendCheckpointId = checkpointId;
+    this.spendWalLineCount = 1;
   }
 
   private writeExitsCheckpointPair(items: StoredExit[]) {
@@ -886,6 +1015,7 @@ export class RelayerStore {
       schemaVersion: STORE_SCHEMA_VERSION,
       checkpointId: this.activeSpendCheckpointId ?? newCheckpointId(),
       sha256: sha256Payload(this.spendRecords),
+      ...(this.spendWalLineCount >= 1 ? { walLineCount: this.spendWalLineCount } : {}),
       records: this.spendRecords,
     };
     atomicWriteJsonSync(this.dataDir, this.spendFile, payload);
@@ -894,6 +1024,7 @@ export class RelayerStore {
   private loadSpendRecords(): string | null {
     this.spendRecords = [];
     this.activeSpendCheckpointId = null;
+    this.spendWalLineCount = 0;
     const hasPrimary = fs.existsSync(this.spendFile);
     const hasBackup = fs.existsSync(this.spendBackupFile);
     const hasWal = fs.existsSync(this.spendWalFile);
@@ -916,12 +1047,14 @@ export class RelayerStore {
       }
       try {
         const backup = parseSpendSnapshot(this.spendBackupFile);
+        const walLines = readWalLinesStrict(this.spendWalFile, "spend");
         this.spendRecords = replaySpendWalStrict(backup, this.spendWalFile, true);
         this.pruneSpendRecords();
         // Durably clear any genesis marker (including post-WAL crash or legacy v0.1.15 stores)
         // before writing primary or allowing future spend writes.
         this.stripSpendBackupGenesisIfPresent(backup);
         this.activeSpendCheckpointId = backup.checkpointId;
+        this.spendWalLineCount = walLines.length;
         this.writePrimarySpendSnapshot();
         return null;
       } catch (err) {
@@ -939,10 +1072,12 @@ export class RelayerStore {
       if (hasBackup && hasWal) {
         try {
           const backup = parseSpendSnapshot(this.spendBackupFile);
+          const walLines = readWalLinesStrict(this.spendWalFile, "spend");
           this.spendRecords = replaySpendWalStrict(backup, this.spendWalFile, true);
           this.pruneSpendRecords();
           this.stripSpendBackupGenesisIfPresent(backup);
           this.activeSpendCheckpointId = backup.checkpointId;
+          this.spendWalLineCount = walLines.length;
           this.writePrimarySpendSnapshot();
           return null;
         } catch (recErr) {
@@ -968,10 +1103,12 @@ export class RelayerStore {
               throw new Error("Migrated spend WAL checkpoint exists without matching backup.");
             }
             const backup = parseSpendSnapshot(this.spendBackupFile);
+            const walLines = readWalLinesStrict(this.spendWalFile, "spend");
             this.spendRecords = replaySpendWalStrict(backup, this.spendWalFile, true);
             this.pruneSpendRecords();
             this.stripSpendBackupGenesisIfPresent(backup);
             this.activeSpendCheckpointId = backup.checkpointId;
+            this.spendWalLineCount = walLines.length;
             this.writePrimarySpendSnapshot();
             return null;
           }
@@ -997,6 +1134,9 @@ export class RelayerStore {
 
       const primarySha = sha256Payload(primary.items);
       if (walHeader.checkpointId === primary.checkpointId) {
+        if (primary.walLineCount && walLines.length < primary.walLineCount) {
+          return `Failed to load persisted spend budget (spend WAL truncated/older than primary: walLines=${walLines.length} < primaryWalLineCount=${primary.walLineCount}; preserving valid snapshots)`;
+        }
         if (hasBackup) {
           const backup = parseSpendSnapshot(this.spendBackupFile);
           if (backup.checkpointId === primary.checkpointId) {
@@ -1006,10 +1146,15 @@ export class RelayerStore {
             if (walLines.length === 1 && primarySha !== walHeader.sha256) {
               return "Failed to load persisted spend budget (spend primary digest does not match empty WAL checkpoint header)";
             }
-            this.spendRecords = replaySpendWalStrict(backup, this.spendWalFile, true);
+            const replayed = replaySpendWalStrict(backup, this.spendWalFile, true);
+            if (!spendWalCoversPrimary(backup.items, walLines, primary.items, this.spendWindowMs)) {
+              return "Failed to load persisted spend budget (spend WAL does not cover reservations recorded in primary; preserving valid snapshots)";
+            }
+            this.spendRecords = replayed;
             this.pruneSpendRecords();
             this.stripSpendBackupGenesisIfPresent(backup);
             this.activeSpendCheckpointId = primary.checkpointId;
+            this.spendWalLineCount = walLines.length;
             return null;
           }
           // Backup has a different checkpointId while primary+WAL agree: only heal if backup
@@ -1048,6 +1193,7 @@ export class RelayerStore {
           this.pruneSpendRecords();
           this.stripSpendBackupGenesisIfPresent(backup);
           this.activeSpendCheckpointId = backup.checkpointId;
+          this.spendWalLineCount = walLines.length;
           this.writePrimarySpendSnapshot();
           return null;
         }
@@ -1166,6 +1312,10 @@ export class RelayerStore {
                         errors.push(
                           "Failed to load persisted watch queue (exits backup digest does not match WAL checkpoint sha256)",
                         );
+                      } else if (!exitsWalCoversPrimary(backup.items, walLines, primarySha)) {
+                        errors.push(
+                          "Failed to load persisted watch queue (exits WAL does not cover snapshot recorded in primary; preserving valid snapshots)",
+                        );
                       } else {
                         this.hydrateExits(currentItems);
                         this.stripExitsBackupGenesisIfPresent(backup);
@@ -1187,10 +1337,11 @@ export class RelayerStore {
                 }
               } else {
                 // walHeader.checkpointId !== primary.checkpointId:
-                // Proof 1: interrupted saveExits() compaction after primary (and optional backup)
-                // update before WAL rotation -> WAL MUST contain appended snapshot(s) whose final
-                // replayed state digest matches primary, and backup (if present) must match either
-                // primary or walHeader.
+                // Proof 1: interrupted saveExits() compaction (including a repeated crash during
+                // recovery after writeExitsCheckpointPair wrote a new backup checkpointId before
+                // rotating WAL) -> WAL MUST contain appended snapshot(s) whose final replayed state
+                // digest matches primary, and backup (if present) must match either primary's exact
+                // payload digest OR walHeader's checkpoint+digest.
                 let healed = false;
                 if (walLines.length > 1) {
                   const walItems = replayExitsWalStrict(primary, this.exitsWalFile, false);
@@ -1200,8 +1351,7 @@ export class RelayerStore {
                       const backup = parseExitsSnapshot(this.exitsBackupFile);
                       const backupSha = sha256Payload(backup.items);
                       backupConsistent =
-                        (backup.checkpointId === primary.checkpointId &&
-                          backupSha === primarySha) ||
+                        backupSha === primarySha ||
                         (backup.checkpointId === walHeader.checkpointId &&
                           backupSha === walHeader.sha256);
                     }
@@ -1436,6 +1586,7 @@ export class RelayerStore {
       stroops: stroops.toString(),
       ...(signer ? { signer } : {}),
     } satisfies SpendWalLine);
+    this.spendWalLineCount += 1;
     // 2. Update in-memory list and primary snapshot (keeping .bak pinned to WAL Line 1 checkpoint)
     this.spendRecords.push({
       id,
@@ -1455,6 +1606,7 @@ export class RelayerStore {
       id,
       ts: now,
     } satisfies SpendWalLine);
+    this.spendWalLineCount += 1;
     this.spendRecords = this.spendRecords.filter((r) => r.id !== id);
     this.pruneSpendRecords(now);
     this.writePrimarySpendSnapshot();
@@ -1469,6 +1621,7 @@ export class RelayerStore {
       ts: now,
       stroops: actualMaxFeeStroops.toString(),
     } satisfies SpendWalLine);
+    this.spendWalLineCount += 1;
     const rec = this.spendRecords.find((r) => r.id === id);
     if (rec) {
       rec.stroops = actualMaxFeeStroops.toString();

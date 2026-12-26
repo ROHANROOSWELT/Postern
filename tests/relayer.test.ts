@@ -2944,4 +2944,122 @@ describe("Relayer HTTP hardening", () => {
     expect(fs.readFileSync(path.join(dir, "spend-budget.json"), "utf8")).toBe(primaryBefore);
     expect(fs.readFileSync(path.join(dir, "spend-budget.json.bak"), "utf8")).toBe(backupBefore);
   });
+
+  it("fails closed (503) when an older/truncated same-checkpoint spend WAL omits reservations present in primary, while still recovering newer WAL ops", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "postern-same-cid-spend-wal-"));
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const signer = Keypair.random();
+
+    const store = new RelayerStore({ dataDir: dir });
+    store.load();
+    store.reserveSpend(2_600_000n, signer.publicKey());
+    const earlierSameCheckpointWal = fs.readFileSync(
+      path.join(dir, "spend-budget.wal.jsonl"),
+      "utf8",
+    );
+    const earlierPrimary = fs.readFileSync(path.join(dir, "spend-budget.json"), "utf8");
+
+    // Second reservation within the SAME checkpoint -> total 3,500,000 stroops
+    store.reserveSpend(900_000n, signer.publicKey());
+    expect(store.pruneSpendRecords()).toBe(3_500_000n);
+    const fullWal = fs.readFileSync(path.join(dir, "spend-budget.wal.jsonl"), "utf8");
+    const fullPrimary = fs.readFileSync(path.join(dir, "spend-budget.json"), "utf8");
+    const fullBackup = fs.readFileSync(path.join(dir, "spend-budget.json.bak"), "utf8");
+
+    // Case A: Restore earlier same-checkpoint WAL (only 2.6M) while primary holds 3.5M -> MUST fail closed!
+    fs.writeFileSync(path.join(dir, "spend-budget.wal.jsonl"), earlierSameCheckpointWal, "utf8");
+    const restartA = new RelayerStore({ dataDir: dir });
+    restartA.load();
+    expect(restartA.getStateLoadError()).toMatch(/truncated\/older|does not cover/i);
+    expect(fs.readFileSync(path.join(dir, "spend-budget.json"), "utf8")).toBe(fullPrimary);
+    expect(fs.readFileSync(path.join(dir, "spend-budget.json.bak"), "utf8")).toBe(fullBackup);
+
+    // Case B: Even without walLineCount (legacy primary format), prefix coverage MUST still reject!
+    const strippedPrimary = JSON.parse(fullPrimary) as Record<string, unknown>;
+    delete strippedPrimary.walLineCount;
+    fs.writeFileSync(path.join(dir, "spend-budget.json"), JSON.stringify(strippedPrimary, null, 2), "utf8");
+    const restartB = new RelayerStore({ dataDir: dir });
+    restartB.load();
+    expect(restartB.getStateLoadError()).toMatch(/does not cover/i);
+
+    // Case C: Legitimate crash after WAL append (3.5M) and BEFORE primary update (still 2.6M) -> recovers full 3.5M!
+    fs.writeFileSync(path.join(dir, "spend-budget.wal.jsonl"), fullWal, "utf8");
+    fs.writeFileSync(path.join(dir, "spend-budget.json"), earlierPrimary, "utf8");
+    const restartC = new RelayerStore({ dataDir: dir });
+    restartC.load();
+    expect(restartC.getStateLoadError()).toBeNull();
+    expect(restartC.pruneSpendRecords()).toBe(3_500_000n);
+  });
+
+  it("recovers cleanly after a double crash during exits compaction recovery (backup rewritten to C3 before WAL rotated from C1)", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "postern-exits-double-crash-"));
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const signer = Keypair.random();
+
+    const store = new RelayerStore({ dataDir: dir });
+    store.load();
+    const b1 = await makeSignedBundle(signer, "c1".repeat(32), 6_510_000);
+    const b2 = await makeSignedBundle(signer, "c2".repeat(32), 6_510_000);
+    const now = Date.now();
+    const item1 = {
+      ticketHex: "c1".repeat(32),
+      bundle: b1,
+      state: "watching" as const,
+      addedAt: now,
+      updatedAt: now,
+      attempts: 0,
+    };
+    const item2 = {
+      ticketHex: "c2".repeat(32),
+      bundle: b2,
+      state: "watching" as const,
+      addedAt: now + 1,
+      updatedAt: now + 1,
+      attempts: 0,
+    };
+
+    store.exits.set(`${b1.signer}:${item1.ticketHex}`, item1);
+    store.saveExits();
+    const c1WalHeader = fs.readFileSync(path.join(dir, "exits.wal.jsonl"), "utf8");
+
+    store.exits.set(`${b2.signer}:${item2.ticketHex}`, item2);
+    store.saveExits();
+
+    // Crash 1 state: primary=C2 [2 exits], WAL=C1 + snapshot [2 exits]
+    // Crash 2 state: recovery wrote backup=C3 [same 2 exits] and died before rotating WAL from C1 to C3!
+    const c2Primary = JSON.parse(fs.readFileSync(path.join(dir, "exits.json"), "utf8")) as {
+      schemaVersion: number;
+      checkpointId: string;
+      sha256: string;
+      exits: unknown[];
+    };
+    fs.writeFileSync(
+      path.join(dir, "exits.json.bak"),
+      JSON.stringify({ ...c2Primary, checkpointId: "c3-mid-recovery-backup" }, null, 2),
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(dir, "exits.wal.jsonl"),
+      `${c1WalHeader}${JSON.stringify({ op: "snapshot", ts: now + 1, exits: c2Primary.exits })}\n`,
+      "utf8",
+    );
+
+    const recovered = new RelayerStore({ dataDir: dir });
+    recovered.load();
+    expect(recovered.getStateLoadError()).toBeNull();
+    expect(recovered.exits.size).toBe(2);
+
+    // Confirm all three files are now aligned on a fresh checkpoint
+    const pAfter = JSON.parse(fs.readFileSync(path.join(dir, "exits.json"), "utf8")) as {
+      checkpointId: string;
+    };
+    const bAfter = JSON.parse(fs.readFileSync(path.join(dir, "exits.json.bak"), "utf8")) as {
+      checkpointId: string;
+    };
+    const wAfter = JSON.parse(
+      fs.readFileSync(path.join(dir, "exits.wal.jsonl"), "utf8").split("\n")[0]!,
+    ) as { checkpointId: string };
+    expect(pAfter.checkpointId).toBe(bAfter.checkpointId);
+    expect(pAfter.checkpointId).toBe(wAfter.checkpointId);
+  });
 });
