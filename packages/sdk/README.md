@@ -20,7 +20,7 @@ Sign a withdrawal **once** offline with a hard on-chain payout floor (`minGain`)
 Install directly from GitHub Releases (no registry login required):
 
 ```bash
-npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.8/postern-sdk-0.1.8.tgz @stellar/stellar-sdk
+npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.9/postern-sdk-0.1.9.tgz @stellar/stellar-sdk
 ```
 
 ---
@@ -54,11 +54,11 @@ const built = client.buildExit({
   func: "withdraw",
   args: [
     Address.fromString(lender.publicKey()).toScVal(),
-    nativeToScVal(100_0000000n, { type: "i128" }), // 100 XLM
+    nativeToScVal(100_0000000n, { type: "i128" }), // 100 PUSD
   ],
   terms: {
     token: tokenId,
-    minGain: 99_0000000n, // Hard on-chain floor: revert if < 99 XLM received
+    minGain: 99_0000000n, // Hard on-chain floor: revert if < 99 PUSD received
     cashBelow: null,      // Wait mode (set e.g. 120_0000000n for Early-exit bank-run mode)
     code,
     validUntil: ledger + DEFAULT_EXIT_EXPIRY_LEDGERS, // 17,280 ledgers (~24h)

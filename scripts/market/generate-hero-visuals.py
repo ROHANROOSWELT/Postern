@@ -246,7 +246,7 @@ def generate_hero_comparison():
     stats = [
         (0.08, "LIVE UNMODIFIED BLEND V2", "tx e5850330…38b4aa · +4 XLM · 0.00619 XLM fee"),
         (0.39, "BYTE-IDENTICAL RETRY PROOF", "Fail 602ea9… → Different relayer lands 284213… (+1k PUSD)"),
-        (0.72, "OFFLINE AUDITABLE + SDK", "npm run verify (~2s) · 60 Tests · @postern/sdk v0.1.8"),
+        (0.72, "OFFLINE AUDITABLE + SDK", "npm run verify (~2s) · 60 Tests · @postern/sdk v0.1.9"),
     ]
     for x0, k, v in stats:
         ax.text(x0, 0.122, k, color=RAL7035, fontsize=9.5, fontweight="bold", family="monospace", va="center", transform=ax.transAxes)

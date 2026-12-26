@@ -239,19 +239,24 @@ async function readJsonBody(
 ): Promise<unknown> {
   return new Promise((resolve, reject) => {
     let size = 0;
+    let settled = false;
     const chunks: Buffer[] = [];
     req.on("data", (chunk: Buffer) => {
+      if (settled) return;
       size += chunk.length;
       if (size > maxBodyBytes) {
+        settled = true;
+        req.pause();
         const err = new Error("Payload too large.");
         (err as Error & { statusCode?: number }).statusCode = 413;
         reject(err);
-        req.destroy();
         return;
       }
       chunks.push(chunk);
     });
     req.on("end", () => {
+      if (settled) return;
+      settled = true;
       try {
         const text = Buffer.concat(chunks).toString("utf8").trim();
         resolve(text ? JSON.parse(text) : {});
@@ -261,7 +266,11 @@ async function readJsonBody(
         reject(err);
       }
     });
-    req.on("error", reject);
+    req.on("error", (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
   });
 }
 
@@ -1200,7 +1209,12 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
         const statusCode =
           (err as Error & { statusCode?: number })?.statusCode ?? 500;
         const msg = err instanceof Error ? err.message : "Internal server error.";
-        sendJson(res, statusCode, { ok: false, error: msg });
+        sendJson(
+          res,
+          statusCode,
+          { ok: false, error: msg },
+          statusCode === 413 ? { Connection: "close" } : undefined,
+        );
       }
     })();
   });

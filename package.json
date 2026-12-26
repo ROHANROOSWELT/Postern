@@ -1,6 +1,6 @@
 {
   "name": "postern",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "private": true,
   "type": "module",
   "description": "Immutable, adminless Soroban withdrawal wrapper with pre-signed payout floor, cash trigger, executable pinning, and durable cancellation.",
