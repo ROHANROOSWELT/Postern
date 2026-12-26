@@ -665,22 +665,40 @@ export class RelayerStore {
 
     try {
       const primary = parseSpendSnapshot(this.spendFile);
-      const isLegacyEmptyWal =
-        primary.checkpointId === null &&
-        hasWal &&
-        fs.readFileSync(this.spendWalFile, "utf8").trim().length === 0;
-      if (hasWal && !isLegacyEmptyWal) {
+      if (primary.checkpointId === null) {
+        // Legacy pre-checkpoint primary: check whether a previous migration already
+        // committed backup + WAL checkpoint (Step 1 + Step 2) before crashing prior to Step 3 (primary).
+        const walRaw = hasWal ? fs.readFileSync(this.spendWalFile, "utf8").trim() : "";
+        if (hasWal && walRaw.length > 0) {
+          const firstLine = JSON.parse(walRaw.split(/\r?\n/u)[0]!) as unknown;
+          if (isCheckpointHeader(firstLine)) {
+            if (!hasBackup) {
+              throw new Error("Migrated spend WAL checkpoint exists without matching backup.");
+            }
+            const backup = parseSpendSnapshot(this.spendBackupFile);
+            this.spendRecords = replaySpendWalStrict(backup, this.spendWalFile, true);
+            this.pruneSpendRecords();
+            this.activeSpendCheckpointId = backup.checkpointId;
+            this.writePrimarySpendSnapshot();
+            return null;
+          }
+          // Populated legacy WAL (ops without checkpoint header): replay onto legacy primary, then seal
+          this.spendRecords = replaySpendWalStrict(primary, this.spendWalFile, false);
+        } else {
+          this.spendRecords = primary.items;
+        }
+        this.pruneSpendRecords();
+        this.writeSpendCheckpointPair(this.spendRecords);
+        return null;
+      }
+
+      if (hasWal) {
         this.spendRecords = replaySpendWalStrict(primary, this.spendWalFile, false);
       } else {
         this.spendRecords = primary.items;
       }
       this.pruneSpendRecords();
-      if (primary.checkpointId === null) {
-        // Migrate valid legacy pre-checkpoint primary (+ empty legacy WAL) to checkpoint-bound pair
-        this.writeSpendCheckpointPair(this.spendRecords);
-      } else {
-        this.activeSpendCheckpointId = primary.checkpointId;
-      }
+      this.activeSpendCheckpointId = primary.checkpointId;
       return null;
     } catch (err) {
       const reason = err instanceof Error ? err.message : "Corrupt spend-budget.json";
@@ -718,19 +736,39 @@ export class RelayerStore {
     if (hasPrimary) {
       try {
         const primary = parseExitsSnapshot(this.exitsFile);
-        const isLegacyEmptyWal =
-          primary.checkpointId === null &&
-          hasWal &&
-          fs.readFileSync(this.exitsWalFile, "utf8").trim().length === 0;
-        const currentItems =
-          hasWal && !isLegacyEmptyWal
+        if (primary.checkpointId === null) {
+          const walRaw = hasWal ? fs.readFileSync(this.exitsWalFile, "utf8").trim() : "";
+          if (hasWal && walRaw.length > 0) {
+            const firstLine = JSON.parse(walRaw.split(/\r?\n/u)[0]!) as unknown;
+            if (isCheckpointHeader(firstLine)) {
+              if (!hasBackup) {
+                throw new Error("Migrated exits WAL checkpoint exists without matching backup.");
+              }
+              const backup = parseExitsSnapshot(this.exitsBackupFile);
+              const currentItems = replayExitsWalStrict(backup, this.exitsWalFile, true);
+              this.hydrateExits(currentItems);
+              const payload: VersionedExitsFile = {
+                schemaVersion: STORE_SCHEMA_VERSION,
+                checkpointId: backup.checkpointId ?? undefined,
+                sha256: sha256Payload(currentItems),
+                exits: currentItems,
+              };
+              atomicWriteJsonSync(this.dataDir, this.exitsFile, payload);
+              this.activeExitsCheckpointId = backup.checkpointId;
+            } else {
+              const currentItems = replayExitsWalStrict(primary, this.exitsWalFile, false);
+              this.hydrateExits(currentItems);
+              this.writeExitsCheckpointPair(currentItems);
+            }
+          } else {
+            this.hydrateExits(primary.items);
+            this.writeExitsCheckpointPair(primary.items);
+          }
+        } else {
+          const currentItems = hasWal
             ? replayExitsWalStrict(primary, this.exitsWalFile, false)
             : primary.items;
-        this.hydrateExits(currentItems);
-        if (primary.checkpointId === null) {
-          // Crash-resumable migration: backup -> WAL -> primary (never leaves checkpointed primary + 0-byte WAL)
-          this.writeExitsCheckpointPair(currentItems);
-        } else {
+          this.hydrateExits(currentItems);
           this.activeExitsCheckpointId = primary.checkpointId;
         }
       } catch (err) {

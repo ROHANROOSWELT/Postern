@@ -290,7 +290,7 @@ console.log(JSON.stringify({
     expect(outRestored.err).toBeNull();
     expect(outRestored.exits).toBe(1);
     expect(outRestored.spent).toBe("260000");
-  });
+  }, 20_000);
 
   it("serves HTTP 503 on /health in a child process for unmatched backup/WAL and HTTP 200 for a valid compacted pair", async () => {
     const dir = mkDir();
@@ -361,7 +361,7 @@ console.log(JSON.stringify({ status: res.status, ok: body.ok, degraded: body.deg
 
     // Restore valid WAL for cleanliness
     fs.writeFileSync(path.join(dir, "spend-budget.wal.jsonl"), validSpendWal, "utf8");
-  });
+  }, 20_000);
 
   it("resumes legacy migration cleanly across interruptions at every step for both spend and exit stores while preserving 503 for unmatched recovery", async () => {
     const dir = mkDir();
@@ -433,34 +433,82 @@ console.log(JSON.stringify({ status: res.status, ok: body.ok, spent: body.dailyS
     expect(afterStep1.spent).toBe("50000");
     expect(afterStep1.watched).toBe(1);
 
-    // Interruption 2: crashed right after Step 2 (new checkpointed .bak + matching WAL written, primary still legacy)
-    fs.writeFileSync(path.join(dir, "exits.json"), legacyExits, "utf8");
-    fs.writeFileSync(path.join(dir, "spend-budget.json"), legacySpend, "utf8");
+    // Interruption 2 (POPULATED legacy WAL): primary had 1 exit / 50k spend, while legacy WAL had a 2nd exit / +25k spend;
+    // process completed backup + WAL checkpoint with FULL state (2 exits / 75k spend) and crashed right before replacing primary!
+    const exitItem2 = await makeStoredExit("55".repeat(32));
+    const popDir = mkDir();
+    const popProbe = path.join(popDir, "pop-probe.mts");
+    fs.writeFileSync(
+      popProbe,
+      `
+import type { AddressInfo } from "node:net";
+import { createRelayerApp } from ${JSON.stringify(httpUrl)};
+const app = createRelayerApp({
+  dataDir: ${JSON.stringify(popDir)},
+  relayerPublicKey: ${JSON.stringify(relayerPub)},
+  getLatestLedger: async () => 6500000,
+  readPoolCash: async () => 0n,
+  executeLand: async () => { throw new Error("unused"); },
+});
+app.loadExits();
+await new Promise<void>((r) => app.server.listen(0, "127.0.0.1", r));
+const port = (app.server.address() as AddressInfo).port;
+const res = await fetch(\`http://127.0.0.1:\${port}/health\`);
+const body = await res.json();
+app.server.close();
+console.log(JSON.stringify({ status: res.status, ok: body.ok, spent: body.dailySpendStroops, watched: body.watchedCount }));
+`,
+      "utf8",
+    );
+
+    // First run uninterrupted migration from populated legacy WAL -> creates full backup + WAL checkpoint (2 exits, 75k spend)
+    fs.writeFileSync(path.join(popDir, "exits.json"), legacyExits, "utf8");
+    fs.writeFileSync(
+      path.join(popDir, "exits.wal.jsonl"),
+      `${JSON.stringify({ op: "snapshot", ts: Date.now(), exits: [exitItem, exitItem2] })}\n`,
+      "utf8",
+    );
+    fs.writeFileSync(path.join(popDir, "spend-budget.json"), legacySpend, "utf8");
+    fs.writeFileSync(
+      path.join(popDir, "spend-budget.wal.jsonl"),
+      `${JSON.stringify({ op: "reserve", id: "leg-2", ts: Date.now(), stroops: "25000" })}\n`,
+      "utf8",
+    );
+    const fullPop = JSON.parse(
+      execFileSync(tsxBin, [popProbe], { cwd: process.cwd(), encoding: "utf8" }).trim(),
+    ) as { status: number; ok: boolean; spent: string; watched: number };
+    expect(fullPop.status).toBe(200);
+    expect(fullPop.spent).toBe("75000");
+    expect(fullPop.watched).toBe(2);
+
+    // Now simulate crash right after WAL checkpoint rename (before primary rename) by restoring ONLY legacy primaries!
+    fs.writeFileSync(path.join(popDir, "exits.json"), legacyExits, "utf8");
+    fs.writeFileSync(path.join(popDir, "spend-budget.json"), legacySpend, "utf8");
 
     const afterStep2 = JSON.parse(
-      execFileSync(tsxBin, [probeScript], { cwd: process.cwd(), encoding: "utf8" }).trim(),
+      execFileSync(tsxBin, [popProbe], { cwd: process.cwd(), encoding: "utf8" }).trim(),
     ) as { status: number; ok: boolean; spent: string; watched: number };
     expect(afterStep2.status).toBe(200);
     expect(afterStep2.ok).toBe(true);
-    expect(afterStep2.spent).toBe("50000");
-    expect(afterStep2.watched).toBe(1);
+    expect(afterStep2.spent).toBe("75000"); // MUST NOT drop to 50000!
+    expect(afterStep2.watched).toBe(2);     // MUST NOT drop to 1!
 
-    // Verify all 3 files now have matching checkpointId and unmatched backup/WAL still returns 503 when primary is missing
-    const migratedExits = JSON.parse(fs.readFileSync(path.join(dir, "exits.json"), "utf8")) as {
+    // Verify primaries now hold matching checkpointId & full state, and unmatched backup/WAL still returns 503
+    const migratedExits = JSON.parse(fs.readFileSync(path.join(popDir, "exits.json"), "utf8")) as {
       checkpointId?: string;
     };
-    const migratedSpend = JSON.parse(fs.readFileSync(path.join(dir, "spend-budget.json"), "utf8")) as {
+    const migratedSpend = JSON.parse(fs.readFileSync(path.join(popDir, "spend-budget.json"), "utf8")) as {
       checkpointId?: string;
     };
     expect(migratedExits.checkpointId).toBeTruthy();
     expect(migratedSpend.checkpointId).toBeTruthy();
 
-    fs.rmSync(path.join(dir, "exits.json"), { force: true });
-    fs.writeFileSync(path.join(dir, "exits.wal.jsonl"), "", "utf8");
+    fs.rmSync(path.join(popDir, "exits.json"), { force: true });
+    fs.writeFileSync(path.join(popDir, "exits.wal.jsonl"), "", "utf8");
     const unmatched = JSON.parse(
-      execFileSync(tsxBin, [probeScript], { cwd: process.cwd(), encoding: "utf8" }).trim(),
+      execFileSync(tsxBin, [popProbe], { cwd: process.cwd(), encoding: "utf8" }).trim(),
     ) as { status: number; ok: boolean };
     expect(unmatched.status).toBe(503);
     expect(unmatched.ok).toBe(false);
-  });
+  }, 20_000);
 });
