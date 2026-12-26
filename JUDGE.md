@@ -26,6 +26,7 @@ Inspect the 5 core verified public Stellar Testnet receipts directly on Stellar.
 ```sh
 npm ci && npm run verify
 ```
+*(To re-run the entire live Testnet proof sequence from scratch after building contracts with `stellar-cli 30.1.0`: `stellar contract build && npm run demo`.)*
 Runs 100% offline after `npm ci` against the saved `evidence/` JSON files: recomputes transaction hashes, verifies Ed25519 Soroban auth signatures, confirms byte-identical `SorobanAuthorizationEntry` XDR across Tx 1 & Tx 2 (`602ea9…` / `284213…`), checks `ExitReceipt` amounts, verifies the 600-vs-990 write-off comparison (`014220…`), CAP-85 tag-swap refusal, OpenZeppelin SEP-56 `withdraw`/`redeem`, saved Blend V2 receipt (`a0a357…`), browser-to-CLI handoff, and scans tracked evidence files for secret keys. *(Newer live receipts `e58503…`, `133f2a…`, `b469f6…`, and `1b6162…` are inspected via Stellar.Expert / Horizon rather than bundled in `evidence/`.)*
 
 ---
