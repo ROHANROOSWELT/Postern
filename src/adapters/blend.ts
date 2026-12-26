@@ -20,6 +20,16 @@ export const BLEND_V2_TESTNET_POOL_ID =
  */
 export const TESTNET_NATIVE_XLM_SAC_ID = Asset.native().contractId(Networks.TESTNET);
 
+/**
+ * Verified reserve token contract IDs on the public Blend V2 Testnet pool (`CCEBVDYM...`).
+ */
+export const BLEND_V2_TESTNET_RESERVE_TOKEN_IDS: readonly string[] = [
+  TESTNET_NATIVE_XLM_SAC_ID,
+  "CAZAQB3D7KSLSNOSQKYD2V4JP5V2Y3B4RDJZRLBFCCIXDCTE3WHSY3UE", // wETH
+  "CAP5AMC2OHNVREO66DFIN6DHJMPOBAJ2KCDDIMFBR7WWJH5RZBFM3UEI", // wBTC
+  "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU", // USDC
+];
+
 export enum BlendRequestType {
   Supply = 0,
   Withdraw = 1,

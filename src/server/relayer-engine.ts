@@ -30,6 +30,8 @@ export interface LedgerTickStats {
   uniquePoolTokenReads: number;
   expiredLocally: number;
   skippedByCashCache: number;
+  skippedByBackoff: number;
+  deferredByPreflightCap: number;
   actionableCandidates: number;
   landedCount: number;
   elapsedMs: number;
@@ -49,12 +51,22 @@ export async function runDeduplicatedLedgerTick(params: {
   items: TrackedExitItem[];
   readPoolCash: (target: string, token: string) => Promise<bigint | null>;
   onActionable: (item: TrackedExitItem) => Promise<void>;
+  /** Maximum actionable candidates evaluated per tick (round-robin via `preflightCursor`). Omit/<=0 for unbounded. */
+  maxPreflightsPerTick?: number;
+  /** Mutable round-robin cursor shared across ticks so deferred exits never starve. */
+  preflightCursor?: { index: number };
+  /** Optional backoff predicate: returns true to skip an exit on this ledger after repeated retryable rejections. */
+  shouldSkipForBackoff?: (item: TrackedExitItem, ledger: number) => boolean;
+  /** Invoked when pool cash is not yet ready so backoff resets immediately before cash recovers. */
+  onCashNotReady?: (item: TrackedExitItem) => void;
 }): Promise<LedgerTickStats> {
   const start = performance.now();
   const watching = params.items.filter((i) => i.state === "watching");
 
   let expiredLocally = 0;
   let skippedByCashCache = 0;
+  let skippedByBackoff = 0;
+  let deferredByPreflightCap = 0;
   let actionableCandidates = 0;
   let landedCount = 0;
 
@@ -113,7 +125,8 @@ export async function runDeduplicatedLedgerTick(params: {
     }),
   );
 
-  // 3. Evaluate every active exit against cached pool cash before simulating
+  // 3. Collect actionable candidates after cash dedup and retryable-preflight backoff
+  const eligible: TrackedExitItem[] = [];
   for (const item of active) {
     if (item.state !== "watching") continue;
     const key = `${item.bundle.target}:${item.bundle.terms.token}`;
@@ -130,6 +143,7 @@ export async function runDeduplicatedLedgerTick(params: {
         // Wait mode on direct-custody pool: skip simulation if pool cash < required minGain
         if (cachedCash < minGain) {
           skippedByCashCache += 1;
+          params.onCashNotReady?.(item);
           continue;
         }
       } else {
@@ -139,11 +153,39 @@ export async function runDeduplicatedLedgerTick(params: {
           !isYieldVaultWaitExempt(item.bundle) && cachedCash < minGain;
         if (cachedCash >= cashBelow || belowMinOnDirectPool) {
           skippedByCashCache += 1;
+          params.onCashNotReady?.(item);
           continue;
         }
       }
     }
 
+    if (params.shouldSkipForBackoff?.(item, params.ledger)) {
+      skippedByBackoff += 1;
+      continue;
+    }
+
+    eligible.push(item);
+  }
+
+  // 4. Enforce per-tick preflight cap with round-robin fairness so phantom queues never starve real exits
+  const cap =
+    params.maxPreflightsPerTick && params.maxPreflightsPerTick > 0
+      ? Math.floor(params.maxPreflightsPerTick)
+      : eligible.length;
+  const toRunCount = Math.min(eligible.length, cap);
+  deferredByPreflightCap = eligible.length - toRunCount;
+
+  const startIndex =
+    eligible.length > 0 && params.preflightCursor
+      ? params.preflightCursor.index % eligible.length
+      : 0;
+  if (params.preflightCursor && eligible.length > 0) {
+    params.preflightCursor.index = (startIndex + toRunCount) % eligible.length;
+  }
+
+  for (let i = 0; i < toRunCount; i += 1) {
+    const item = eligible[(startIndex + i) % eligible.length]!;
+    if (item.state !== "watching") continue;
     actionableCandidates += 1;
     await params.onActionable(item);
     const nextState = item.state as RelayedState;
@@ -158,6 +200,8 @@ export async function runDeduplicatedLedgerTick(params: {
     uniquePoolTokenReads: uniquePairs.size,
     expiredLocally,
     skippedByCashCache,
+    skippedByBackoff,
+    deferredByPreflightCap,
     actionableCandidates,
     landedCount,
     elapsedMs: Number((performance.now() - start).toFixed(3)),

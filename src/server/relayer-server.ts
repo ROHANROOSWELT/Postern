@@ -2,8 +2,11 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { Address, Keypair } from "@stellar/stellar-sdk";
-import { BLEND_V2_TESTNET_POOL_ID } from "../adapters/blend.js";
-import { DEMO_POOL_WASM_HASH } from "../demo-network.js";
+import {
+  BLEND_V2_TESTNET_POOL_ID,
+  BLEND_V2_TESTNET_RESERVE_TOKEN_IDS,
+} from "../adapters/blend.js";
+import { DEMO_POOL_WASM_HASH, DEMO_TOKEN_ID } from "../demo-network.js";
 import {
   DEFAULT_EXIT_EXPIRY_LEDGERS,
   POSTERN_TESTNET_CONTRACT_ID,
@@ -24,8 +27,10 @@ const DATA_DIR = path.resolve(
 );
 const POLL_MS = Math.max(4000, Number(process.env.POSTERN_POLL_MS ?? 5000));
 const MAX_WATCHING_EXITS = Number(process.env.POSTERN_MAX_WATCHING_EXITS ?? 250);
-const MAX_WATCHING_PER_SIGNER = Number(process.env.POSTERN_MAX_WATCHING_PER_SIGNER ?? 25);
+const MAX_WATCHING_PER_SIGNER = Number(process.env.POSTERN_MAX_WATCHING_PER_SIGNER ?? 10);
 const MAX_COMPLETED_HISTORY = Number(process.env.POSTERN_MAX_COMPLETED_HISTORY ?? 250);
+const MAX_PREFLIGHTS_PER_TICK = Number(process.env.POSTERN_MAX_PREFLIGHTS_PER_TICK ?? 16);
+const HEALTH_LEDGER_CACHE_MS = Number(process.env.POSTERN_HEALTH_LEDGER_CACHE_MS ?? 2500);
 const MAX_EXPIRY_LEDGERS = Number(
   process.env.POSTERN_MAX_EXPIRY_LEDGERS ?? DEFAULT_EXIT_EXPIRY_LEDGERS,
 );
@@ -50,6 +55,11 @@ const ALLOWED_TARGET_WASM_HASHES = (
   process.env.POSTERN_ALLOWED_CODE_HASHES?.split(",")
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean) ?? [DEMO_POOL_WASM_HASH.toLowerCase()]
+);
+const ALLOWED_TOKEN_IDS = (
+  process.env.POSTERN_ALLOWED_TOKENS?.split(",")
+    .map((s) => s.trim())
+    .filter(Boolean) ?? [...BLEND_V2_TESTNET_RESERVE_TOKEN_IDS, DEMO_TOKEN_ID]
 );
 const TRUST_PROXY = process.env.POSTERN_TRUST_PROXY === "true";
 const PROXY_SECRET = process.env.POSTERN_PROXY_SECRET;
@@ -122,6 +132,9 @@ async function main() {
     allowedPosternId: ALLOWED_POSTERN_ID,
     allowedTargetIds: ALLOWED_TARGET_IDS,
     allowedTargetWasmHashes: ALLOWED_TARGET_WASM_HASHES,
+    allowedTokenIds: ALLOWED_TOKEN_IDS,
+    maxPreflightsPerTick: MAX_PREFLIGHTS_PER_TICK,
+    healthLedgerCacheMs: HEALTH_LEDGER_CACHE_MS,
     maxExpiryLedgers: MAX_EXPIRY_LEDGERS,
     maxOnChainFailures: MAX_ONCHAIN_FAILURES,
     maxDailySpendStroops: MAX_DAILY_SPEND_STROOPS,

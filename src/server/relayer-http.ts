@@ -43,6 +43,12 @@ export interface RelayerAppOptions {
   allowedTargetIds?: string[];
   /** Optional allowlist of pinned target Wasm hashes (`terms.codeHex`) accepted by the hosted relayer. */
   allowedTargetWasmHashes?: string[];
+  /** Optional allowlist of settlement token contract IDs (`terms.token`) accepted by the hosted relayer. */
+  allowedTokenIds?: string[];
+  /** Maximum actionable preflights evaluated per ledger tick (round-robin; default 16). */
+  maxPreflightsPerTick?: number;
+  /** Optional cache TTL in ms for `GET /health` latest-ledger RPC lookups (default 0). */
+  healthLedgerCacheMs?: number;
   /** Cap accepted bundle expiry horizon (ledgers ahead of latestObservedLedger; default 17,280 = ~24h). */
   maxExpiryLedgers?: number;
   /** Cap consecutive failed on-chain submissions per exit before refusing (default 3). */
@@ -261,6 +267,15 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     options.allowedTargetWasmHashes && options.allowedTargetWasmHashes.length > 0
       ? new Set(options.allowedTargetWasmHashes.map((s) => s.trim().toLowerCase()).filter(Boolean))
       : null;
+  const allowedTokenIds =
+    options.allowedTokenIds && options.allowedTokenIds.length > 0
+      ? new Set(options.allowedTokenIds.map((s) => s.trim()).filter(Boolean))
+      : null;
+  const maxPreflightsPerTick =
+    options.maxPreflightsPerTick !== undefined
+      ? Math.max(0, Math.floor(options.maxPreflightsPerTick))
+      : 16;
+  const healthLedgerCacheMs = Math.max(0, options.healthLedgerCacheMs ?? 0);
   const maxExpiryLedgers = Math.max(5, options.maxExpiryLedgers ?? 17_280);
   const maxOnChainFailures = Math.max(1, options.maxOnChainFailures ?? 3);
   const maxDailySpendStroops = options.maxDailySpendStroops ?? 50_000_000n; // 5 XLM/24h
@@ -292,6 +307,8 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
   const exits = store.exits;
   const inFlightKeys = new Set<string>();
   const lastManualLandAt = new Map<string, number>();
+  const preflightBackoff = new Map<string, { rejects: number; nextLedger: number }>();
+  const preflightCursor = { index: 0 };
   const readLimiter = new SlidingWindowLimiter();
   const writeIpLimiter = new SlidingWindowLimiter();
   const writeSignerLimiter = new SlidingWindowLimiter();
@@ -299,6 +316,7 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
   // Separate cursors: health/admission observe `latestObservedLedger`, while
   // `pollOnce()` advances `lastProcessedLedger` so /health can never skip a tick.
   let latestObservedLedger = 0;
+  let lastHealthLedgerAt = 0;
   let lastProcessedLedger = 0;
   let polling = false;
   // Serializes all on-chain submissions per fee-payer account to prevent sequence collisions.
@@ -312,6 +330,7 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     const prunedKeys = store.saveExits();
     for (const oldKey of prunedKeys) {
       lastManualLandAt.delete(oldKey);
+      preflightBackoff.delete(oldKey);
     }
   }
 
@@ -435,6 +454,14 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
         };
       }
     }
+    if (allowedTokenIds && !allowedTokenIds.has(bundle.terms.token)) {
+      return {
+        ok: false,
+        status: 400,
+        error:
+          "Token contract is not allowlisted on this hosted relayer. Self-relay custom tokens via npm run watch.",
+      };
+    }
     let currentLedger = latestObservedLedger;
     try {
       currentLedger = await options.getLatestLedger();
@@ -488,6 +515,22 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     if (inFlightKeys.has(key)) return item;
     inFlightKeys.add(key);
 
+    const prevState = item.state;
+    const prevFailures = item.onChainFailures ?? 0;
+
+    const recordRetryableBackoff = () => {
+      const prev = preflightBackoff.get(key);
+      const rejects = (prev?.rejects ?? 0) + 1;
+      // Allow immediate retry on the very next ledger after a single rejection (fast UX for
+      // top-ups), then back off exponentially (2, 4, 8, 16, 32, 64 ledgers) on repeated rejects.
+      const delayLedgers = rejects <= 1 ? 1 : Math.min(64, 2 ** Math.min(6, rejects - 1));
+      const baseLedger = Math.max(latestObservedLedger, lastProcessedLedger);
+      preflightBackoff.set(key, {
+        rejects,
+        nextLedger: baseLedger + delayLedgers,
+      });
+    };
+
     try {
       // 1. Run read-only preflight OUTSIDE the fee-payer `submissionChain` mutex so
       //    failing/slow simulations never head-of-line block concurrent submissions!
@@ -512,15 +555,22 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
                 item.state = "refused";
               }
             }
-            if (persist) saveExits();
+            if (item.state !== prevState) {
+              preflightBackoff.delete(key);
+              if (persist) saveExits();
+            } else {
+              // Avoid disk/fsync churn on unchanged retryable preflight rejections; back off instead.
+              recordRetryableBackoff();
+            }
             return item;
           }
+          preflightBackoff.delete(key);
         } catch (err) {
           item.attempts += 1;
           item.updatedAt = Date.now();
           item.lastReason =
             err instanceof Error ? err.message.split("\n")[0] : "Relayer preflight RPC error";
-          if (persist) saveExits();
+          recordRetryableBackoff();
           return item;
         }
       }
@@ -535,14 +585,14 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
         if (spent + maxFeePerTxStroops > maxDailySpendStroops) {
           item.lastReason = `Relayer daily sponsorship budget reached (${spent}/${maxDailySpendStroops} stroops reserved/spent). Self-relay via npm run watch.`;
           item.updatedAt = Date.now();
-          if (persist) saveExits();
+          recordRetryableBackoff();
           return item;
         }
         const signerSpent = store.getDailySpentForSigner(item.bundle.signer);
         if (signerSpent + maxFeePerTxStroops > maxDailySpendPerSignerStroops) {
           item.lastReason = `Per-signer daily sponsorship sub-cap reached (${signerSpent}/${maxDailySpendPerSignerStroops} stroops). Self-relay via npm run watch.`;
           item.updatedAt = Date.now();
-          if (persist) saveExits();
+          recordRetryableBackoff();
           return item;
         }
 
@@ -551,10 +601,9 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
         item.updatedAt = Date.now();
         try {
           const result = await options.executeLand(item.bundle);
-          if (item.state !== "watching") {
-            store.releaseSpend(reservationId);
-            return item;
-          }
+          // Always record real on-chain outcomes (`landed` / `failed_onchain`) even if a concurrent
+          // tick observed an expiry boundary while the broadcast was in flight, so neither a real
+          // payout receipt nor its spent fee can ever be silently discarded.
           if (result.status === "landed") {
             const actualMaxFee = extractEnvelopeMaxFeeStroops(
               result.envelopeXdr,
@@ -562,27 +611,12 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
               maxFeePerTxStroops,
             );
             store.reconcileSpend(reservationId, actualMaxFee);
+            preflightBackoff.delete(key);
             item.state = "landed";
             item.txHash = result.txHash;
             item.ledger = result.ledger;
             item.gain = result.gain.toString();
             item.lastReason = undefined;
-          } else if (result.status === "cancelled" || result.status === "expired") {
-            store.releaseSpend(reservationId);
-            item.state = result.status;
-            item.lastReason = result.reason;
-          } else if (result.status === "already_used") {
-            store.releaseSpend(reservationId);
-            item.state = "used";
-            item.lastReason = result.reason;
-          } else if (result.status === "preflight_rejected") {
-            store.releaseSpend(reservationId);
-            item.lastReason = result.errorName
-              ? `#${result.contractErrorCode} ${result.errorName}: ${result.reason}`
-              : result.reason;
-            if (!result.retryable) {
-              item.state = "refused";
-            }
           } else if (result.status === "failed_onchain") {
             const actualMaxFee = extractEnvelopeMaxFeeStroops(
               result.envelopeXdr,
@@ -593,16 +627,47 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
             item.onChainFailures = (item.onChainFailures ?? 0) + 1;
             item.lastReason = result.error;
             if (item.onChainFailures >= maxOnChainFailures) {
+              preflightBackoff.delete(key);
               item.state = "refused";
               item.lastReason = `Refused after ${item.onChainFailures} on-chain failures: ${result.error}`;
+            } else {
+              recordRetryableBackoff();
+            }
+          } else if (item.state !== "watching") {
+            store.releaseSpend(reservationId);
+            return item;
+          } else if (result.status === "cancelled" || result.status === "expired") {
+            store.releaseSpend(reservationId);
+            preflightBackoff.delete(key);
+            item.state = result.status;
+            item.lastReason = result.reason;
+          } else if (result.status === "already_used") {
+            store.releaseSpend(reservationId);
+            preflightBackoff.delete(key);
+            item.state = "used";
+            item.lastReason = result.reason;
+          } else if (result.status === "preflight_rejected") {
+            store.releaseSpend(reservationId);
+            item.lastReason = result.errorName
+              ? `#${result.contractErrorCode} ${result.errorName}: ${result.reason}`
+              : result.reason;
+            if (!result.retryable) {
+              preflightBackoff.delete(key);
+              item.state = "refused";
+            } else {
+              recordRetryableBackoff();
             }
           }
         } catch (err) {
           // Retain reservation conservatively on uncertain RPC/network exception so spend is never undercounted
           item.lastReason =
             err instanceof Error ? err.message.split("\n")[0] : "Relayer RPC error";
+          recordRetryableBackoff();
         }
-        if (persist) {
+        if (
+          persist &&
+          (item.state !== prevState || (item.onChainFailures ?? 0) !== prevFailures)
+        ) {
           saveExits();
         }
         return item;
@@ -617,7 +682,9 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     // Fail closed: pause all background submissions while state/accounting is degraded
     if (store.getStateLoadError() !== null) return;
     const watchingItems = Array.from(exits.values()).filter(
-      (e) => e.state === "watching",
+      (e) =>
+        e.state === "watching" &&
+        !inFlightKeys.has(exitStoreKey(e.bundle.signer, e.ticketHex)),
     );
     if (watchingItems.length === 0) return;
 
@@ -631,16 +698,27 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
       if (ledger <= lastProcessedLedger) return;
       lastProcessedLedger = ledger;
 
-      await runDeduplicatedLedgerTick({
+      const stats = await runDeduplicatedLedgerTick({
         ledger,
         items: watchingItems,
         readPoolCash: options.readPoolCash,
+        maxPreflightsPerTick,
+        preflightCursor,
+        shouldSkipForBackoff: (item, currentLedger) => {
+          const b = preflightBackoff.get(exitStoreKey(item.bundle.signer, item.ticketHex));
+          return b !== undefined && currentLedger < b.nextLedger;
+        },
+        onCashNotReady: (item) => {
+          preflightBackoff.delete(exitStoreKey(item.bundle.signer, item.ticketHex));
+        },
         onActionable: async (item) => {
-          // Persist every transaction outcome immediately so interrupted ticks never lose state
+          // Persist every state transition immediately so interrupted ticks never lose state
           await attemptExit(item, true);
         },
       });
-      saveExits();
+      if (stats.expiredLocally > 0) {
+        saveExits();
+      }
     } catch {
       // Retry next interval.
     } finally {
@@ -691,13 +769,21 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
 
       try {
         if (req.method === "GET" && (pathname === "/" || pathname === "/health")) {
-          try {
-            const seq = await options.getLatestLedger();
-            if (seq > latestObservedLedger) {
-              latestObservedLedger = seq;
+          const now = Date.now();
+          if (
+            latestObservedLedger === 0 ||
+            healthLedgerCacheMs <= 0 ||
+            now - lastHealthLedgerAt >= healthLedgerCacheMs
+          ) {
+            try {
+              const seq = await options.getLatestLedger();
+              if (seq > latestObservedLedger) {
+                latestObservedLedger = seq;
+              }
+              lastHealthLedgerAt = now;
+            } catch {
+              // Use cached observed ledger.
             }
-          } catch {
-            // Use cached observed ledger.
           }
           const all = Array.from(exits.values());
           const dailySpent = store.pruneSpendRecords();

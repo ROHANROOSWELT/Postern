@@ -709,6 +709,35 @@ export class RelayerStore {
       }
       this.pruneSpendRecords();
       this.activeSpendCheckpointId = primary.checkpointId;
+      // Heal any interrupted checkpoint write where primary, backup, and WAL header diverged
+      // (e.g., crash after updating backup to C1 before rotating WAL C0 -> C1, or missing backup).
+      if (primary.checkpointId) {
+        let needsSeal = !hasBackup;
+        if (!needsSeal && hasBackup) {
+          try {
+            const backup = parseSpendSnapshot(this.spendBackupFile);
+            if (backup.checkpointId !== primary.checkpointId) {
+              needsSeal = true;
+            }
+          } catch {
+            needsSeal = true;
+          }
+        }
+        if (!needsSeal && hasWal) {
+          try {
+            const walLines = readWalLinesStrict(this.spendWalFile, "spend");
+            const header = walLines[0];
+            if (!isCheckpointHeader(header) || header.checkpointId !== primary.checkpointId) {
+              needsSeal = true;
+            }
+          } catch {
+            // Handled by outer catch if WAL is unreadable.
+          }
+        }
+        if (needsSeal) {
+          this.writeSpendCheckpointPair(this.spendRecords);
+        }
+      }
       return null;
     } catch (err) {
       const reason = err instanceof Error ? err.message : "Corrupt spend-budget.json";
@@ -780,17 +809,33 @@ export class RelayerStore {
             : primary.items;
           this.hydrateExits(currentItems);
           this.activeExitsCheckpointId = primary.checkpointId;
-          // Heal any interrupted post-save WAL rotation (if saveExits crashed after updating
-          // primary + backup to C1 but before rotating WAL from C0 -> C1) so backup+WAL stay aligned.
-          if (hasWal && hasBackup && primary.checkpointId) {
-            try {
-              const walLines = readWalLinesStrict(this.exitsWalFile, "exits");
-              const header = walLines[0];
-              if (isCheckpointHeader(header) && header.checkpointId !== primary.checkpointId) {
-                this.writeExitsCheckpointPair(currentItems);
+          // Heal any interrupted checkpoint write where primary, backup, and WAL header diverged
+          // (e.g., crash after updating backup to C1 before rotating WAL C0 -> C1, or missing backup).
+          if (primary.checkpointId) {
+            let needsSeal = !hasBackup;
+            if (!needsSeal && hasBackup) {
+              try {
+                const backup = parseExitsSnapshot(this.exitsBackupFile);
+                if (backup.checkpointId !== primary.checkpointId) {
+                  needsSeal = true;
+                }
+              } catch {
+                needsSeal = true;
               }
-            } catch {
-              // Handled by outer catch if WAL is unreadable.
+            }
+            if (!needsSeal && hasWal) {
+              try {
+                const walLines = readWalLinesStrict(this.exitsWalFile, "exits");
+                const header = walLines[0];
+                if (!isCheckpointHeader(header) || header.checkpointId !== primary.checkpointId) {
+                  needsSeal = true;
+                }
+              } catch {
+                // Handled by outer catch if WAL is unreadable.
+              }
+            }
+            if (needsSeal) {
+              this.writeExitsCheckpointPair(currentItems);
             }
           }
         }

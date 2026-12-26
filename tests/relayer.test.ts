@@ -10,6 +10,7 @@ import {
   Keypair,
   Networks,
   Operation,
+  StrKey,
   TransactionBuilder,
   nativeToScVal,
 } from "@stellar/stellar-sdk";
@@ -1010,5 +1011,298 @@ describe("Relayer HTTP hardening", () => {
     expect(dispatched).toEqual([]);
     expect(stats.skippedByCashCache).toBe(2);
     expect(stats.actionableCandidates).toBe(0);
+  });
+
+  it("enforces token allowlist on fixture Wasm bundles, bounds per-tick preflights with backoff, and avoids disk rewrites on unchanged retryable rejections", async () => {
+    const signer = Keypair.random();
+    const evilTokenId = StrKey.encodeContract(Buffer.alloc(32, 0x99));
+    let currentLedger = 6_500_000;
+    let poolCash = 500_0000000n;
+    const preflightedTickets: string[] = [];
+
+    const { app, baseUrl, dataDir } = await startTestRelayer({
+      allowedTargetIds: [BLEND_V2_TESTNET_POOL_ID],
+      allowedTargetWasmHashes: [DEMO_POOL_WASM_HASH],
+      allowedTokenIds: [TOKEN_ID],
+      maxPreflightsPerTick: 2,
+      getLatestLedger: async () => currentLedger,
+      readPoolCash: async () => poolCash,
+      preflightExit: async (bundle) => {
+        preflightedTickets.push(bundle.terms.ticketHex.slice(0, 2));
+        return {
+          status: "preflight_rejected",
+          retryable: true,
+          contractErrorCode: 10,
+          errorName: "GainBelowFloor",
+          reason: "Insufficient user position",
+        };
+      },
+      executeLand: async () => {
+        throw new Error("should not reach executeLand when preflight rejects");
+      },
+    });
+
+    // 1. Allowlisted DEMO_POOL_WASM_HASH paired with unallowlisted custom token -> 400 rejected!
+    const customTokenBundle = await signExit(
+      buildExit({
+        posternId: POSTERN_ID,
+        signer: signer.publicKey(),
+        target: POOL_ID,
+        func: "withdraw",
+        args: [Address.fromString(signer.publicKey()).toScVal()],
+        terms: {
+          token: evilTokenId,
+          minGain: 10_0000000n,
+          cashBelow: null,
+          code: DEMO_POOL_WASM_HASH,
+          validUntil: 6_510_000,
+          ticket: "f1".repeat(32),
+        },
+      }),
+      signer,
+    );
+    const rEvilToken = await fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bundle: customTokenBundle }),
+    });
+    expect(rEvilToken.status).toBe(400);
+    expect(((await rEvilToken.json()) as { error: string }).error).toMatch(
+      /token contract is not allowlisted/i,
+    );
+
+    // 2. Register 4 valid watching exits (each fails retryable preflight once on registration)
+    for (const prefix of ["a1", "a2", "a3", "a4"]) {
+      const b = await signExit(
+        buildExit({
+          posternId: POSTERN_ID,
+          signer: signer.publicKey(),
+          target: POOL_ID,
+          func: "withdraw",
+          args: [Address.fromString(signer.publicKey()).toScVal()],
+          terms: {
+            token: TOKEN_ID,
+            minGain: 10_0000000n,
+            cashBelow: null,
+            code: DEMO_POOL_WASM_HASH,
+            validUntil: 6_510_000,
+            ticket: prefix.repeat(32),
+          },
+        }),
+        signer,
+      );
+      const res = await fetch(`${baseUrl}/api/exits`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bundle: b }),
+      });
+      expect(res.status).toBe(200);
+    }
+
+    const exitsFile = path.join(dataDir, "exits.json");
+    const mtimeBeforeTicks = fs.statSync(exitsFile).mtimeMs;
+    const rawBeforeTicks = fs.readFileSync(exitsFile, "utf8");
+    preflightedTickets.length = 0;
+
+    // 3. Ledger +1: maxPreflightsPerTick=2 caps tick to 2 items (round-robin) with 0 disk writes!
+    currentLedger += 1;
+    await app.pollOnce();
+    expect(preflightedTickets).toEqual(["a1", "a2"]);
+    expect(fs.readFileSync(exitsFile, "utf8")).toBe(rawBeforeTicks);
+    expect(fs.statSync(exitsFile).mtimeMs).toBe(mtimeBeforeTicks);
+
+    // 4. Ledger +2: a1 & a2 are now in 2-ledger backoff (nextLedger = +3), so a3 & a4 run!
+    preflightedTickets.length = 0;
+    currentLedger += 1;
+    await app.pollOnce();
+    expect(preflightedTickets).toEqual(["a3", "a4"]);
+    expect(fs.statSync(exitsFile).mtimeMs).toBe(mtimeBeforeTicks);
+
+    // 5. Ledger +3: a1 & a2 come out of 2-ledger backoff while a3 & a4 are in 2-ledger backoff -> 2 run!
+    preflightedTickets.length = 0;
+    currentLedger += 1;
+    await app.pollOnce();
+    expect(preflightedTickets).toEqual(["a1", "a2"]);
+    expect(fs.statSync(exitsFile).mtimeMs).toBe(mtimeBeforeTicks);
+
+    // 6. Ledger +4: a1 & a2 are now in 4-ledger backoff, a3 & a4 come out -> a3 & a4 run!
+    preflightedTickets.length = 0;
+    currentLedger += 1;
+    await app.pollOnce();
+    expect(preflightedTickets).toEqual(["a3", "a4"]);
+
+    // 7. Ledger +5: ALL 4 are now in 4-ledger backoff -> 0 preflights AND 0 disk writes!
+    preflightedTickets.length = 0;
+    currentLedger += 1;
+    await app.pollOnce();
+    expect(preflightedTickets).toEqual([]);
+    expect(fs.readFileSync(exitsFile, "utf8")).toBe(rawBeforeTicks);
+
+    // 8. When pool cash drops below minGain, backoff resets immediately so recovery triggers on next tick
+    poolCash = 0n;
+    currentLedger += 1;
+    await app.pollOnce();
+    preflightedTickets.length = 0;
+    poolCash = 500_0000000n;
+    currentLedger += 1;
+    await app.pollOnce();
+    expect(preflightedTickets.length).toBe(2);
+  });
+
+  it("protects in-flight executeLand() from concurrent pollOnce() expiry-boundary race without discarding landed receipt or spend", async () => {
+    const signer = Keypair.random();
+    const feePayer = Keypair.random();
+    let currentLedger = 6_500_010;
+    let releaseBroadcast!: () => void;
+    const broadcastStarted = new Promise<void>((resolve) => {
+      releaseBroadcast = resolve;
+    });
+    let resolveLand!: (res: TryLandResult) => void;
+    const landPromise = new Promise<TryLandResult>((resolve) => {
+      resolveLand = resolve;
+    });
+
+    const realEnvelopeXdr = new TransactionBuilder(
+      new Account(feePayer.publicKey(), "100"),
+      {
+        fee: "51234",
+        networkPassphrase: Networks.TESTNET,
+      },
+    )
+      .addOperation(Operation.bumpSequence({ bumpTo: "101" }))
+      .setTimeout(30)
+      .build()
+      .toXDR();
+
+    const { app, baseUrl } = await startTestRelayer({
+      maxDailySpendStroops: 1_000_000n,
+      maxFeePerTxStroops: 200_000n,
+      getLatestLedger: async () => currentLedger,
+      readPoolCash: async () => 500_0000000n,
+      executeLand: async () => {
+        releaseBroadcast();
+        return landPromise;
+      },
+    });
+
+    const bundle = await makeSignedBundle(signer, "b7".repeat(32), 6_500_010);
+    const postPromise = fetch(`${baseUrl}/api/exits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bundle }),
+    });
+
+    await broadcastStarted;
+
+    // Advance ledger PAST validUntil while executeLand() is in flight and run pollOnce()
+    currentLedger = 6_500_015;
+    await app.pollOnce();
+
+    // In-flight item MUST NOT have been prematurely expired by pollOnce()!
+    const storedMidFlight = app.exits.get(
+      `${signer.publicKey()}:${bundle.terms.ticketHex}`,
+    );
+    expect(storedMidFlight?.state).toBe("watching");
+
+    // Now broadcast succeeds (included at validUntil ledger 6_500_010)
+    resolveLand({
+      status: "landed",
+      txHash: "ab".repeat(32),
+      ledger: 6_500_010,
+      gain: 100_0000000n,
+      feePayer: feePayer.publicKey(),
+      authEntryXdr: bundle.authEntryXdr,
+      envelopeXdr: realEnvelopeXdr,
+      resultXdr: "",
+      resultMetaXdr: "",
+    });
+
+    const resp = await postPromise;
+    expect(resp.status).toBe(200);
+    const json = (await resp.json()) as {
+      exit: { state: string; txHash: string | null; gain: string | null };
+    };
+    expect(json.exit.state).toBe("landed");
+    expect(json.exit.txHash).toBe("ab".repeat(32));
+    expect(json.exit.gain).toBe("1000000000");
+    expect(app.getDailySpentStroops()).toBe(51_234n);
+  });
+
+  it("heals spend-budget checkpoint alignment symmetrically on startup when backup lags behind primary", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "postern-relayer-test-"));
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const signer = Keypair.random();
+    const feePayer = Keypair.random();
+
+    const app1 = createRelayerApp({
+      dataDir: dir,
+      relayerPublicKey: feePayer.publicKey(),
+      maxDailySpendStroops: 1_000_000n,
+      maxFeePerTxStroops: 100_000n,
+      getLatestLedger: async () => 6_500_000,
+      readPoolCash: async () => 500_0000000n,
+      executeLand: async (bundle) => ({
+        status: "landed",
+        txHash: "bc".repeat(32),
+        ledger: 6_500_000,
+        gain: 100_0000000n,
+        feePayer: feePayer.publicKey(),
+        authEntryXdr: bundle.authEntryXdr,
+        envelopeXdr: "",
+        resultXdr: "",
+        resultMetaXdr: "",
+      }),
+    });
+    app1.loadExits();
+    const b1 = await makeSignedBundle(signer, "c8".repeat(32), 6_510_000);
+    const key = `${signer.publicKey()}:${b1.terms.ticketHex}`;
+    app1.exits.set(key, {
+      ticketHex: b1.terms.ticketHex,
+      bundle: b1,
+      state: "watching",
+      addedAt: Date.now(),
+      updatedAt: Date.now(),
+      attempts: 0,
+    });
+    app1.saveExits();
+    await app1.attemptExit(app1.exits.get(key)!, true);
+    expect(app1.getDailySpentStroops()).toBe(100_000n);
+
+    // Simulate a crash leaving spend backup with a stale checkpointId while primary + WAL are healthy
+    const spendBakPath = path.join(dir, "spend-budget.json.bak");
+    const spendBak = JSON.parse(fs.readFileSync(spendBakPath, "utf8")) as {
+      checkpointId: string;
+    };
+    spendBak.checkpointId = "stale-checkpoint-id";
+    fs.writeFileSync(spendBakPath, JSON.stringify(spendBak, null, 2), "utf8");
+
+    // Restart must detect primary !== backup checkpointId and re-seal an aligned checkpoint pair
+    const app2 = createRelayerApp({
+      dataDir: dir,
+      relayerPublicKey: feePayer.publicKey(),
+      maxDailySpendStroops: 1_000_000n,
+      maxFeePerTxStroops: 100_000n,
+      getLatestLedger: async () => 6_500_000,
+      readPoolCash: async () => 500_0000000n,
+      executeLand: async () => {
+        throw new Error("unused");
+      },
+    });
+    app2.loadExits();
+    expect(app2.getStateLoadError()).toBeNull();
+    expect(app2.getDailySpentStroops()).toBe(100_000n);
+
+    const primaryAfter = JSON.parse(
+      fs.readFileSync(path.join(dir, "spend-budget.json"), "utf8"),
+    ) as { checkpointId: string };
+    const bakAfter = JSON.parse(fs.readFileSync(spendBakPath, "utf8")) as {
+      checkpointId: string;
+    };
+    const walFirstLine = JSON.parse(
+      fs.readFileSync(path.join(dir, "spend-budget.wal.jsonl"), "utf8").split("\n")[0]!,
+    ) as { checkpointId: string };
+    expect(primaryAfter.checkpointId).toBeTruthy();
+    expect(bakAfter.checkpointId).toBe(primaryAfter.checkpointId);
+    expect(walFirstLine.checkpointId).toBe(primaryAfter.checkpointId);
   });
 });
