@@ -42,6 +42,7 @@ import {
   invokeContractWithFreighter,
 } from "@/lib/wallet";
 import {
+  fetchCloudExitStatus,
   registerExitWithCloudRelayer,
   type RelayedExitStatus,
 } from "@/lib/relayer-client";
@@ -128,17 +129,53 @@ export function BlendEmbedPreviewPage() {
     void refreshReserves();
   }, [refreshReserves]);
 
+  // Automatically poll signer-scoped relayer status while an armed exit is in `watching` state
+  // so autonomous background landing updates the receipt with zero manual retry!
+  useEffect(() => {
+    if (!armed || armed.relayerResult?.state !== "watching" || armed.cancelTxHash) {
+      return;
+    }
+    let cancelled = false;
+    const ticketHex = armed.bundle.terms.ticketHex;
+    const signer = armed.bundle.signer;
+    const timer = window.setInterval(() => {
+      void (async () => {
+        const next = await fetchCloudExitStatus(ticketHex, signer);
+        if (cancelled || !next) return;
+        setArmed((prev) => {
+          if (!prev || prev.bundle.terms.ticketHex !== ticketHex) return prev;
+          return { ...prev, relayerResult: next };
+        });
+        if (next.state === "landed" && next.txHash) {
+          setStatusMsg(
+            `Autonomous Azure landing confirmed on unmodified Blend V2 (${shortAddress(next.relayerPublicKey, 5, 4)}) — zero manual retry!`,
+          );
+          void refreshReserves();
+        } else if (next.state !== "watching") {
+          setStatusMsg(
+            `Relayer updated ticket state: ${next.state}${next.lastReason ? ` — ${next.lastReason}` : ""}`,
+          );
+        }
+      })();
+    }, 3500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [armed?.bundle.terms.ticketHex, armed?.bundle.signer, armed?.relayerResult?.state, armed?.cancelTxHash, refreshReserves]);
+
   const selectedReserve = useMemo(
     () => reserves.find((r) => r.assetId === selectedAssetId) ?? null,
     [reserves, selectedAssetId],
   );
 
-  async function handleSupplyFiveXlm() {
+  async function supplyXlmToBlend(xlmAmount: bigint, keepArmed = false) {
     setErrorMsg(null);
-    setArmed(null);
-    setBusyAction("supply");
+    if (!keepArmed) setArmed(null);
+    setBusyAction(keepArmed ? "topup" : "supply");
     try {
       let lender = demoLender;
+      const stroops = xlmAmount * STROOPS;
       if (!wallet?.isTestnet) {
         if (!lender) {
           setStatusMsg("Funding fresh Testnet lender via Friendbot…");
@@ -146,7 +183,9 @@ export function BlendEmbedPreviewPage() {
           await fundTestnetAccount(lender.publicKey());
           setDemoLender(lender);
         }
-        setStatusMsg("Supplying 5 XLM to real unmodified Blend V2 Testnet pool…");
+        setStatusMsg(
+          `Supplying ${xlmAmount.toString()} XLM to real unmodified Blend V2 Testnet pool…`,
+        );
         const lenderScVal = Address.fromString(lender.publicKey()).toScVal();
         const res = await invokeContract(
           server,
@@ -160,7 +199,7 @@ export function BlendEmbedPreviewPage() {
             xdr.ScVal.scvVec([
               encodeBlendRequest({
                 address: TESTNET_NATIVE_XLM_SAC_ID,
-                amount: 5n * STROOPS,
+                amount: stroops,
                 requestType: BlendRequestType.Supply,
               }),
             ]),
@@ -171,14 +210,20 @@ export function BlendEmbedPreviewPage() {
         }
         setSupplyTxHash(res.txHash);
         await refreshReserves(lender.publicKey());
-        setSelectedAssetId(TESTNET_NATIVE_XLM_SAC_ID);
-        setWithdrawInput("4");
-        setFloorInput("4");
-        setStatusMsg(
-          `Supplied 5 XLM on unmodified Blend V2! Click "Arm Protected Exit" on the XLM row below.`,
-        );
+        if (!keepArmed) {
+          setSelectedAssetId(TESTNET_NATIVE_XLM_SAC_ID);
+          setWithdrawInput("4");
+          setFloorInput("4");
+          setStatusMsg(
+            `Supplied ${xlmAmount.toString()} XLM on unmodified Blend V2! Pick Immediate (4 XLM) or Wait Hold (6 XLM floor) below.`,
+          );
+        } else {
+          setStatusMsg(
+            `Topped up +${xlmAmount.toString()} XLM on Blend V2! Hands off — waiting for Azure's background ledger poller to land your exit automatically…`,
+          );
+        }
       } else {
-        setStatusMsg("Approve 5 XLM supply to Blend V2 in Freighter…");
+        setStatusMsg(`Approve ${xlmAmount.toString()} XLM supply to Blend V2 in Freighter…`);
         const lenderScVal = Address.fromString(wallet.address).toScVal();
         const res = await invokeContractWithFreighter(
           server,
@@ -192,7 +237,7 @@ export function BlendEmbedPreviewPage() {
             xdr.ScVal.scvVec([
               encodeBlendRequest({
                 address: TESTNET_NATIVE_XLM_SAC_ID,
-                amount: 5n * STROOPS,
+                amount: stroops,
                 requestType: BlendRequestType.Supply,
               }),
             ]),
@@ -203,18 +248,28 @@ export function BlendEmbedPreviewPage() {
         }
         setSupplyTxHash(res.txHash);
         await refreshReserves(wallet.address);
-        setSelectedAssetId(TESTNET_NATIVE_XLM_SAC_ID);
-        setWithdrawInput("4");
-        setFloorInput("4");
-        setStatusMsg(
-          `Supplied 5 XLM via Freighter! Click "Arm Protected Exit" on the XLM row below.`,
-        );
+        if (!keepArmed) {
+          setSelectedAssetId(TESTNET_NATIVE_XLM_SAC_ID);
+          setWithdrawInput("4");
+          setFloorInput("4");
+          setStatusMsg(
+            `Supplied ${xlmAmount.toString()} XLM via Freighter! Pick Immediate (4 XLM) or Wait Hold (6 XLM floor) below.`,
+          );
+        } else {
+          setStatusMsg(
+            `Topped up +${xlmAmount.toString()} XLM via Freighter! Hands off — waiting for Azure's background ledger poller to land automatically…`,
+          );
+        }
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Blend V2 supply failed.");
     } finally {
       setBusyAction(null);
     }
+  }
+
+  async function handleSupplyFiveXlm() {
+    await supplyXlmToBlend(5n, false);
   }
 
   async function handleSignOffline() {
@@ -561,6 +616,35 @@ export function BlendEmbedPreviewPage() {
                 </p>
               </div>
 
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={withdrawInput === "4" && floorInput === "4" ? "default" : "outline"}
+                  onClick={() => {
+                    setWithdrawInput("4");
+                    setFloorInput("4");
+                    setArmed(null);
+                  }}
+                  className="h-7 rounded-full text-[11px]"
+                >
+                  Immediate Land (4 XLM)
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={withdrawInput === "6" && floorInput === "6" ? "default" : "outline"}
+                  onClick={() => {
+                    setWithdrawInput("6");
+                    setFloorInput("6");
+                    setArmed(null);
+                  }}
+                  className="h-7 rounded-full text-[11px]"
+                >
+                  Wait-Mode Hold → Auto-Land (6 XLM Floor)
+                </Button>
+              </div>
+
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <label className="space-y-1 text-xs">
                   <span className="text-muted-foreground">Withdraw ({selectedReserve.symbol})</span>
@@ -707,6 +791,42 @@ export function BlendEmbedPreviewPage() {
                       JSON
                     </Button>
                   </div>
+
+                  {/* Live Watching Status (Auto-Polling every 3.5s) + Top-Up for Wait-Mode Proof */}
+                  {armed.relayerResult?.state === "watching" && !armed.cancelTxHash ? (
+                    <div className="space-y-2.5 rounded-xl border border-primary/40 bg-primary/10 p-3 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-primary">
+                          <Loader2 className="size-3.5 animate-spin" />
+                          Watching on Azure Relayer (auto-polling every 3.5s)
+                        </span>
+                        <span className="font-mono text-[10px] text-muted-foreground">
+                          Attempts: {armed.relayerResult.attempts}
+                        </span>
+                      </div>
+                      {armed.relayerResult.lastReason ? (
+                        <div className="font-mono text-[10px] text-muted-foreground">
+                          Held safely (0 gas): {armed.relayerResult.lastReason}
+                        </div>
+                      ) : null}
+                      {selectedReserve?.assetId === TESTNET_NATIVE_XLM_SAC_ID ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => void supplyXlmToBlend(2n, true)}
+                          disabled={busyAction !== null}
+                          className="gap-1.5 rounded-full text-xs"
+                        >
+                          {busyAction === "topup" ? (
+                            <Loader2 className="size-3.5 animate-spin" />
+                          ) : (
+                            <Sparkles className="size-3.5" />
+                          )}
+                          Top Up +2 XLM on Blend V2 (Auto-Land Without Retry)
+                        </Button>
+                      ) : null}
+                    </div>
+                  ) : null}
 
                   {/* Live On-Chain Receipt */}
                   {armed.relayerResult?.txHash ? (

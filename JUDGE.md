@@ -5,7 +5,7 @@
 - **Live Cloud App:** https://postern-phi.vercel.app (**[Blend Portfolio Embed Preview](https://postern-phi.vercel.app/#embed)**)
 - **Immutable Testnet Contract:** [`CBXSEN44U6VC7UXJWK46WWQQ7B5Z6DNUGS4AEGBDSYFK5H3MT5LWETQH`](https://stellar.expert/explorer/testnet/contract/CBXSEN44U6VC7UXJWK46WWQQ7B5Z6DNUGS4AEGBDSYFK5H3MT5LWETQH) (`6,218` bytes, zero admin keys, zero upgrade path)
 - **Live Cloud Relayer Health (Vercel → Azure, reports deployed `gitSha`):** https://postern-phi.vercel.app/api/relayer/health (`GCENJUKUZNZGVKVAP46LVSDPGDY32G3KJS2TB3MJWFSLDSR5HGXTU5MC`)
-- **Standalone SDK Release:** https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.5
+- **Standalone SDK Release:** https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.6
 
 ---
 
@@ -45,4 +45,4 @@ Runs 100% offline after `npm ci` against the saved `evidence/` JSON files: recom
 
 1. Open **https://postern-phi.vercel.app/#embed** (clearly labeled preview of our proposed Smoothie / Meru integration).
 2. Click **1. Supply 5 XLM (No Wallet)** — funds a fresh Testnet account via Friendbot, supplies `5 XLM` to the **real unmodified Blend V2 Testnet pool** (`CCEBVDYM…`), and auto-discovers all 4 live Blend reserves (`XLM`, `USDC`, `wETH`, `wBTC`). *(Or connect Freighter on Testnet to use your own wallet.)*
-3. Click the inline **Arm Protected Exit** button on the `XLM` position row → **Sign Protected Exit Offline (0 Gas)** → verify the offline Ed25519 signature, test durable on-chain **Cancel**, or click **Land via Azure Relayer** to watch `GCENJU…U5MC` land **`+4 XLM`** directly from unmodified Blend V2 with a live Stellar.Expert receipt.
+3. Click the inline **Arm Protected Exit** button on the `XLM` position row → choose **Immediate Land (`4 XLM`)** OR **Wait-Mode Hold → Auto-Land (`6 XLM` floor)** → **Sign Protected Exit Offline (0 Gas)** → verify the offline Ed25519 signature, test durable on-chain **Cancel**, or click **Land via Azure Relayer**. In Wait-Mode (`6 XLM` floor on `5 XLM` supplied), Azure holds safely at `0` gas (`#10 GainBelowFloor`) while the UI polls every 3.5s; clicking **Top Up +2 XLM** lets Azure's background ledger poller land **`+6 XLM`** automatically with **zero manual retry** and updates the live Stellar.Expert receipt.

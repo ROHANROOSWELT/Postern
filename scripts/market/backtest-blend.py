@@ -232,14 +232,13 @@ def simulate_wait_vs_manual_retry(
     """Compare Postern Wait mode (24/7 automatic) against explicit human manual-retry schedules.
 
     Evaluates every blocked hour `i` (`cash[i] < amount` and `supply[i] >= 2 * amount`) over the
-    next `expiry_hours` (24h), tracking BOTH overlapping hourly starts AND strictly non-overlapping
-    independent blocked-episode onsets (`cash[i] < amount` and `(i == 0 or cash[i-1] >= amount)`).
-
-    Manual schedules checked:
-      - postern_wait_24x7: automatic check every hour (0..23 UTC)
-      - manual_2h_sleep: human checks every 2h when awake, asleep 23:00–06:59 UTC (8h/day)
-      - manual_4h_sleep: human checks every 4h when awake, asleep 23:00–06:59 UTC (8h/day)
-      - manual_8h_fixed: human checks every 8h (steps 8, 16, 24)
+    next `expiry_hours` (24h), tracking THREE distinct units with zero ambiguity:
+      1. Rolling hourly starts (`starts_n`, overlapping across contiguous hours).
+      2. Distinct blocked-run onsets (`blocked_run_onsets_n`, transitions into blocked state;
+         24h outcome windows may still overlap if two runs start < 24h apart).
+      3. Strictly non-overlapping 24h episodes (`non_overlapping_24h_n`: after an evaluated start
+         at hour `i`, the next evaluated start must occur strictly after `rows[i]["dt"] + 24h`,
+         so zero 24h outcome windows ever overlap and each liquidity event is counted at most once).
     """
     n = len(rows)
 
@@ -260,18 +259,28 @@ def simulate_wait_vs_manual_retry(
             "expired": 0,
             "waits": [],
             "extra_delay_vs_postern": [],
-            "missed_while_postern_filled": 0,
-            "independent_episodes_n": 0,
-            "independent_episodes_filled": 0,
-            "independent_waits": [],
+            "missed_rolling_starts_where_postern_filled": 0,
+            "blocked_run_onsets_n": 0,
+            "blocked_run_onsets_filled": 0,
+            "blocked_run_onset_waits": [],
+            "non_overlapping_24h_n": 0,
+            "non_overlapping_24h_filled": 0,
+            "non_overlapping_24h_waits": [],
+            "non_overlapping_24h_missed_where_postern_filled": 0,
         }
         for name in schedules
     }
 
+    next_non_overlapping_ts = -1.0
+
     for i in range(n - expiry_hours):
         if rows[i]["cash"] >= amount or rows[i]["supply"] < amount * 2:
             continue
-        is_episode_onset = i == 0 or rows[i - 1]["cash"] >= amount or rows[i - 1]["supply"] < amount * 2
+        is_run_onset = i == 0 or rows[i - 1]["cash"] >= amount or rows[i - 1]["supply"] < amount * 2
+        row_ts = rows[i]["dt"].timestamp()
+        is_non_overlapping = row_ts >= next_non_overlapping_ts
+        if is_non_overlapping:
+            next_non_overlapping_ts = row_ts + expiry_hours * 3600.0
         start_cash = rows[i]["cash"]
 
         fills: dict[str, float | None] = {}
@@ -299,25 +308,34 @@ def simulate_wait_vs_manual_retry(
         for name, filled_at in fills.items():
             st = per_schedule[name]
             st["starts_n"] += 1
-            if is_episode_onset:
-                st["independent_episodes_n"] += 1
+            if is_run_onset:
+                st["blocked_run_onsets_n"] += 1
+            if is_non_overlapping:
+                st["non_overlapping_24h_n"] += 1
+
             if filled_at is not None:
                 st["landed"] += 1
                 st["waits"].append(filled_at)
-                if is_episode_onset:
-                    st["independent_episodes_filled"] += 1
-                    st["independent_waits"].append(filled_at)
+                if is_run_onset:
+                    st["blocked_run_onsets_filled"] += 1
+                    st["blocked_run_onset_waits"].append(filled_at)
+                if is_non_overlapping:
+                    st["non_overlapping_24h_filled"] += 1
+                    st["non_overlapping_24h_waits"].append(filled_at)
                 if postern_fill is not None and name != "postern_wait_24x7":
                     st["extra_delay_vs_postern"].append(max(0.0, filled_at - postern_fill))
             else:
                 st["expired"] += 1
                 if postern_fill is not None and name != "postern_wait_24x7":
-                    st["missed_while_postern_filled"] += 1
+                    st["missed_rolling_starts_where_postern_filled"] += 1
+                    if is_non_overlapping:
+                        st["non_overlapping_24h_missed_where_postern_filled"] += 1
 
     summary = {}
     for name, st in per_schedule.items():
         starts = st["starts_n"]
-        ind_n = st["independent_episodes_n"]
+        onset_n = st["blocked_run_onsets_n"]
+        non_ov_n = st["non_overlapping_24h_n"]
         summary[name] = {
             "starts_n": starts,
             "landed": st["landed"],
@@ -329,17 +347,28 @@ def simulate_wait_vs_manual_retry(
                 if st["extra_delay_vs_postern"]
                 else (0.0 if name == "postern_wait_24x7" else None)
             ),
-            "missed_windows_where_postern_filled": st["missed_while_postern_filled"],
-            "independent_episodes_n": ind_n,
-            "independent_episodes_filled": st["independent_episodes_filled"],
-            "independent_episode_fill_rate_pct": (
-                round(st["independent_episodes_filled"] / ind_n * 100.0, 2) if ind_n > 0 else None
+            "missed_rolling_starts_where_postern_filled": st["missed_rolling_starts_where_postern_filled"],
+            "blocked_run_onsets_n": onset_n,
+            "blocked_run_onsets_filled": st["blocked_run_onsets_filled"],
+            "blocked_run_onset_fill_rate_pct": (
+                round(st["blocked_run_onsets_filled"] / onset_n * 100.0, 2) if onset_n > 0 else None
             ),
-            "independent_median_wait_hours": (
-                round(statistics.median(st["independent_waits"]), 2)
-                if st["independent_waits"]
+            "blocked_run_onset_median_wait_hours": (
+                round(statistics.median(st["blocked_run_onset_waits"]), 2)
+                if st["blocked_run_onset_waits"]
                 else None
             ),
+            "non_overlapping_24h_n": non_ov_n,
+            "non_overlapping_24h_filled": st["non_overlapping_24h_filled"],
+            "non_overlapping_24h_fill_rate_pct": (
+                round(st["non_overlapping_24h_filled"] / non_ov_n * 100.0, 2) if non_ov_n > 0 else None
+            ),
+            "non_overlapping_24h_median_wait_hours": (
+                round(statistics.median(st["non_overlapping_24h_waits"]), 2)
+                if st["non_overlapping_24h_waits"]
+                else None
+            ),
+            "non_overlapping_24h_missed_where_postern_filled": st["non_overlapping_24h_missed_where_postern_filled"],
         }
 
     return {
@@ -690,11 +719,33 @@ def main():
     simulated_wait = {}
     simulated_wait_vs_manual = {}
     simulated_early = {}
+    regime_split_dec11 = {}
+    dec11_cutoff = datetime(2026, 12, 11, 0, 0, 0, tzinfo=timezone.utc)
 
     for asset, cfg in RESERVE_CONFIGS.items():
         rows = load_series(cfg["csv"])
         series_by_asset[asset] = rows
         observed[asset] = summarize_observed(asset, rows)
+
+        pre_rows = [r for r in rows if r["dt"] < dec11_cutoff]
+        post_rows = [r for r in rows if r["dt"] >= dec11_cutoff]
+        regime_split_dec11[asset] = {
+            "cutoff_utc": dec11_cutoff.isoformat(),
+            "pre_dec11": {
+                "observed": summarize_observed(asset, pre_rows),
+                "wait_vs_manual_24h": [
+                    simulate_wait_vs_manual_retry(pre_rows, sz, 24, 0.0)
+                    for sz in cfg["withdraw_sizes"][:3]
+                ],
+            },
+            "post_dec11": {
+                "observed": summarize_observed(asset, post_rows),
+                "wait_vs_manual_24h": [
+                    simulate_wait_vs_manual_retry(post_rows, sz, 24, 0.0)
+                    for sz in cfg["withdraw_sizes"][:3]
+                ],
+            },
+        }
 
         wait_runs = []
         for sz in cfg["withdraw_sizes"]:
@@ -730,11 +781,13 @@ def main():
         "methodology_note": (
             "Observed reserve utilization and available cash are derived directly from Lendwise "
             "Stellar Mainnet Blend Fixed v2.1 hourly series. Wait-mode fill rates, manual-retry "
-            "schedule comparisons, median wait times, Early-mode escape rates, competing-withdrawal "
+            "schedule comparisons (rolling starts, blocked-run onsets, and strictly non-overlapping "
+            "24h windows), Pre/Post-Dec 11 regime splits, Early-mode escape rates, competing-withdrawal "
             "sensitivity, and bad-debt floor outcomes are SIMULATED over that historical data and "
             "must not be conflated with live Mainnet usage."
         ),
         "observed_mainnet_reserves": observed,
+        "regime_split_dec11": regime_split_dec11,
         "observed_nov2_ledger_archive_available": nov2_observed is not None,
         "simulated_wait_mode": simulated_wait,
         "simulated_wait_vs_manual_retry": simulated_wait_vs_manual,

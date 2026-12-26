@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { inspectBundleOffline } from "../sdk/index.js";
 import type { TrackedExitItem as StoredExit } from "./relayer-engine.js";
 
 export const STORE_SCHEMA_VERSION = 1;
@@ -48,6 +49,19 @@ export function exitStoreKey(signer: string, ticketHex: string): string {
   return `${signer}:${ticketHex.toLowerCase()}`;
 }
 
+function fsyncDirectorySync(dirPath: string) {
+  try {
+    const dirFd = fs.openSync(dirPath, "r");
+    try {
+      fs.fsyncSync(dirFd);
+    } finally {
+      fs.closeSync(dirFd);
+    }
+  } catch {
+    // Non-POSIX filesystems (e.g. Windows) do not support fsync on directories.
+  }
+}
+
 function fsyncAndRenameSync(tmpFile: string, targetPath: string) {
   const fd = fs.openSync(tmpFile, "r+");
   try {
@@ -56,6 +70,7 @@ function fsyncAndRenameSync(tmpFile: string, targetPath: string) {
     fs.closeSync(fd);
   }
   fs.renameSync(tmpFile, targetPath);
+  fsyncDirectorySync(path.dirname(targetPath));
 }
 
 function atomicWriteJsonSync(
@@ -85,16 +100,21 @@ function atomicWriteJsonSync(
     fs.closeSync(fd);
   }
   fs.renameSync(tmpFile, targetPath);
+  fsyncDirectorySync(dataDir);
 }
 
 function appendWalLineSync(dataDir: string, walPath: string, event: SpendWalEvent) {
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const existed = fs.existsSync(walPath);
   const fd = fs.openSync(walPath, "a", 0o600);
   try {
     fs.writeSync(fd, `${JSON.stringify(event)}\n`, undefined, "utf8");
     fs.fsyncSync(fd);
   } finally {
     fs.closeSync(fd);
+  }
+  if (!existed) {
+    fsyncDirectorySync(dataDir);
   }
 }
 
@@ -176,6 +196,14 @@ export function validateStoredExitEntry(raw: unknown): StoredExit {
     terms.validUntil <= 0
   ) {
     throw new Error("State file contains malformed exit entry (invalid bundle terms).");
+  }
+
+  // Cryptographic verification: confirm Ed25519 SorobanAuthorizationEntry matches stored bundle & terms
+  const inspection = inspectBundleOffline(bundle);
+  if (!inspection.valid || !inspection.signatureVerified) {
+    throw new Error(
+      `State file contains invalid or tampered authorization entry (${inspection.errors[0] ?? "signature verification failed"}).`,
+    );
   }
 
   return {
@@ -266,23 +294,38 @@ function replaySpendWal(baseRecords: SpendRecord[], walPath: string): SpendRecor
     .map((l) => l.trim())
     .filter(Boolean);
 
-  for (const line of lines) {
+  for (let idx = 0; idx < lines.length; idx += 1) {
+    const line = lines[idx]!;
     let ev: SpendWalEvent;
     try {
       ev = JSON.parse(line) as SpendWalEvent;
     } catch {
-      // Ignore a truncated trailing WAL line from a mid-write crash; prior lines stay intact.
-      continue;
+      throw new Error(`Corrupt spend WAL entry at line ${idx + 1}.`);
     }
-    if (!ev || typeof ev.id !== "string" || typeof ev.ts !== "number") continue;
-    if (ev.op === "reserve" && isStrictIntegerString(ev.stroops)) {
+    if (
+      !ev ||
+      typeof ev !== "object" ||
+      typeof ev.id !== "string" ||
+      ev.id.length === 0 ||
+      typeof ev.ts !== "number" ||
+      !Number.isFinite(ev.ts)
+    ) {
+      throw new Error(`Malformed spend WAL metadata at line ${idx + 1}.`);
+    }
+    if (ev.op === "reserve") {
+      if (!isStrictIntegerString(ev.stroops)) {
+        throw new Error(`Invalid reserve stroops in spend WAL at line ${idx + 1}.`);
+      }
       byId.set(ev.id, {
         id: ev.id,
         ts: ev.ts,
         stroops: ev.stroops,
         status: "reserved",
       });
-    } else if (ev.op === "reconcile" && isStrictIntegerString(ev.stroops)) {
+    } else if (ev.op === "reconcile") {
+      if (!isStrictIntegerString(ev.stroops)) {
+        throw new Error(`Invalid reconcile stroops in spend WAL at line ${idx + 1}.`);
+      }
       const prev = byId.get(ev.id);
       byId.set(ev.id, {
         id: ev.id,
@@ -292,6 +335,8 @@ function replaySpendWal(baseRecords: SpendRecord[], walPath: string): SpendRecor
       });
     } else if (ev.op === "release") {
       byId.delete(ev.id);
+    } else {
+      throw new Error(`Unknown spend WAL op at line ${idx + 1}.`);
     }
   }
   return Array.from(byId.values());
@@ -366,13 +411,27 @@ export class RelayerStore {
 
   private loadSpendRecords(): string | null {
     this.spendRecords = [];
-    if (!fs.existsSync(this.spendFile)) {
-      if (fs.existsSync(this.spendWalFile)) {
-        this.spendRecords = replaySpendWal([], this.spendWalFile);
+    const hasPrimary = fs.existsSync(this.spendFile);
+    const hasBackup = fs.existsSync(this.spendBackupFile);
+    const hasWal = fs.existsSync(this.spendWalFile);
+
+    if (!hasPrimary) {
+      // Missing primary: recover from backup + WAL if either exists; fail closed if damaged!
+      if (!hasBackup && !hasWal) return null;
+      try {
+        const base = hasBackup ? parseSpendFile(this.spendBackupFile) : [];
+        this.spendRecords = replaySpendWal(base, this.spendWalFile);
         this.pruneSpendRecords();
-        this.persistSpendSnapshot();
+        const payload: VersionedSpendFile = {
+          schemaVersion: STORE_SCHEMA_VERSION,
+          records: this.spendRecords,
+        };
+        atomicWriteJsonSync(this.dataDir, this.spendFile, payload);
+        return null;
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : "Corrupt spend backup/WAL";
+        return `Failed to recover missing spend budget (${reason})`;
       }
-      return null;
     }
 
     try {
@@ -383,10 +442,10 @@ export class RelayerStore {
     } catch (err) {
       const reason = err instanceof Error ? err.message : "Corrupt spend-budget.json";
       this.snapshotCorrupt(this.spendFile);
-      if (fs.existsSync(this.spendBackupFile)) {
+      // Fail closed unless BOTH backup AND intact WAL exist to establish a conservative total
+      if (hasBackup && hasWal) {
         try {
           const backup = parseSpendFile(this.spendBackupFile);
-          // Replay WAL over backup so the newest pending reservations are preserved!
           this.spendRecords = replaySpendWal(backup, this.spendWalFile);
           this.pruneSpendRecords();
           const payload: VersionedSpendFile = {
@@ -395,8 +454,10 @@ export class RelayerStore {
           };
           atomicWriteJsonSync(this.dataDir, this.spendFile, payload);
           return null;
-        } catch {
-          // Fall through to degraded state.
+        } catch (recErr) {
+          const recReason =
+            recErr instanceof Error ? recErr.message : "Corrupt spend backup or WAL";
+          return `Failed to load persisted spend budget (${reason}; recovery failed: ${recReason})`;
         }
       }
       return `Failed to load persisted spend budget (${reason})`;
@@ -434,6 +495,19 @@ export class RelayerStore {
         if (!recovered) {
           errors.push(`Failed to load persisted watch queue (${reason})`);
         }
+      }
+    } else if (fs.existsSync(this.exitsBackupFile)) {
+      try {
+        const backupItems = parseExitsFile(this.exitsBackupFile);
+        this.hydrateExits(backupItems);
+        const payload: VersionedExitsFile = {
+          schemaVersion: STORE_SCHEMA_VERSION,
+          exits: backupItems,
+        };
+        atomicWriteJsonSync(this.dataDir, this.exitsFile, payload);
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : "Corrupt exits.json.bak";
+        errors.push(`Failed to recover missing watch queue from backup (${reason})`);
       }
     }
 

@@ -8,13 +8,13 @@
 
 [![Live App](https://img.shields.io/badge/Live_App-postern--phi.vercel.app-CBD0CC?style=for-the-badge&logo=vercel&logoColor=black)](https://postern-phi.vercel.app)
 [![Judge Guide](https://img.shields.io/badge/Judge_Guide-Fast_Audit-94D2BD?style=for-the-badge)](JUDGE.md)
-[![SDK Release](https://img.shields.io/badge/%40postern%2Fsdk-v0.1.5-3B82F6?style=for-the-badge&logo=typescript&logoColor=white)](https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.5)
-[![Tests](https://img.shields.io/badge/Tests-48_Passing-22C55E?style=for-the-badge)](docs/security-model.md)
+[![SDK Release](https://img.shields.io/badge/%40postern%2Fsdk-v0.1.6-3B82F6?style=for-the-badge&logo=typescript&logoColor=white)](https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.6)
+[![Tests](https://img.shields.io/badge/Tests-49_Passing-22C55E?style=for-the-badge)](docs/security-model.md)
 
 **[🚀 Live App](https://postern-phi.vercel.app)** •
 **[🧩 Blend Embed Demo](https://postern-phi.vercel.app/#embed)** •
 **[⚡ Judge Guide](JUDGE.md)** •
-**[📦 `@postern/sdk` v0.1.5](https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.5)** •
+**[📦 `@postern/sdk` v0.1.6](https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.1.6)** •
 **[📊 Mainnet Backtest](docs/backtest-report.md)** •
 **[🛡️ Security Model](docs/security-model.md)**
 
@@ -44,7 +44,7 @@
 
 - **Path 0 — Zero-Wait Check:** Click the 5 verified receipts above (or inside the app's **0-Wait Verified Receipts** strip), then run `npm ci` followed by `npm run verify` (~2–3s offline after install).
 - **Path 1 — Wallet-Free Testnet Sandbox (`~43–60s` live):** Open **[postern-phi.vercel.app](https://postern-phi.vercel.app)** → click **Launch Testnet Sandbox** (disposable browser relayer deploys a `0 XLM` pool, shows safe hold at `0` cash, repays, lands automatically, and verifies Ed25519 offline).
-- **Path 2 — Proposed Blend Portfolio Embed Preview (No Wallet Needed, Real Blend V2 + Azure):** Open **[postern-phi.vercel.app/#embed](https://postern-phi.vercel.app/#embed)** → click **1. Supply 5 XLM (No Wallet)** to supply real Testnet XLM into unmodified Blend V2 (`CCEBVDYM…`), click the inline **Arm Protected Exit** button on the auto-discovered `XLM` position row, inspect the offline Ed25519 proof, test on-chain `cancel()`, or land `+4 XLM` directly through our **hosted Azure Cloud Relayer** (`GCENJU…U5MC`). *(Also supports Freighter Testnet.)*
+- **Path 2 — Proposed Blend Portfolio Embed Preview (No Wallet Needed, Real Blend V2 + Azure):** Open **[postern-phi.vercel.app/#embed](https://postern-phi.vercel.app/#embed)** → click **1. Supply 5 XLM (No Wallet)** to supply real Testnet XLM into unmodified Blend V2 (`CCEBVDYM…`), then test either **Immediate Land (`4 XLM`)** OR **Wait-Mode Hold → Auto-Land (`6 XLM` floor)** (Azure holds safely at `0` gas on `#10 GainBelowFloor`, then clicking **Top Up +2 XLM** lets Azure's background ledger poller land `+6 XLM` automatically while the UI polls live to the Stellar.Expert receipt — zero manual retry!). *(Also supports Freighter Testnet.)*
 
 ---
 
@@ -59,7 +59,7 @@ When borrowers spike utilization on Stellar lending pools, lenders must babysit 
 ![Historical Stellar Mainnet Blend Fixed v2.1 Analysis & Simulated Exit Backtest](docs/evidence/blend-backtest-summary.png)
 
 - **Observed Mainnet Data (Oct 9 17:00 – Dec 24 23:00 UTC, `5,487` hourly readings = `1,829` per asset with `2` missing hours each; hourly cash is proxy `max(supply - borrow, 0)`):** Blend Pools V2 holds **$94.93M TVL** (`51.87%` of Stellar's `$183.02M` DeFi TVL in the Dec 24 DefiLlama snapshot). All `7` Fixed v2.1 USDC `>=95%` crunch episodes (`43` readings, including `2h 31m` at `53.88 USDC` on Nov 2 and `8` readings on **Dec 3**) occurred between **Oct 9 and Dec 3** when reserve supply was `$41.4k–$77.6k`. On Dec 11, gross reserve supply jumped to `$5.0M–$26.88M` (DefiLlama net unborrowed TVL was `$1.49M` on Dec 24; these measure different quantities), with **`0` of `336`** USDC readings `>=95%` from Dec 11 onward. EURC spent `262/1,829` readings `>=90%` (`14.3%`); XLM spent `0/1,829` `>=90%`.
-- **Simulated Postern Wait vs. Manual Retry *(Modeled, Not Live Mainnet — hourly starts overlap; independent episode counts `k` shown beside `n`; clearest Nov 2 `3,730 USDC` unwind was self-funded; `0/336` USDC crunches after Dec 11)*:** Over a 24h window, Postern Wait filled **100.0% (`16/16`; `5/5` independent runs, median `2.5h` / `2.0h` onset)** for `$1k USDC` vs. `6.0h–8.0h` onset wait for manual checking every 2–8h with 8h sleep; **52.17% (`180/345`; `6/12` independent)** for `$5k USDC` (`8`–`13` brief windows missed by manual 4h+sleep; `30.72%` vs `26.96%` under 50% rival drain); **36.34% (`129/355`; `4/9` independent)** for `$25k USDC` (`29` windows missed by manual 4h+sleep, `11.0h` vs `16.0h` median); **0.00% (`0/28`)** for `$100k USDC`; **100.0% (`9/9`; `2/2` runs, `4.0h` vs `8.0h` manual 4h+sleep)** for `2k EURC`; **10.17% (`48/472`)** for `5k EURC` (`16` windows missed by manual 4h+sleep); and **8.60% (`70/814`)** for `10k EURC`. Early mode with fixed signing-time `cash_below` (`1.5×–3×`, zero-lookahead 24h) escaped **30.49%–46.67%** of USDC `$5k` crunch windows (`25/82`–`21/45`; `4/7`–`3/4` onsets) with **51.9%–78.6%** false-alarm trigger share (`0/24` on EURC `2k`), confirming **Wait mode + `min_gain`** is the primary wedge.
+- **Simulated Postern Wait vs. Manual Retry *(Modeled, Not Live Mainnet — rolling starts `n`, blocked-run onsets `k`, and strictly non-overlapping 24h windows `m` separated; clearest Nov 2 `3,730 USDC` unwind was self-funded; Pre- vs. Post-Dec 11 split in [`docs/backtest-report.md`](docs/backtest-report.md))***: Almost all crunch activity occurred **Pre-Dec 11** (`$31k–$205k` USDC supply; **Post-Dec 11** had `0/336` USDC `>=95%` hours and only `1/1` non-overlapping `$25k` episode filled in `5.0h` vs `8.0h` manual). On **strictly non-overlapping 24h windows (`m`)**, Postern Wait filled **`5/5` (`100%`, median `2.0h`)** for `$1k USDC` vs `6.0h–8.0h` manual 2–8h+sleep (`0` unique missed; `16/16` rolling), **`10/21` (`47.62%`, `6.5h`)** for `$5k USDC` vs `9/21` manual 4h+sleep (`1` unique missed; `2` under 50% rival drain; `180/345` rolling across `12` run onsets), **`8/19` (`42.11%`)** for `$25k USDC` vs `6/19` manual (`2` unique missed; `129/355` rolling across `9` onsets), **`0/28`** for `$100k USDC`, **`2/2` (`4.5h` vs `6.0h` manual)** for `2k EURC`, and **`2/20`** (`0` unique missed) for `5k EURC`. Early mode (`cash_below` `1.5×–3×`, zero-lookahead 24h) escaped **30.49%–46.67%** of USDC `$5k` crunch windows with **51.9%–78.6%** false-alarm share (`0/24` on EURC `2k`), confirming **Wait mode + `min_gain`** is the primary wedge.
 - **Choosing Expiry (`~24h` Constant, Revocable Anytime):** `DEFAULT_EXIT_EXPIRY_LEDGERS = 17_280` (`~24h` at 5s/ledger) is the default in the UI, React example, and SDK snippets (low-level builders require explicit `validUntil`). Both the web UI and hosted relayer cap expiry at `17,280` ledgers (`~24h`); direct on-chain callers may pass any `valid_until <= max_live_until_ledger()`, and lenders can revoke early on-chain anytime via `cancel()`.
 - **Relayer Incentives, Controls & Scale (`0%` Core Fee):** Postern core stays `0%`-fee and adminless so withdrawn funds settle directly to the lender (given an honest token). Execution works via: (1) **self-hosted watcher** (`npm run watch`, enforcing `maxOnChainFailures = 3` and `maxResourceFeeStroops = 0.2 XLM`), (2) **hosted relayer** (bounded `250` active exits, serialized fee-payer queue, `0.2 XLM` per-tx resource cap, `5 XLM/24h` durable pre-send fee reservation & envelope-reconciled spend budget, `0` poller RPC/min when idle while `GET /health` queries latest ledger on demand; extrapolating one steady-state Blend receipt `e5850330` at `0.0061863 XLM` × `10,000` gives `61.86 XLM` / `~$9.28` at `$0.15/XLM`, excluding one-time TTL restores; the synthetic `10k`-bundle benchmark measures **in-memory filtering only**—not live landing—and submissions are **sequential**), or (3) a future **outer fee-bounty wrapper (not built)**.
 
@@ -79,12 +79,12 @@ Postern builds on Soroban's native host authorization model (where a reverted co
 
 ---
 
-## 📦 Standalone TypeScript SDK (`@postern/sdk` v0.1.5)
+## 📦 Standalone TypeScript SDK (`@postern/sdk` v0.1.6)
 
 > **Before installing (zero-advisory `npm audit`):** Requires Node.js `>=22.12.0` (peer `@stellar/stellar-sdk >=17.4.0`). Upstream `@stellar/stellar-sdk@17.5.0` currently resolves `axios@1.20.0`; add `"overrides": { "axios": ">=1.22.0 <2.0.0" }` to your consumer `package.json` **before** running `npm install` (verified in our CI fresh-consumer audit job).
 
 ```sh
-npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.5/postern-sdk-0.1.5.tgz @stellar/stellar-sdk
+npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.1.6/postern-sdk-0.1.6.tgz @stellar/stellar-sdk
 ```
 
 ```ts
@@ -123,7 +123,7 @@ const relayed = await client.submitToRelayer(bundle);
 | `npm ci && npm run verify` | Install dependencies, then run **~2–3s offline** cryptographic & XDR verification of saved `evidence/` receipts (`~6–7s` combined). |
 | `npm run dev:web` | Launch interactive Testnet app locally (`http://localhost:5173`). |
 | `stellar contract build && cargo test --workspace` | Build Protocol 30 Wasm contracts (with CLI `30.1.0`) and run all **16 Rust contract tests**. |
-| `npm run build:ts && npm run test:ts` | Strict TypeScript check (`src/`, `api/`, `examples/*.tsx`, `tests/`) + **32 Vitest SDK, store, relayer, watcher & security tests**. |
+| `npm run build:ts && npm run test:ts` | Strict TypeScript check (`src/`, `api/`, `examples/*.tsx`, `tests/`) + **33 Vitest SDK, store, relayer, watcher & security tests**. |
 | `python3 scripts/market/backtest-blend.py` | Reproduce the `5,487`-reading Mainnet Blend V2.1 exit backtest & chart. |
 | `npx tsx scripts/benchmark/relayer-benchmark.ts` | Reproduce the synthetic `100` / `1,000` / `10,000` in-memory filtering benchmark (local mock RPC). |
 
@@ -131,7 +131,7 @@ const relayed = await client.submitToRelayer(bundle);
 
 ## 🔍 Honest Scope & Limitations
 
-- **Unaudited Testnet Prototype:** `16` Rust + `32` TS tests pass in CI, but no independent third-party audit exists yet ([`docs/security-model.md`](docs/security-model.md)).
+- **Unaudited Testnet Prototype:** `16` Rust + `33` TS tests pass in CI, but no independent third-party audit exists yet ([`docs/security-model.md`](docs/security-model.md)).
 - **Unvalidated External Interviews:** External lender and maintainer interviews stand at **`0`** logged sessions; Smoothie is a proposed integration ([`docs/market-field-notes.md`](docs/market-field-notes.md)).
 - **Observed vs. Simulated:** Historical backtest fill rates (overlapping hourly starts on proxy cash `max(supply - borrow, 0)`) and the `10k` in-memory filtering benchmark (20 cloned templates, sequential submission, not live landing) are strictly separated from live Testnet proofs.
 - **Early-Mode Limit:** Ledger-close watching cannot front-run a single-transaction atomic flash drain.
