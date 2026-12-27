@@ -14,7 +14,7 @@ import {
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
-import { inspectBundleOffline } from "../sdk/index.js";
+import { createTestnetServer, inspectBundleOffline, resolveTargetWasmHash } from "../sdk/index.js";
 import type { SignedExitBundle } from "../sdk/types.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -289,6 +289,46 @@ async function verifyPrimaryDemoEvidence(evidencePath: string) {
     }
   }
 
+  const tipEv = evidence.validations.permissionlessRelayerTip;
+  if (tipEv) {
+    const tipInspect = inspectBundleOffline(tipEv.signedExitBundle);
+    assert.equal(tipInspect.valid, true, "exit_with_tip bundle offline verification failed");
+    assert.equal(tipInspect.subInvocationCount, 2, "Expected withdraw + tip transfer sub-invocations");
+    const tipTx = verifyEnvelopeHash(tipEv.envelopeXdr, tipEv.landedTxHash, Networks.TESTNET);
+    assert.ok("source" in tipTx);
+    assert.equal(tipTx.source, tipEv.landedFeePayer);
+    assert.notEqual(tipTx.source, tipEv.signedExitBundle.signer);
+    assert.equal(
+      xdr.TransactionResult.fromXDR(tipEv.resultXdr, "base64").result.type,
+      "txSuccess",
+    );
+    assert.equal(extractFirstAuthXdr(tipEv.envelopeXdr, Networks.TESTNET), tipEv.signedExitBundle.authEntryXdr);
+    const tipNetRet = BigInt(parseReturnValue(tipEv.resultMetaXdr) as bigint);
+    assert.equal(tipNetRet, BigInt(tipEv.landedNetGain));
+    assert.ok(tipNetRet >= BigInt(tipEv.minGainNet));
+    assert.equal(
+      BigInt(tipEv.lenderBalanceAfter) - BigInt(tipEv.lenderBalanceBefore),
+      tipNetRet,
+    );
+    assert.equal(
+      BigInt(tipEv.relayerBalanceAfter) - BigInt(tipEv.relayerBalanceBefore),
+      BigInt(tipEv.relayerTip),
+    );
+    assert.equal(BigInt(tipEv.posternBalanceAfter), 0n, "Postern must maintain strictly 0 custody");
+    const tipEvents = parseContractEvents(tipEv.resultMetaXdr);
+    const tipReceipt = tipEvents.find(
+      (ev) =>
+        ev.contract === evidence.contracts.postern.contractId &&
+        ev.topics[0] === "postern" &&
+        ev.topics[1] === "tip",
+    );
+    assert.ok(tipReceipt, "Missing Postern TipReceipt event in exit_with_tip resultMetaXdr");
+    console.log(
+      `[verify] exit_with_tip: tx=${tipEv.landedTxHash} (ledger ${tipEv.landedLedger}), ` +
+        `net=${tipNetRet}, tip=${tipEv.relayerTip} to ${tipEv.landedFeePayer}, posternCustody=0`,
+    );
+  }
+
   // Confirm Postern contract address is valid C-address
   Address.fromString(evidence.contracts.postern.contractId);
 
@@ -383,13 +423,95 @@ function verifySep56Evidence(raw: string) {
   }
 }
 
+function verifyLiveReceiptsBundle(raw: string): Array<{ txHash: string; ledger: number; successful: boolean }> {
+  const bundle = JSON.parse(raw) as {
+    network: string;
+    receipts: Array<{
+      id: string;
+      label: string;
+      txHash: string;
+      ledger: number;
+      successful: boolean;
+      sourceAccount: string;
+      envelopeXdr: string;
+      resultXdr: string;
+      resultMetaXdr: string;
+    }>;
+  };
+  assert.equal(bundle.network, "testnet");
+  assert.ok(Array.isArray(bundle.receipts) && bundle.receipts.length > 0);
+  const out: Array<{ txHash: string; ledger: number; successful: boolean }> = [];
+  for (const r of bundle.receipts) {
+    const tx = verifyEnvelopeHash(r.envelopeXdr, r.txHash, Networks.TESTNET);
+    assert.ok("source" in tx);
+    assert.equal(tx.source, r.sourceAccount);
+    const resType = xdr.TransactionResult.fromXDR(r.resultXdr, "base64").result.type;
+    assert.equal(resType, r.successful ? "txSuccess" : "txFailed");
+    if (r.resultMetaXdr) {
+      assert.ok(r.resultMetaXdr.length > 0);
+    }
+    console.log(`[verify] Live receipt ${r.id}: ${r.txHash} (ledger ${r.ledger}, ${resType})`);
+    out.push({ txHash: r.txHash, ledger: r.ledger, successful: r.successful });
+  }
+  return out;
+}
+
+async function runLiveOnChainChecks(txChecks: Array<{ txHash: string; ledger: number; successful: boolean }>) {
+  const deployRaw = await readFile(path.join(ROOT_DIR, "evidence/testnet-deployment.json"), "utf8");
+  const deploy = JSON.parse(deployRaw) as { posternId: string; posternWasmHash: string };
+  const server = createTestnetServer();
+  const resolved = await resolveTargetWasmHash(server, deploy.posternId);
+  assert.equal(
+    resolved.wasmHashHex.toLowerCase(),
+    deploy.posternWasmHash.toLowerCase(),
+    `Live Testnet WASM hash mismatch for ${deploy.posternId}`,
+  );
+  console.log(
+    `[verify --live] On-chain Postern ${deploy.posternId} WASM hash matches pinned ${deploy.posternWasmHash}`,
+  );
+
+  for (const item of txChecks) {
+    const resp = await fetch(`https://horizon-testnet.stellar.org/transactions/${item.txHash}`, {
+      signal: AbortSignal.timeout(12_000),
+    });
+    assert.equal(resp.ok, true, `Horizon lookup failed for ${item.txHash}: HTTP ${resp.status}`);
+    const j = (await resp.json()) as { hash: string; ledger: number; successful: boolean };
+    assert.equal(j.hash, item.txHash);
+    assert.equal(j.ledger, item.ledger);
+    assert.equal(j.successful, item.successful);
+  }
+  console.log(`[verify --live] Verified ${txChecks.length}/${txChecks.length} transactions live on Stellar Testnet Horizon.`);
+}
+
 async function main() {
-  const customPath = process.argv[2];
+  const cliArgs = process.argv.slice(2);
+  const liveMode = cliArgs.includes("--live");
+  const customPath = cliArgs.find((a) => !a.startsWith("--"));
   const primaryPath = customPath
     ? path.resolve(customPath)
     : path.join(ROOT_DIR, "evidence/testnet-demo.json");
 
   await verifyPrimaryDemoEvidence(primaryPath);
+  const primaryJson = JSON.parse(await readFile(primaryPath, "utf8"));
+  const liveChecks: Array<{ txHash: string; ledger: number; successful: boolean }> = [
+    {
+      txHash: primaryJson.decisiveDemo.tx1IncludedFailure.txHash,
+      ledger: primaryJson.decisiveDemo.tx1IncludedFailure.ledger,
+      successful: false,
+    },
+    {
+      txHash: primaryJson.decisiveDemo.tx2UnrelatedRelayerSuccess.txHash,
+      ledger: primaryJson.decisiveDemo.tx2UnrelatedRelayerSuccess.ledger,
+      successful: true,
+    },
+  ];
+  if (primaryJson.validations?.permissionlessRelayerTip) {
+    liveChecks.push({
+      txHash: primaryJson.validations.permissionlessRelayerTip.landedTxHash,
+      ledger: primaryJson.validations.permissionlessRelayerTip.landedLedger,
+      successful: true,
+    });
+  }
 
   // Also verify companion docs/evidence artifacts & Blend V2 proof offline if present
   const docsEvidenceDir = path.join(ROOT_DIR, "docs/evidence");
@@ -400,6 +522,8 @@ async function main() {
       verifyRetryEvidence(raw, file);
     } else if (file === "sep56-testnet.json") {
       verifySep56Evidence(raw);
+    } else if (file === "live-receipts.json") {
+      liveChecks.push(...verifyLiveReceiptsBundle(raw));
     } else if (file === "browser-watcher-handoff.json") {
       const proof = JSON.parse(raw);
       const bundle: SignedExitBundle = proof.bundle;
@@ -432,6 +556,10 @@ async function main() {
     if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") {
       throw err;
     }
+  }
+
+  if (liveMode) {
+    await runLiveOnChainChecks(liveChecks);
   }
 
   console.log("[verify] All offline cryptographic & XDR checks PASSED.");

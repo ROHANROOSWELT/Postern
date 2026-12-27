@@ -11,13 +11,14 @@ permissions:
 
 jobs:
   rust-contracts:
-    name: Rust Contracts (16 tests)
+    name: Rust Contracts (29 tests, 500 proptest, Blend V2.1 Mainnet WASM, Clippy, Byte-for-Byte WASM)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32v1-none
+          components: clippy
       - uses: Swatinem/rust-cache@v2
       - name: Install Stellar CLI v30.1.0
         run: |
@@ -25,11 +26,22 @@ jobs:
           stellar --version
       - name: Build Soroban Wasm contracts (Protocol 30)
         run: stellar contract build
-      - name: Run Soroban workspace & adversarial contract tests
+      - name: Verify local postern.wasm matches pinned deployment hash byte-for-byte
+        run: bash scripts/verify-wasm.sh
+      - name: Verify vendored Mainnet Blend V2.1 WASM matches vendor/mainnet.lock
+        run: |
+          LOCK_SHA=$(grep '^wasm_sha256=' vendor/mainnet.lock | cut -d= -f2)
+          ACTUAL_SHA=$(sha256sum vendor/blend_v2_mainnet.wasm | awk '{print $1}')
+          echo "Blend V2.1 lock:   $LOCK_SHA"
+          echo "Blend V2.1 actual: $ACTUAL_SHA"
+          test "$LOCK_SHA" = "$ACTUAL_SHA"
+      - name: Enforce zero Clippy warnings across workspace
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Run Soroban unit, proptest (500 cases), Blend V2.1 WASM & Smart-Account __check_auth tests
         run: cargo test --workspace
 
   typescript-and-verify:
-    name: TypeScript, SDK, Build & Offline XDR Verify
+    name: TypeScript, SDK, Build & 100% Offline XDR Verify
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -43,9 +55,9 @@ jobs:
         run: npm run build:ts
       - name: SDK compilation check
         run: npm run build:sdk
-      - name: Vitest unit, store, relayer & adversarial security suite (70 tests)
+      - name: Vitest unit, store, relayer & adversarial security suite (72 tests)
         run: npm run test:ts
-      - name: Offline cryptographic & XDR verification
+      - name: Offline cryptographic & XDR verification (100% of evidence receipts)
         run: npm run verify
       - name: Production Vite web build
         run: npm run build
@@ -68,3 +80,14 @@ jobs:
           npm --prefix "$TMP_CONSUMER" audit --omit=dev
           (cd "$TMP_CONSUMER" && node --input-type=module -e "Promise.all([import('@postern/sdk'), import('@postern/sdk/adapters'), import('@postern/sdk/watcher')]).then(([root, adapters, watcher]) => { if (root.DEFAULT_EXIT_EXPIRY_LEDGERS !== 17280 || typeof adapters.buildBlendExit !== 'function' || typeof watcher.PosternLedgerWatcher !== 'function') process.exit(1); console.log('Consumer SDK package-export 3-entrypoint smoke OK'); })")
           rm -rf "$TMP_CONSUMER"
+
+  secret-scan:
+    name: Gitleaks Secret Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

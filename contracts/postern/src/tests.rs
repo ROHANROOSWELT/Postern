@@ -1,18 +1,22 @@
 #![cfg(test)]
+#![allow(clippy::inconsistent_digit_grouping)]
 extern crate std;
 
-use crate::{ExitTerms, Postern, PosternClient, PosternError};
+use crate::{DataKey, ExitTerms, Postern, PosternClient, PosternError};
 use soroban_sdk::{
     symbol_short,
-    testutils::{Address as _, AuthorizedFunction, AuthorizedInvocation, Events, Ledger},
+    testutils::{
+        storage::{Instance as _, Persistent as _},
+        Address as _, AuthorizedFunction, AuthorizedInvocation, Events, Ledger,
+    },
     token, Address, BytesN, Env, IntoVal, Symbol, Val, Vec,
 };
 
-mod lending_fixture_wasm {
+pub(crate) mod lending_fixture_wasm {
     soroban_sdk::contractimport!(file = "../../target/wasm32v1-none/release/lending_fixture.wasm");
 }
 
-mod test_token_wasm {
+pub(crate) mod test_token_wasm {
     soroban_sdk::contractimport!(file = "../../target/wasm32v1-none/release/test_token.wasm");
 }
 
@@ -861,4 +865,223 @@ fn test_non_wasm_target_and_self_reentry_targets_rejected_fail_closed() {
         ),
         Err(Ok(PosternError::InvalidTerms))
     );
+}
+
+#[test]
+fn test_exit_with_tip_permissionless_zero_custody_and_events() {
+    let f = setup();
+    let postern = PosternClient::new(&f.env, &f.postern_id);
+    let token_client = token::Client::new(&f.env, &f.token_id);
+    let relayer = Address::generate(&f.env);
+
+    let tk = ticket(&f.env, 71);
+    let args = withdraw_args(&f.env, &f.lender, 1_000_0000000);
+    let terms = ExitTerms {
+        token: f.token_id.clone(),
+        min_gain: 990_0000000,
+        cash_below: None,
+        code: f.pool_wasm_hash.clone(),
+        valid_until: 100_500,
+        ticket: tk.clone(),
+    };
+    let tip = 10_0000000i128;
+
+    let net_gain = postern.exit_with_tip(
+        &f.lender,
+        &f.pool_id,
+        &symbol_short!("withdraw"),
+        &args,
+        &terms,
+        &tip,
+        &relayer,
+    );
+    let auths = f.env.auths();
+    let postern_events = f.env.events().all().filter_by_contract(&f.postern_id);
+
+    assert_eq!(net_gain, 990_0000000);
+    assert_eq!(token_client.balance(&f.lender), 990_0000000);
+    assert_eq!(token_client.balance(&relayer), 10_0000000);
+    assert_eq!(token_client.balance(&f.postern_id), 0);
+    assert!(postern.is_used(&f.lender, &tk));
+
+    // Verify both TipReceipt and ExitReceipt events were emitted
+    assert_eq!(postern_events.events().len(), 2);
+
+    // Verify `require_auth_for_args` omitted `relayer` from the signed args (6 signed args, not 7)
+    assert_eq!(auths.len(), 1);
+    assert_eq!(auths[0].0, f.lender);
+}
+
+#[test]
+fn test_exit_with_tip_shortfall_rolls_back_tip_and_deposit() {
+    let f = setup();
+    let postern = PosternClient::new(&f.env, &f.postern_id);
+    let token_client = token::Client::new(&f.env, &f.token_id);
+    let pool = lending_fixture_wasm::Client::new(&f.env, &f.pool_id);
+    let relayer = Address::generate(&f.env);
+
+    // Borrower leaves 995 PUSD in pool; after 10 PUSD tip, lender net would be 985 < 990 floor!
+    pool.borrow(&f.borrower, &5_0000000);
+    let tk = ticket(&f.env, 72);
+    let func = Symbol::new(&f.env, "withdraw_available");
+    let args = withdraw_args(&f.env, &f.lender, 1_000_0000000);
+    let terms = ExitTerms {
+        token: f.token_id.clone(),
+        min_gain: 990_0000000,
+        cash_below: None,
+        code: f.pool_wasm_hash.clone(),
+        valid_until: 100_500,
+        ticket: tk.clone(),
+    };
+
+    let err = postern.try_exit_with_tip(&f.lender, &f.pool_id, &func, &args, &terms, &10_0000000, &relayer);
+    assert_eq!(err, Err(Ok(PosternError::GainBelowFloor)));
+    assert_eq!(token_client.balance(&f.lender), 0);
+    assert_eq!(token_client.balance(&relayer), 0);
+    assert_eq!(token_client.balance(&f.postern_id), 0);
+    assert_eq!(pool.deposit_of(&f.lender), 1_000_0000000);
+    assert!(!postern.is_used(&f.lender, &tk));
+}
+
+#[test]
+fn test_exit_with_tip_invalid_terms_and_overflow_rejected() {
+    let f = setup();
+    let postern = PosternClient::new(&f.env, &f.postern_id);
+    let relayer = Address::generate(&f.env);
+    let args = withdraw_args(&f.env, &f.lender, 100_0000000);
+    let terms = ExitTerms {
+        token: f.token_id.clone(),
+        min_gain: 100_0000000,
+        cash_below: None,
+        code: f.pool_wasm_hash.clone(),
+        valid_until: 100_500,
+        ticket: ticket(&f.env, 73),
+    };
+
+    // tip <= 0
+    assert_eq!(
+        postern.try_exit_with_tip(&f.lender, &f.pool_id, &symbol_short!("withdraw"), &args, &terms, &0, &relayer),
+        Err(Ok(PosternError::InvalidTerms))
+    );
+    assert_eq!(
+        postern.try_exit_with_tip(&f.lender, &f.pool_id, &symbol_short!("withdraw"), &args, &terms, &-5, &relayer),
+        Err(Ok(PosternError::InvalidTerms))
+    );
+    // relayer == postern_id / pool_id / signer
+    assert_eq!(
+        postern.try_exit_with_tip(&f.lender, &f.pool_id, &symbol_short!("withdraw"), &args, &terms, &10, &f.postern_id),
+        Err(Ok(PosternError::InvalidTerms))
+    );
+    assert_eq!(
+        postern.try_exit_with_tip(&f.lender, &f.pool_id, &symbol_short!("withdraw"), &args, &terms, &10, &f.pool_id),
+        Err(Ok(PosternError::InvalidTerms))
+    );
+    assert_eq!(
+        postern.try_exit_with_tip(&f.lender, &f.pool_id, &symbol_short!("withdraw"), &args, &terms, &10, &f.lender),
+        Err(Ok(PosternError::InvalidTerms))
+    );
+    // min_gain + tip overflow
+    assert_eq!(
+        postern.try_exit_with_tip(&f.lender, &f.pool_id, &symbol_short!("withdraw"), &args, &terms, &i128::MAX, &relayer),
+        Err(Ok(PosternError::BalanceOverflow))
+    );
+}
+
+#[test]
+fn test_fail_closed_invalid_addresses_on_exit_and_cancel() {
+    let f = setup();
+    let postern = PosternClient::new(&f.env, &f.postern_id);
+    let args = withdraw_args(&f.env, &f.lender, 100_0000000);
+    let base_terms = ExitTerms {
+        token: f.token_id.clone(),
+        min_gain: 100_0000000,
+        cash_below: None,
+        code: f.pool_wasm_hash.clone(),
+        valid_until: 100_500,
+        ticket: ticket(&f.env, 74),
+    };
+
+    // signer == self_addr
+    assert_eq!(
+        postern.try_exit(&f.postern_id, &f.pool_id, &symbol_short!("withdraw"), &args, &base_terms),
+        Err(Ok(PosternError::InvalidTerms))
+    );
+    // token == self_addr
+    let mut bad_token = base_terms.clone();
+    bad_token.token = f.postern_id.clone();
+    assert_eq!(
+        postern.try_exit(&f.lender, &f.pool_id, &symbol_short!("withdraw"), &args, &bad_token),
+        Err(Ok(PosternError::InvalidTerms))
+    );
+    // signer == target
+    assert_eq!(
+        postern.try_exit(&f.lender, &f.lender, &symbol_short!("withdraw"), &args, &base_terms),
+        Err(Ok(PosternError::InvalidTerms))
+    );
+    // cancel with signer == self_addr
+    assert_eq!(
+        postern.try_cancel(&f.postern_id, &ticket(&f.env, 75)),
+        Err(Ok(PosternError::InvalidTerms))
+    );
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn test_exit_with_tip_requires_signer_auth() {
+    let env = Env::default();
+    let postern_id = env.register(Postern, ());
+    let postern = PosternClient::new(&env, &postern_id);
+    let lender = Address::generate(&env);
+    let target = Address::generate(&env);
+    let token = Address::generate(&env);
+    let relayer = Address::generate(&env);
+    let terms = ExitTerms {
+        token,
+        min_gain: 100,
+        cash_below: None,
+        code: BytesN::from_array(&env, &[1; 32]),
+        valid_until: 100,
+        ticket: ticket(&env, 76),
+    };
+    let args = withdraw_args(&env, &lender, 100);
+    postern.exit_with_tip(&lender, &target, &symbol_short!("withdraw"), &args, &terms, &5, &relayer);
+}
+
+#[test]
+fn test_exact_max_ttl_boundary_and_storage_ttl_extensions() {
+    let f = setup();
+    let postern = PosternClient::new(&f.env, &f.postern_id);
+    let max_live_until = f.env.ledger().max_live_until_ledger();
+    let max_ttl = f.env.as_contract(&f.postern_id, || f.env.storage().max_ttl());
+
+    // Exact inclusive upper boundary: valid_until == max_live_until MUST succeed
+    let tk = ticket(&f.env, 77);
+    let args = withdraw_args(&f.env, &f.lender, 200_0000000);
+    let terms = ExitTerms {
+        token: f.token_id.clone(),
+        min_gain: 200_0000000,
+        cash_below: None,
+        code: f.pool_wasm_hash.clone(),
+        valid_until: max_live_until,
+        ticket: tk.clone(),
+    };
+    let gain = postern.exit(
+        &f.lender,
+        &f.pool_id,
+        &symbol_short!("withdraw"),
+        &args,
+        &terms,
+    );
+    assert_eq!(gain, 200_0000000);
+
+    // Verify instance TTL and persistent ticket TTL were actually extended to full max_ttl
+    let (inst_ttl, ticket_ttl) = f.env.as_contract(&f.postern_id, || {
+        let key = DataKey::Ticket(f.lender.clone(), tk.clone());
+        (
+            f.env.storage().instance().get_ttl(),
+            f.env.storage().persistent().get_ttl(&key),
+        )
+    });
+    assert_eq!(inst_ttl, max_ttl);
+    assert_eq!(ticket_ttl, max_ttl);
 }

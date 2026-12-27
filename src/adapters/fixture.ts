@@ -15,6 +15,8 @@ export interface FixtureExitParams {
   ticket: Uint8Array | string;
   /** `withdraw` (strict liquidity check) or `withdraw_available` (partial-fill, tests floor rollback). */
   method?: "withdraw" | "withdraw_available";
+  /** Optional permissionless relayer tip in token base units (`exit_with_tip` when > 0). */
+  relayerTip?: bigint;
   label?: string;
 }
 
@@ -42,6 +44,7 @@ export function buildFixtureExitInput(params: FixtureExitParams): BuildExitInput
       validUntil: params.validUntil,
       ticket: params.ticket,
     },
+    relayerTip: params.relayerTip,
     subInvocations: [
       {
         contractId: params.poolId,

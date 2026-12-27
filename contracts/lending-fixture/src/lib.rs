@@ -134,7 +134,7 @@ impl LendingFixture {
 
         let token_addr = Self::read_token(&env);
         let token_client = token::Client::new(&env, &token_addr);
-        token_client.transfer(&lender, &env.current_contract_address(), &amount);
+        token_client.transfer(&lender, env.current_contract_address(), &amount);
 
         let dep_key = DataKey::Deposit(lender);
         let prev: i128 = env.storage().persistent().get(&dep_key).unwrap_or(0);
@@ -206,7 +206,7 @@ impl LendingFixture {
 
         let token_addr = Self::read_token(&env);
         let token_client = token::Client::new(&env, &token_addr);
-        token_client.transfer(&borrower, &env.current_contract_address(), &amount);
+        token_client.transfer(&borrower, env.current_contract_address(), &amount);
 
         let next = prev - amount;
         env.storage().persistent().set(&debt_key, &next);
@@ -362,6 +362,7 @@ impl LendingFixture {
     }
 
     /// Admin-only upgrade on the fixture (never present on Postern itself) to test code-hash pinning.
+    #[allow(deprecated)]
     pub fn upgrade(env: Env, new_wasm_hash: BytesN<32>) {
         let admin = Self::read_admin(&env);
         admin.require_auth();

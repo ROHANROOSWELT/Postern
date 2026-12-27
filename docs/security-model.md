@@ -1,42 +1,56 @@
-# Postern · Security Model, Adversarial Test Results & Remaining Attack Surfaces
+# Postern · Security Model, Formal Invariants & Attack Surfaces
 
 > [!WARNING]
-> **Audit Status (Explicit Honesty):** Postern's smart contract ([`contracts/postern/src/lib.rs`](../contracts/postern/src/lib.rs)) has **NOT** undergone an independent third-party security audit yet. All evidence below reflects automated Rust Soroban tests (`cargo test --workspace`), TypeScript adversarial tests (`tests/security.test.ts`), and public Stellar Testnet executions. An independent audit is required before deploying with Mainnet capital.
+> **Audit Status:** Postern's smart contract ([`contracts/postern/src/lib.rs`](../contracts/postern/src/lib.rs)) has **NOT** undergone an independent third-party security audit yet. All evidence reflects automated Rust unit tests, 500 randomized `proptest` invariant runs, **46/46 (100%) `cargo-mutants` kill rate**, vendored Mainnet Blend V2.1 WASM tests, 72 TypeScript adversarial tests, and public Stellar Testnet executions. An independent audit is required before Mainnet capital deployment.
 
 ---
 
 ## 1. Core Security Properties (Immutable & Adminless)
 
-1. **Zero Custody & Zero Admin Keys:** Postern holds no funds, no admin role, no pause switch, no fee collector, and no upgrade entrypoint (`6.2 KB` immutable Wasm).
-2. **Fail-Closed Auth Binding:** `signer.require_auth()` cryptographically binds `(signer, target, func, args, terms)` plus nested target sub-invocations into a single detached `SorobanAuthorizationEntry`.
+1. **Zero Custody & Zero Admin Keys:** Postern holds no funds across transactions, no admin role, no pause switch, no protocol fee collector, and no upgrade entrypoint (`9,698` bytes immutable Wasm, `01c994d1…e26f`).
+2. **Fail-Closed Auth Binding (`exit` & `exit_with_tip`):** `exit()` calls `signer.require_auth()` binding `(signer, target, func, args, terms)`. `exit_with_tip()` calls `signer.require_auth_for_args((signer, target, func, args, terms, relayer_tip))`, leaving `relayer` unbound for permissionless keepers while binding a fixed `token.transfer(signer, self_addr, relayer_tip)` sub-invocation that is atomically forwarded to `relayer` in the same tx (`end balance == 0`).
 3. **Checks-Effects-Interactions (CEI):** `(signer, ticket)` is written as `TicketState::Used` in persistent storage **before** invoking `target`, blocking reentrancy while rolling back atomically on any failure.
-4. **Protocol 28/30 CAP-85 Double-Checked Code Pinning:** `target.executable()` resolves both direct Wasm contracts and CAP-85 `ExternalRef` beacons. Postern verifies the 32-byte Wasm hash both fail-fast before reading token balances **and again immediately before `env.invoke_contract`**.
-5. **Protocol 26 TTL-Bounded Durable Cancellation:** `cancel(signer, ticket)` writes `TicketState::Cancelled` to persistent storage and extends TTL to `env.storage().max_ttl()`. `exit()` rejects any `valid_until > env.ledger().max_live_until_ledger()`, guaranteeing no signed exit can ever outlive a cancellation.
+4. **Protocol 28/30 CAP-85 Double-Checked Code Pinning:** `target.executable()` resolves both direct Wasm contracts and CAP-85 `ExternalRef` beacons. Postern verifies the 32-byte Wasm hash fail-fast before reading token balances **and again immediately before `env.invoke_contract`**.
+5. **Protocol 26 TTL-Bounded Durable Cancellation:** `cancel(signer, ticket)` writes `TicketState::Cancelled` to persistent storage and extends TTL to `env.storage().max_ttl()`. `exit()`/`exit_with_tip()` reject any `valid_until > env.ledger().max_live_until_ledger()`, guaranteeing no signed exit can ever outlive a cancellation.
 
 ---
 
-## 2. Adversarial Threat Matrix & Automated Test Results
+## 2. Formal Invariants (`proptest` + Mutation Testing)
 
-Run all tests locally with `stellar contract build && cargo test --workspace && npm run test:ts` (requires Rust + `wasm32v1-none` target and `stellar-cli 30.1.0`).
+Verified across **500 randomized cases** (`contracts/postern/src/proptests.rs`), **46/46 killed mutants** (`cargo mutants -p postern`), and **vendored Stellar Mainnet Blend V2.1 WASM** (`vendor/blend_v2_mainnet.wasm`, SHA-256 `a41fc53d…`):
 
-| Threat / Attack Class | On-Chain / SDK Defense | Automated Test Coverage | Observed Result |
+| # | Formal Invariant | Enforced In | Automated Proof |
+| :-: | :--- | :--- | :--- |
+| **I1** | **Payout Floor Conservation:** `Ok(gain) => after_balance - before_balance >= terms.min_gain` (strictly *after* any `relayer_tip`) | `lib.rs` (`execute_exit`) | `prop_floor_zero_custody_rollback_and_finality`, `prop_exit_with_tip_zero_custody_and_net_floor`, `test_vendored_mainnet_blend_v2_wasm_silent_clamp_vs_postern_floor` |
+| **I2** | **Zero Custody Conservation:** `token.balance(&postern_id) == 0` before and after every `Ok` and `Err` | `lib.rs` (atomic tip forward) | `prop_floor_zero_custody_rollback_and_finality`, `prop_exit_with_tip_zero_custody_and_net_floor`, Testnet tx `2d4e5086…` |
+| **I3** | **Atomic Rollback Integrity:** Any `Err` preserves `is_used == false`, lender deposit, lender balance, and relayer balance identically | Soroban atomic revert + CEI | `prop_floor_zero_custody_rollback_and_finality`, `test_exit_with_tip_shortfall_rolls_back_tip_and_deposit`, `test_one_stroop_shortfall_rolls_back_cei_ticket_and_preserves_deposit` |
+| **I4** | **Ticket Finality:** Any `Used` or `Cancelled` ticket rejects permanently across `max_ttl` | `DataKey::Ticket` + `extend_persistent_to` | `prop_floor_zero_custody_rollback_and_finality`, `test_durable_cancellation_across_supported_lifetime`, `test_exact_max_ttl_boundary_and_storage_ttl_extensions` |
+| **I5** | **CAP-85 Code Integrity:** Any 1-bit difference in target Wasm hash or beacon swap returns `#7 CodeHashMismatch` | `verify_target_code` (double-checked) | `prop_code_hash_mismatch_always_rejected`, `test_cap85_external_ref_resolution_and_beacon_swap_rejected` |
+| **I6** | **Expiry & TTL Bound Safety:** `ledger > valid_until => #2 Expired`; `valid_until > max_live_until => #3 ExpiryExceedsMaxTtl` | `execute_exit` | `prop_expiry_and_ttl_boundaries`, `test_exact_expiry_boundary_inclusive_then_expired`, `test_exact_max_ttl_boundary_and_storage_ttl_extensions` |
+
+---
+
+## 3. Adversarial Threat Matrix
+
+Run all checks locally: `cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && npm run test:ts && npm run verify`.
+
+| Threat / Attack Class | Defense | Test Coverage | Result |
 | :--- | :--- | :--- | :---: |
-| **Tampered authorization bundles** *(modified signer, pool, func, minGain, codeHex, expiry, ticket, signature bytes)* | Ed25519 Soroban auth verification + exact arg/terms matching | `tests/security.test.ts` (9-mutation matrix) + `tests/sdk.test.ts` | ✅ Fail closed |
-| **Malicious relayer / recipient redirection** *(attempting to divert withdrawal to attacker)* | Auth binds `args` AND `min_gain` measures balance delta strictly on `signer` | `test_malicious_recipient_redirection_blocked_by_signer_balance_delta` (Rust) + `tests/security.test.ts` (Blend `to` swap) | ✅ Reverts `#10 GainBelowFloor` / rejected offline |
-| **Payout-floor violation / silent bad-debt haircut** *(1-stroop shortfall & 400 PUSD write-off)* | `after_balance - before_balance < min_gain` reverts atomically, preserving deposit & ticket | `test_one_stroop_shortfall_rolls_back_cei_ticket_and_preserves_deposit`, `test_floor_rollback_then_succeeds_after_repay` (Rust) + live Testnet write-off comparison | ✅ Reverts `#10`, ticket & deposit intact |
-| **Replay & concurrent double-submission** | Persistent `TicketState::Used` + relayer `inFlightKeys` per-ticket mutex & serialized `submissionChain` | `test_replay_rejected_after_success` (Rust) + `relayer-http.ts` mutex + live Testnet replay proof | ✅ Rejected `#5 TicketAlreadyUsed` |
-| **Self-reentry & CEI ticket lock** | CEI marks `TicketState::Used` before `invoke_contract`; `target == self_addr` rejected *(self-call tested; arbitrary third-party callback reentrancy is blocked by CEI)* | `test_non_wasm_target_and_self_reentry_targets_rejected_fail_closed` (Rust) | ✅ Rejected `#1 InvalidTerms` / `#6 InvalidTargetExecutable` |
-| **Cancellation races & durable cancellation** | Persistent `TicketState::Cancelled` extended to `max_ttl()`; watcher prechecks before send *(avoids fees when cancelled before submission; same-ledger inclusion races revert `#4`)* | `test_durable_cancellation_across_supported_lifetime`, `test_cancel_after_used_fails` (Rust) + `tests/security.test.ts` (cancel race) | ✅ Rejected `#4 TicketCancelled` |
-| **Exact expiry boundary & TTL overflow** | `ledger > valid_until` (`#2`), `valid_until > max_live_until_ledger()` (`#3`) | `test_exact_expiry_boundary_inclusive_then_expired`, `test_expiry_and_max_ttl_enforcement` (Rust) + `tests/security.test.ts` | ✅ Exact inclusive boundary enforced |
-| **Target Wasm upgrades & CAP-85 beacon swap** | Double-checked `target.executable()` resolution against pinned 32-byte `terms.code` | `test_code_hash_mismatch_and_target_upgrade_rejected`, `test_cap85_external_ref_resolution_and_beacon_swap_rejected` (Rust) + live Testnet CAP-85 proof | ✅ Rejected `#7 CodeHashMismatch` |
-| **Unauthorized execution / forged signer** | `signer.require_auth()` on both `exit()` and `cancel()` | `test_exit_requires_signer_auth`, `test_cancel_requires_signer_auth` (Rust) | ✅ Panics `Error(Auth, InvalidAction)` |
+| **Tampered auth bundles** *(signer, target, func, args, minGain, relayerTip, codeHex, expiry, ticket, sig)* | Ed25519 Soroban auth verification + exact arg/terms/tip matching | `tests/security.test.ts`, `tests/sdk.test.ts` (11-mutation matrix) | Pass |
+| **Recipient redirection** *(diverting withdrawal to attacker)* | Auth binds `args` AND `min_gain` measures delta strictly on `signer` | `test_malicious_recipient_redirection_blocked_by_signer_balance_delta` | Pass (`#10`) |
+| **Silent bad-debt haircut** *(Blend `apply_withdraw` clamping)* | Atomic rollback below `min_gain` preserves deposit & signed auth | `test_vendored_mainnet_blend_v2_wasm_silent_clamp_vs_postern_floor` + Testnet `891a51…` | Pass (`#10`) |
+| **Relayer tip theft / token stranding** *(tip to `self_addr`, `target`, `signer`, negative/overflow tip, tip breaching net floor)* | Fail-closed tip validation + net floor checked strictly after tip forward | `test_exit_with_tip_invalid_terms_and_overflow_rejected`, `test_exit_with_tip_shortfall_rolls_back_tip_and_deposit` | Pass (`#1`/`#9`/`#10`) |
+| **Replay & concurrent double-submission** | Persistent `TicketState::Used` + relayer per-ticket mutex & serialized queue | `test_replay_rejected_after_success`, `tests/relayer.test.ts` | Pass (`#5`) |
+| **Target Wasm upgrade / CAP-85 beacon swap** | Double-checked `target.executable()` vs pinned 32-byte `terms.code` | `prop_code_hash_mismatch_always_rejected`, Testnet `55d2f9…` | Pass (`#7`) |
+| **Forged Smart-Account (`__check_auth`) auth** | Real Soroban host auth delegation (no `mock_all_auths`) | `test_custom_smart_account_check_auth_interop_no_mock_auths` | Pass |
+| **Cancellation races & TTL expiry** | Durable `TicketState::Cancelled` extended to `max_ttl()` + watcher precheck | `test_durable_cancellation_across_supported_lifetime`, `tests/security.test.ts` | Pass (`#4`) |
 
 ---
 
-## 3. Remaining Attack Surfaces & Honest Limitations
+## 4. Remaining Attack Surfaces & Honest Limitations
 
-1. **Malicious or Non-Standard Token Contracts:** Postern trusts `terms.token.balance(&signer)` and `terms.token.balance(&target)` to behave as a standard SEP-41 / SAC asset. A malicious custom token that lies about `balance()` or charges hidden transfer fees could violate assumptions; users should only sign exits against canonical Stellar Asset Contracts (`USDC`, `EURC`, `XLM`) or audited SEP-41 tokens.
-2. **Single-Ledger Atomic Exploits:** `Early` mode (`cash_below`) runs on ledger-close transitions; if an exploit drains a lending pool inside a single ledger/transaction, no off-chain watcher can front-run that same transaction.
-3. **Relayer Liveness, Abuse Controls & Censorship:** An untrusted hosted relayer can **never steal funds** or violate `min_gain`, but it *can* choose not to submit an exit (liveness failure). Because signed exit bundles are portable secret-free JSON, users mitigate censorship by handing the same bundle to multiple relayers or running `npm run watch` themselves. The public hosted Testnet relayer hardens against griefing via explicit target contract (`BLEND_V2_TESTNET_POOL_ID`, `DEMO_POOL_ID`) and token (`terms.token`) allowlists, pre-persistence read-only preflight admission (rejecting non-retryable/cancelled/used bundles with `400` before touching disk or terminal history), bounded active queues (`250` total, `10` per signer), per-tx resource fee ceilings (`0.2 XLM`), durable rolling `5 XLM/24h` aggregate and `1 XLM/24h` per-signer sponsor caps, non-blocking read-only preflights decoupled from the fee-payer `submissionChain`, signed-field cash deduplication with bounded concurrency (`4`) and per-tick cash-read cap (`32`), round-robin `maxPreflightsPerTick` (`16`/tick) with exponential ledger backoff on retryable rejections, and proxy-secret authentication.
-4. **Cross-Position Collateral Side Effects:** On lending protocols where a withdrawal reduces health factor (e.g., `WithdrawCollateral`), Postern enforces the payout floor and code hash, not borrower liquidation safety—lenders with active debt should repay debt or leave sufficient collateral buffer before arming collateral withdrawals.
-5. **Unverified Independent Audit:** No external security firm has audited `contracts/postern` yet.
+1. **Malicious or Fee-on-Transfer Token Contracts:** Postern trusts `terms.token.balance()` and `transfer()` to follow standard SEP-41 / SAC semantics (`USDC`, `EURC`, `XLM`).
+2. **Single-Ledger Atomic Exploits:** Off-chain ledger-close watching (`Early` mode) cannot front-run a single-transaction atomic drain inside the same ledger.
+3. **Relayer Liveness:** An untrusted relayer cannot steal funds or violate `min_gain`, but can decline to submit a bundle. Mitigated by portable JSON bundles, `npm run watch` self-relaying, and permissionless `exit_with_tip` incentives.
+4. **Collateral Health Factor:** On `WithdrawCollateral`, Postern enforces payout floor and code hash, not borrower health factor.
+5. **Independent Audit Pending:** No external security firm has audited `contracts/postern` yet.

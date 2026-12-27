@@ -5,7 +5,7 @@ TypeScript / JavaScript SDK for **Postern** — immutable, adminless, pre-signed
 Sign a withdrawal **once** offline with a hard on-chain payout floor (`minGain`), optional Early-mode pool cash trigger (`cashBelow`), and CAP-85 pinned target Wasm hash. Any unrelated fee payer or hosted relayer can land it when your conditions are met—funds always settle directly to the lender's Stellar account.
 
 - **Live Testnet Web App:** https://postern-phi.vercel.app
-- **Live Testnet Contract:** `CBXSEN44U6VC7UXJWK46WWQQ7B5Z6DNUGS4AEGBDSYFK5H3MT5LWETQH`
+- **Live Testnet Contract (v2, byte-for-byte verified):** `CD36ARBPVS37JV6MFNICMOTOHFV5IPZXXT6JDOWCPGKJKBUH2QGXTCFZ`
 - **Public Cloud Relayer:** `https://postern-phi.vercel.app/api/relayer`
 - **GitHub Repository:** https://github.com/ROHANROOSWELT/Postern
 

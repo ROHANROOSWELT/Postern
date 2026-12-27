@@ -184,23 +184,25 @@ export async function runDeduplicatedLedgerTick(params: {
 
     if (cachedCash !== null) {
       const minGain = BigInt(item.bundle.terms.minGain);
+      const relayerTip = item.bundle.relayerTip ? BigInt(item.bundle.relayerTip) : 0n;
+      const requiredGross = minGain + relayerTip;
       const cashBelow =
         item.bundle.terms.cashBelow !== null
           ? BigInt(item.bundle.terms.cashBelow)
           : null;
 
       if (cashBelow === null) {
-        // Wait mode on direct-custody pool: skip simulation if pool cash < required minGain
-        if (cachedCash < minGain) {
+        // Wait mode on direct-custody pool: skip simulation if pool cash < required (minGain + relayerTip)
+        if (cachedCash < requiredGross) {
           skippedByCashCache += 1;
           params.onCashNotReady?.(item);
           continue;
         }
       } else {
         // Early mode: skip simulation if pool cash has not dropped below cashBelow,
-        // OR (for direct-custody pools) if pool cash is already below minGain
+        // OR (for direct-custody pools) if pool cash is already below requiredGross
         const belowMinOnDirectPool =
-          !isYieldVaultWaitExempt(item.bundle) && cachedCash < minGain;
+          !isYieldVaultWaitExempt(item.bundle) && cachedCash < requiredGross;
         if (cachedCash >= cashBelow || belowMinOnDirectPool) {
           skippedByCashCache += 1;
           params.onCashNotReady?.(item);

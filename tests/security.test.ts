@@ -184,4 +184,31 @@ describe("Adversarial security test suite", () => {
     expect(watcher.getStates()[0]?.status).toBe("expired");
     expect((mockServer as unknown as { sendTransaction: ReturnType<typeof vi.fn> }).sendTransaction).not.toHaveBeenCalled();
   });
+
+  it("rejects tampered relayerTip or stripped tip sub-invocation offline", async () => {
+    const lender = Keypair.random();
+    const built = buildBlendExit({
+      posternId: SAMPLE_POSTERN,
+      poolId: BLEND_V2_TESTNET_POOL_ID,
+      signer: lender.publicKey(),
+      asset: TESTNET_NATIVE_XLM_SAC_ID,
+      amount: 100_0000000n,
+      minGain: 98_0000000n,
+      relayerTip: 2_0000000n,
+      code: SAMPLE_CODE,
+      validUntil: 6_500_000,
+      ticket: randomBytes32Hex(),
+    });
+    const bundle = await signExit(built, lender);
+    expect(inspectBundleOffline(bundle).valid).toBe(true);
+
+    // Stripping relayerTip to pretend it's an `exit` call fails closed
+    const stripped = { ...bundle };
+    delete stripped.relayerTip;
+    expect(inspectBundleOffline(stripped).valid).toBe(false);
+
+    // Inflating relayerTip fails closed
+    const inflated = { ...bundle, relayerTip: "50000000" };
+    expect(inspectBundleOffline(inflated).valid).toBe(false);
+  });
 });

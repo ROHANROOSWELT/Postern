@@ -2,7 +2,7 @@
 
 use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, token, Address, BytesN,
-    Env, Executable, Symbol, Val, Vec,
+    Env, Executable, IntoVal, Symbol, Val, Vec,
 };
 
 /// Signed exit terms bound into the signer's Soroban authorization.
@@ -82,6 +82,19 @@ pub struct CancelReceipt {
     pub ledger: u32,
 }
 
+#[contractevent(topics = ["postern", "tip"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TipReceipt {
+    #[topic]
+    pub signer: Address,
+    #[topic]
+    pub relayer: Address,
+    pub token: Address,
+    pub relayer_tip: i128,
+    pub ticket: BytesN<32>,
+    pub ledger: u32,
+}
+
 /// Immutable, adminless Soroban withdrawal wrapper.
 ///
 /// Postern holds no admin key, no upgrade path, no token custody, and no authority
@@ -104,40 +117,26 @@ impl Postern {
 
     fn extend_instance_if_possible(env: &Env) {
         let max_ttl = env.storage().max_ttl();
-        if max_ttl > 0 {
-            let threshold = max_ttl / 2;
-            env.storage().instance().extend_ttl(threshold, max_ttl);
-        }
+        env.storage().instance().extend_ttl(max_ttl, max_ttl);
     }
 
     fn extend_persistent_to(env: &Env, key: &DataKey, desired_ttl: u32) {
         let max_ttl = env.storage().max_ttl();
         let extend_to = desired_ttl.min(max_ttl);
-        if extend_to > 0 {
-            env.storage()
-                .persistent()
-                .extend_ttl(key, extend_to, extend_to);
-        }
+        env.storage()
+            .persistent()
+            .extend_ttl(key, extend_to, extend_to);
     }
-}
 
-#[contractimpl]
-impl Postern {
-    /// Execute a pre-signed withdrawal on `target` subject to all signed `terms`.
-    ///
-    /// Any fee payer / source account may submit a transaction carrying `signer`'s
-    /// Soroban authorization entry for this invocation tree.
-    pub fn exit(
-        env: Env,
+    fn execute_exit(
+        env: &Env,
         signer: Address,
         target: Address,
         func: Symbol,
         args: Vec<Val>,
         terms: ExitTerms,
+        tip_spec: Option<(i128, Address)>,
     ) -> Result<i128, PosternError> {
-        // Bind signer, target, func, args, and terms into signer's Soroban auth entry.
-        signer.require_auth();
-
         // Fail closed on malformed addresses or non-positive thresholds.
         let self_addr = env.current_contract_address();
         if signer == self_addr
@@ -154,6 +153,19 @@ impl Postern {
             if cash_below <= 0 {
                 return Err(PosternError::InvalidTerms);
             }
+        }
+        if let Some((tip, ref fee_to)) = tip_spec {
+            if tip <= 0
+                || fee_to == &self_addr
+                || fee_to == &target
+                || fee_to == &signer
+            {
+                return Err(PosternError::InvalidTerms);
+            }
+            terms
+                .min_gain
+                .checked_add(tip)
+                .ok_or(PosternError::BalanceOverflow)?;
         }
 
         // Enforce expiry and ensure valid_until fits within the supported signature / TTL lifetime.
@@ -178,7 +190,7 @@ impl Postern {
         Self::verify_target_code(&target, &terms.code)?;
 
         // Read token balances prior to external target invocation.
-        let token_client = token::Client::new(&env, &terms.token);
+        let token_client = token::Client::new(env, &terms.token);
         let target_cash_before = if let Some(cash_below) = terms.cash_below {
             let cash = token_client.balance(&target);
             if cash >= cash_below {
@@ -194,8 +206,8 @@ impl Postern {
         // cannot reuse the ticket. Any error below reverts this write atomically.
         env.storage().persistent().set(&key, &TicketState::Used);
         let remaining_ttl = terms.valid_until.saturating_sub(ledger);
-        Self::extend_persistent_to(&env, &key, remaining_ttl);
-        Self::extend_instance_if_possible(&env);
+        Self::extend_persistent_to(env, &key, remaining_ttl);
+        Self::extend_instance_if_possible(env);
 
         // Re-verify target executable hash immediately before invocation so no external call
         // (including token.balance) occurred between the code check and target execution.
@@ -204,7 +216,16 @@ impl Postern {
         // Invoke target withdrawal.
         let _res: Val = env.invoke_contract(&target, &func, args);
 
-        // Enforce signer net asset payout floor.
+        // Optional permissionless zero-custody relayer tip:
+        // Signer pre-authorizes a fixed `token.transfer(signer, self_addr, tip)` independent of
+        // which relayer lands the tx, and Postern immediately forwards `tip` to `fee_to` in the
+        // same atomic transaction so end-of-tx contract custody remains strictly 0.
+        if let Some((tip, ref fee_to)) = tip_spec {
+            token_client.transfer(&signer, &self_addr, &tip);
+            token_client.transfer(&self_addr, fee_to, &tip);
+        }
+
+        // Enforce signer net asset payout floor (strictly after any relayer tip).
         let after_balance = token_client.balance(&signer);
         let gain = after_balance
             .checked_sub(before_balance)
@@ -214,6 +235,18 @@ impl Postern {
         }
 
         // Emit structured receipt event (includes min_gain and valid_until for direct verification).
+        if let Some((tip, fee_to)) = tip_spec {
+            TipReceipt {
+                signer: signer.clone(),
+                relayer: fee_to,
+                token: terms.token.clone(),
+                relayer_tip: tip,
+                ticket: terms.ticket.clone(),
+                ledger,
+            }
+            .publish(env);
+        }
+
         ExitReceipt {
             signer,
             target,
@@ -229,9 +262,59 @@ impl Postern {
             ticket: terms.ticket,
             ledger,
         }
-        .publish(&env);
+        .publish(env);
 
         Ok(gain)
+    }
+}
+
+#[contractimpl]
+impl Postern {
+    /// Execute a pre-signed withdrawal on `target` subject to all signed `terms` (0% fee).
+    ///
+    /// Any fee payer / source account may submit a transaction carrying `signer`'s
+    /// Soroban authorization entry for this invocation tree.
+    pub fn exit(
+        env: Env,
+        signer: Address,
+        target: Address,
+        func: Symbol,
+        args: Vec<Val>,
+        terms: ExitTerms,
+    ) -> Result<i128, PosternError> {
+        // Bind signer, target, func, args, and terms into signer's Soroban auth entry.
+        signer.require_auth();
+        Self::execute_exit(&env, signer, target, func, args, terms, None)
+    }
+
+    /// Execute a pre-signed withdrawal with a permissionless, zero-custody `relayer_tip`.
+    ///
+    /// Uses `require_auth_for_args` to bind `(signer, target, func, args, terms, relayer_tip)`
+    /// while leaving `relayer` unbound so any third-party keeper can land the exit and receive
+    /// `relayer_tip` atomically while the signer still receives strictly `>= terms.min_gain` net.
+    #[allow(clippy::too_many_arguments)]
+    pub fn exit_with_tip(
+        env: Env,
+        signer: Address,
+        target: Address,
+        func: Symbol,
+        args: Vec<Val>,
+        terms: ExitTerms,
+        relayer_tip: i128,
+        relayer: Address,
+    ) -> Result<i128, PosternError> {
+        signer.require_auth_for_args(
+            (&signer, &target, &func, &args, &terms, relayer_tip).into_val(&env),
+        );
+        Self::execute_exit(
+            &env,
+            signer,
+            target,
+            func,
+            args,
+            terms,
+            Some((relayer_tip, relayer)),
+        )
     }
 
     /// Durably cancel `ticket` for `signer` across the full supported signature lifetime.
@@ -293,3 +376,7 @@ impl Postern {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod proptests;
+#[cfg(test)]
+mod blend_mainnet_tests;

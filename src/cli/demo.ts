@@ -757,6 +757,91 @@ async function main() {
       `paying 600 PUSD after the 400 PUSD write-off and closing the remaining position.`,
   );
 
+  // 12c. VALIDATE PERMISSIONLESS ZERO-CUSTODY `exit_with_tip` (Step 10)
+  console.log(
+    "[postern-demo] Step 10: Validating permissionless zero-custody exit_with_tip (95 PUSD net floor + 5 PUSD keeper tip)...",
+  );
+  const TIP_DEPOSIT_AMT = 100_0000000n;
+  const TIP_NET_FLOOR = 95_0000000n;
+  const TIP_AMOUNT = 5_0000000n;
+  const tipMintTx = await invokeContract(server, deployer, tokenDeploy.contractId, "mint", [
+    Address.fromString(lender.publicKey()).toScVal(),
+    nativeToScVal(TIP_DEPOSIT_AMT, { type: "i128" }),
+  ]);
+  const tipDepTx = await invokeContract(server, lender, poolDeploy.contractId, "deposit", [
+    Address.fromString(lender.publicKey()).toScVal(),
+    nativeToScVal(TIP_DEPOSIT_AMT, { type: "i128" }),
+  ]);
+  if (tipMintTx.status !== "SUCCESS" || tipDepTx.status !== "SUCCESS") {
+    throw new Error("Setup mint/deposit for exit_with_tip validation failed");
+  }
+
+  const tipTicket = randomBytes32Hex();
+  const tipValidUntil = (await server.getLatestLedger()).sequence + 500;
+  const tipBundle = await signExit(
+    buildExit({
+      posternId: posternDeploy.contractId,
+      signer: lender.publicKey(),
+      target: poolDeploy.contractId,
+      func: "withdraw",
+      args: [
+        Address.fromString(lender.publicKey()).toScVal(),
+        nativeToScVal(TIP_DEPOSIT_AMT, { type: "i128" }),
+      ],
+      terms: {
+        token: tokenDeploy.contractId,
+        minGain: TIP_NET_FLOOR,
+        cashBelow: null,
+        code: resolvedPoolExec.wasmHashHex,
+        validUntil: tipValidUntil,
+        ticket: tipTicket,
+      },
+      relayerTip: TIP_AMOUNT,
+      label: "Permissionless relayer tip exit (95 PUSD net + 5 PUSD keeper tip)",
+      adapter: "lending-fixture",
+    }),
+    lender,
+  );
+  const tipOffline = inspectBundleOffline(tipBundle);
+  if (!tipOffline.valid) {
+    throw new Error(`Tip bundle offline check failed: ${tipOffline.errors.join("; ")}`);
+  }
+
+  const readBal = (addr: string) =>
+    readContract<bigint>(
+      server,
+      tokenDeploy.contractId,
+      "balance",
+      [Address.fromString(addr).toScVal()],
+      relayerB.publicKey(),
+    );
+  const [lenderBeforeTip, relayerBeforeTip, posternBeforeTip] = await Promise.all([
+    readBal(lender.publicKey()),
+    readBal(relayerB.publicKey()),
+    readBal(posternDeploy.contractId),
+  ]);
+
+  const tipLandRes = await tryLand(server, relayerB, tipBundle);
+  if (tipLandRes.status !== "landed") {
+    throw new Error(`Expected exit_with_tip to land, got ${JSON.stringify(tipLandRes)}`);
+  }
+  const [lenderAfterTip, relayerAfterTip, posternAfterTip] = await Promise.all([
+    readBal(lender.publicKey()),
+    readBal(relayerB.publicKey()),
+    readBal(posternDeploy.contractId),
+  ]);
+  if (
+    BigInt(lenderAfterTip) - BigInt(lenderBeforeTip) !== TIP_NET_FLOOR ||
+    BigInt(relayerAfterTip) - BigInt(relayerBeforeTip) !== TIP_AMOUNT ||
+    BigInt(posternAfterTip) !== 0n
+  ) {
+    throw new Error("exit_with_tip balance/custody invariant violated on Testnet!");
+  }
+  console.log(
+    `[postern-demo] exit_with_tip confirmed: tx=${tipLandRes.txHash} (ledger ${tipLandRes.ledger}), ` +
+      `lenderNet=+95 PUSD, relayerBTip=+5 PUSD, posternBalance=0 PUSD`,
+  );
+
   // 13. Assemble public evidence (strictly zero secrets)
   const evidence = {
     schemaVersion: 1,
@@ -930,6 +1015,25 @@ async function main() {
         signedExitBundle: earlyBundle,
         envelopeXdr: earlyLandRes.envelopeXdr,
         resultXdr: earlyLandRes.resultXdr,
+      },
+      permissionlessRelayerTip: {
+        ticketHex: tipTicket,
+        relayerTip: TIP_AMOUNT.toString(),
+        minGainNet: TIP_NET_FLOOR.toString(),
+        landedTxHash: tipLandRes.txHash,
+        landedLedger: tipLandRes.ledger,
+        landedFeePayer: tipLandRes.feePayer,
+        landedNetGain: tipLandRes.gain.toString(),
+        lenderBalanceBefore: BigInt(lenderBeforeTip).toString(),
+        lenderBalanceAfter: BigInt(lenderAfterTip).toString(),
+        relayerBalanceBefore: BigInt(relayerBeforeTip).toString(),
+        relayerBalanceAfter: BigInt(relayerAfterTip).toString(),
+        posternBalanceBefore: BigInt(posternBeforeTip).toString(),
+        posternBalanceAfter: BigInt(posternAfterTip).toString(),
+        signedExitBundle: tipBundle,
+        envelopeXdr: tipLandRes.envelopeXdr,
+        resultXdr: tipLandRes.resultXdr,
+        resultMetaXdr: tipLandRes.resultMetaXdr,
       },
     },
   };

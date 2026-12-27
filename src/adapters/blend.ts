@@ -94,6 +94,8 @@ export interface BlendExitParams {
   ticket: Uint8Array | string;
   /** Defaults to `BlendRequestType.Withdraw` (1). Also supports `WithdrawCollateral` (3). */
   requestType?: BlendRequestType.Withdraw | BlendRequestType.WithdrawCollateral;
+  /** Optional permissionless relayer tip in token base units (`exit_with_tip` when > 0). */
+  relayerTip?: bigint;
   label?: string;
 }
 
@@ -141,6 +143,7 @@ export function buildBlendExitInput(params: BlendExitParams): BuildExitInput {
       validUntil: params.validUntil,
       ticket: params.ticket,
     },
+    relayerTip: params.relayerTip,
     subInvocations: [
       {
         contractId: poolId,

@@ -30,6 +30,8 @@ export interface Sep56ExitBaseParams {
   validUntil: number;
   /** Unique 32-byte cancellation ticket scoped to `signer`. */
   ticket: Uint8Array | string;
+  /** Optional permissionless relayer tip in token base units (`exit_with_tip` when > 0). */
+  relayerTip?: bigint;
   label?: string;
 }
 
@@ -77,6 +79,7 @@ export function buildSep56WithdrawInput(params: Sep56WithdrawParams): BuildExitI
       validUntil: params.validUntil,
       ticket: params.ticket,
     },
+    relayerTip: params.relayerTip,
     subInvocations: [
       {
         contractId: params.vaultId,
@@ -127,6 +130,7 @@ export function buildSep56RedeemInput(params: Sep56RedeemParams): BuildExitInput
       validUntil: params.validUntil,
       ticket: params.ticket,
     },
+    relayerTip: params.relayerTip,
     subInvocations: [
       {
         contractId: params.vaultId,

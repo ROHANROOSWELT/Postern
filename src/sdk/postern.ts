@@ -8,6 +8,7 @@ import {
   TransactionBuilder,
   authorizeEntry,
   hash,
+  nativeToScVal,
   rpc,
   scValToNative,
   xdr,
@@ -65,27 +66,50 @@ export function buildExit(input: BuildExitInput): BuiltExit {
 
   const terms = normalizeExitTerms(input.terms);
   const termsScVal = encodeExitTerms(terms);
+  const relayerTip = input.relayerTip ?? 0n;
+  if (relayerTip < 0n) {
+    throw new Error(`relayerTip must be non-negative (got ${relayerTip})`);
+  }
 
-  const subSpecs: SubInvocationSpec[] = input.subInvocations ?? [
+  const baseSubSpecs: SubInvocationSpec[] = input.subInvocations ?? [
     {
       contractId: input.target,
       func: input.func,
       args: input.args,
     },
   ];
+  const subSpecs: SubInvocationSpec[] =
+    relayerTip > 0n
+      ? [
+          ...baseSubSpecs,
+          {
+            contractId: terms.token,
+            func: "transfer",
+            args: [
+              Address.fromString(input.signer).toScVal(),
+              Address.fromString(input.posternId).toScVal(),
+              nativeToScVal(relayerTip, { type: "i128" }),
+            ],
+          },
+        ]
+      : baseSubSpecs;
+
+  const rootFnName = relayerTip > 0n ? "exit_with_tip" : "exit";
+  const rootArgs: xdr.ScVal[] = [
+    Address.fromString(input.signer).toScVal(),
+    Address.fromString(input.target).toScVal(),
+    xdr.ScVal.scvSymbol(input.func),
+    xdr.ScVal.scvVec(input.args),
+    termsScVal,
+    ...(relayerTip > 0n ? [nativeToScVal(relayerTip, { type: "i128" })] : []),
+  ];
 
   const rootInvocation = new xdr.SorobanAuthorizedInvocation({
     function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
       new xdr.InvokeContractArgs({
         contractAddress: Address.fromString(input.posternId).toScAddress(),
-        functionName: "exit",
-        args: [
-          Address.fromString(input.signer).toScVal(),
-          Address.fromString(input.target).toScVal(),
-          xdr.ScVal.scvSymbol(input.func),
-          xdr.ScVal.scvVec(input.args),
-          termsScVal,
-        ],
+        functionName: rootFnName,
+        args: rootArgs,
       }),
     ),
     subInvocations: subSpecs.map(buildSubInvocation),
@@ -100,6 +124,7 @@ export function buildExit(input: BuildExitInput): BuiltExit {
     targetArgsXdr: input.args.map(encodeScValBase64),
     terms,
     termsScVal,
+    relayerTip,
     rootInvocation,
     rootInvocationXdr: rootInvocation.toXDR("base64"),
     label: input.label,
@@ -165,13 +190,17 @@ export async function signExit(
     },
     nonce: nonce.toString(),
     signatureExpirationLedger,
+    ...(built.relayerTip > 0n ? { relayerTip: built.relayerTip.toString() } : {}),
     authEntryXdr: signedEntry.toXDR("base64"),
     label: built.label,
     adapter: built.adapter,
   };
 }
 
-export function buildExitHostFunction(bundle: SignedExitBundle): xdr.HostFunction {
+export function buildExitHostFunction(
+  bundle: SignedExitBundle,
+  relayerAddress?: string,
+): xdr.HostFunction {
   const targetArgs = bundle.targetArgsXdr.map(decodeScValBase64);
   const termsScVal = encodeExitTerms({
     token: bundle.terms.token,
@@ -181,6 +210,28 @@ export function buildExitHostFunction(bundle: SignedExitBundle): xdr.HostFunctio
     validUntil: bundle.terms.validUntil,
     ticketHex: bundle.terms.ticketHex,
   });
+  const relayerTip = bundle.relayerTip ? BigInt(bundle.relayerTip) : 0n;
+
+  if (relayerTip > 0n) {
+    if (!relayerAddress) {
+      throw new Error("relayerAddress is required when building exit_with_tip host function");
+    }
+    return xdr.HostFunction.hostFunctionTypeInvokeContract(
+      new xdr.InvokeContractArgs({
+        contractAddress: Address.fromString(bundle.posternId).toScAddress(),
+        functionName: "exit_with_tip",
+        args: [
+          Address.fromString(bundle.signer).toScVal(),
+          Address.fromString(bundle.target).toScVal(),
+          xdr.ScVal.scvSymbol(bundle.func),
+          xdr.ScVal.scvVec(targetArgs),
+          termsScVal,
+          nativeToScVal(relayerTip, { type: "i128" }),
+          Address.fromString(relayerAddress).toScVal(),
+        ],
+      }),
+    );
+  }
 
   return xdr.HostFunction.hostFunctionTypeInvokeContract(
     new xdr.InvokeContractArgs({
@@ -270,7 +321,7 @@ export async function prepareExitTransaction(
 > {
   const account = await server.getAccount(feePayerPublicKey);
   const signedAuth = xdr.SorobanAuthorizationEntry.fromXDR(bundle.authEntryXdr, "base64");
-  const func = buildExitHostFunction(bundle);
+  const func = buildExitHostFunction(bundle, feePayerPublicKey);
 
   const tx = new TransactionBuilder(account, {
     fee: options.fee ?? "100000",
@@ -487,7 +538,7 @@ export async function tryLand(
     // Strictly bind a pre-simulated transaction to THIS bundle, THIS fee payer, and THIS
     // resource-fee ceiling before reusing it — never allow a mismatched prepared envelope
     // to submit a different exit or bypass `maxResourceFeeStroops`.
-    const expectedFuncXdr = buildExitHostFunction(bundle).toXDR("base64");
+    const expectedFuncXdr = buildExitHostFunction(bundle, feePayer.publicKey()).toXDR("base64");
     const op = tx.operations.length === 1 ? tx.operations[0] : undefined;
     const matchesBundle =
       op !== undefined &&
@@ -719,14 +770,17 @@ export function inspectBundleOffline(bundle: SignedExitBundle): BundleInspection
         errors.push(`Postern contract mismatch: ${posternAddr} !== ${bundle.posternId}`);
       }
       const fnName = invoke.functionName.toString();
-      if (fnName !== "exit") {
-        errors.push(`Root function must be 'exit', got '${fnName}'`);
+      const expectedTip = bundle.relayerTip ? BigInt(bundle.relayerTip) : 0n;
+      const expectedFnName = expectedTip > 0n ? "exit_with_tip" : "exit";
+      const expectedArgCount = expectedTip > 0n ? 6 : 5;
+      if (fnName !== expectedFnName) {
+        errors.push(`Root function must be '${expectedFnName}', got '${fnName}'`);
       }
       const args = invoke.args;
-      if (args.length !== 5) {
-        errors.push(`Expected 5 exit() args, got ${args.length}`);
+      if (args.length !== expectedArgCount) {
+        errors.push(`Expected ${expectedArgCount} ${expectedFnName}() args, got ${args.length}`);
       } else {
-        const [signerVal, targetVal, funcVal, targetArgsVal, termsVal] = args;
+        const [signerVal, targetVal, funcVal, targetArgsVal, termsVal, tipVal] = args;
         if (Address.fromScVal(signerVal!).toString() !== bundle.signer) {
           errors.push("exit() arg[0] signer mismatch");
         }
@@ -757,6 +811,12 @@ export function inspectBundleOffline(bundle: SignedExitBundle): BundleInspection
           decodedTerms.ticketHex !== bundle.terms.ticketHex
         ) {
           errors.push("exit() arg[4] ExitTerms mismatch with bundle JSON");
+        }
+        if (expectedTip > 0n) {
+          const decodedTip = BigInt(scValToNative(tipVal!));
+          if (decodedTip !== expectedTip) {
+            errors.push(`exit_with_tip() arg[5] relayerTip mismatch: ${decodedTip} !== ${expectedTip}`);
+          }
         }
       }
     }

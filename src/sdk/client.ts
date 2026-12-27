@@ -25,13 +25,13 @@ import type {
   TryLandResult,
 } from "./types.js";
 
-/** Live immutable, adminless Postern contract deployed on Stellar Testnet. */
+/** Live immutable, adminless Postern contract deployed on Stellar Testnet (v2 with exit_with_tip). */
 export const POSTERN_TESTNET_CONTRACT_ID =
-  "CBXSEN44U6VC7UXJWK46WWQQ7B5Z6DNUGS4AEGBDSYFK5H3MT5LWETQH";
+  "CD36ARBPVS37JV6MFNICMOTOHFV5IPZXXT6JDOWCPGKJKBUH2QGXTCFZ";
 
 /** Verified Wasm hash of the immutable Postern contract on Stellar Testnet. */
 export const POSTERN_TESTNET_WASM_HASH =
-  "bafe36ffccf61e5f4c2227916231125f757b0f79eb22fbdf0dc49bd1d87300f6";
+  "01c994d18d1ff779abb90e5bc584223c3b5afefc317fea469a0cfeec80a5e26f";
 
 /** Default signed exit lifetime (~24h at ~5s/ledger, matching the web UI's 24h cap). */
 export const DEFAULT_EXIT_EXPIRY_LEDGERS = 17_280;

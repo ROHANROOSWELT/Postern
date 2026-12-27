@@ -337,4 +337,51 @@ describe("Protocol adapters (Blend V2 and SEP-56)", () => {
     const missing = await client.getRelayedExitStatus("22".repeat(32));
     expect(missing).toBeNull();
   });
+
+  it("builds, signs, and verifies permissionless exit_with_tip bundles with unbound relayer address", async () => {
+    const lender = Keypair.random();
+    const keeperA = Keypair.random();
+    const keeperB = Keypair.random();
+    const built = buildFixtureExit({
+      posternId: SAMPLE_POSTERN,
+      poolId: SAMPLE_POOL,
+      signer: lender.publicKey(),
+      token: SAMPLE_TOKEN,
+      amount: 1_000_0000000n,
+      minGain: 990_0000000n,
+      relayerTip: 10_0000000n,
+      code: SAMPLE_CODE,
+      validUntil: 6_500_000,
+      ticket: randomBytes32Hex(),
+      method: "withdraw",
+    });
+    expect(built.relayerTip).toBe(10_0000000n);
+    const bundle = await signExit(built, lender);
+    expect(bundle.relayerTip).toBe("100000000");
+
+    const inspection = inspectBundleOffline(bundle);
+    expect(inspection.valid).toBe(true);
+    expect(inspection.signatureVerified).toBe(true);
+    // 2 sub-invocations: pool.withdraw + token.transfer(signer, postern, tip)
+    expect(inspection.subInvocationCount).toBe(2);
+
+    // Tampering relayerTip in bundle JSON MUST fail closed offline
+    const tampered = { ...bundle, relayerTip: "999999999" };
+    const badCheck = inspectBundleOffline(tampered);
+    expect(badCheck.valid).toBe(false);
+    expect(badCheck.errors.some((e) => e.includes("relayerTip mismatch"))).toBe(true);
+
+    // Same bundle builds valid 7-arg host functions for ANY unrelated keeper address
+    const { buildExitHostFunction } = await import("../src/sdk/postern.js");
+    const fnA = buildExitHostFunction(bundle, keeperA.publicKey());
+    const fnB = buildExitHostFunction(bundle, keeperB.publicKey());
+    expect(fnA.type).toBe("hostFunctionTypeInvokeContract");
+    expect(fnB.type).toBe("hostFunctionTypeInvokeContract");
+    if (fnA.type === "hostFunctionTypeInvokeContract" && fnB.type === "hostFunctionTypeInvokeContract") {
+      expect(fnA.invokeContract.functionName.toString()).toBe("exit_with_tip");
+      expect(fnA.invokeContract.args.length).toBe(7);
+      expect(Address.fromScVal(fnA.invokeContract.args[6]!).toString()).toBe(keeperA.publicKey());
+      expect(Address.fromScVal(fnB.invokeContract.args[6]!).toString()).toBe(keeperB.publicKey());
+    }
+  });
 });

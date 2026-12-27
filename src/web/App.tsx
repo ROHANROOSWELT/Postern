@@ -4,8 +4,10 @@ import {
   ArrowUpRight,
   Cpu,
   FileKey2,
+  Globe,
   Layers,
   Moon,
+  ShieldAlert,
   Sun,
   TerminalSquare,
   Wallet,
@@ -15,9 +17,11 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { LiquidityBackdrop } from "@/components/LiquidityBackdrop";
 import { DynamicStatusPill } from "@/components/DynamicStatusPill";
 import { WalletModal } from "@/components/WalletModal";
+import { AttackLabPage } from "@/pages/AttackLabPage";
 import { BlendEmbedPreviewPage } from "@/pages/BlendEmbedPreviewPage";
 import { ConsolePage } from "@/pages/ConsolePage";
 import { ExitsVerifierPage } from "@/pages/ExitsVerifierPage";
+import { MainnetInspectorPage } from "@/pages/MainnetInspectorPage";
 import { ProtocolPage } from "@/pages/ProtocolPage";
 import { ThemeProvider, useTheme } from "@/lib/theme";
 import {
@@ -44,6 +48,8 @@ const NAV_ITEMS: Array<{
 }> = [
   { id: "console", label: "Exit", mobileLabel: "Exit", icon: TerminalSquare },
   { id: "embed", label: "Blend Embed", mobileLabel: "Blend", icon: Layers },
+  { id: "attack", label: "Break It", mobileLabel: "Attack", icon: ShieldAlert },
+  { id: "mainnet", label: "Mainnet", mobileLabel: "Mainnet", icon: Globe },
   { id: "exits", label: "Activity", mobileLabel: "Activity", icon: FileKey2 },
   { id: "protocol", label: "How it works", mobileLabel: "Guide", icon: Cpu },
 ];
@@ -251,6 +257,8 @@ function PosternShell() {
           >
             {route === "console" ? <ConsolePage /> : null}
             {route === "embed" ? <BlendEmbedPreviewPage /> : null}
+            {route === "attack" ? <AttackLabPage /> : null}
+            {route === "mainnet" ? <MainnetInspectorPage /> : null}
             {route === "exits" ? <ExitsVerifierPage /> : null}
             {route === "protocol" ? <ProtocolPage /> : null}
           </motion.div>
@@ -283,7 +291,7 @@ function PosternShell() {
         >
           <nav
             aria-label="Mobile navigation"
-            className="grid grid-cols-4 items-center gap-1"
+            className="grid grid-cols-6 items-center gap-0.5"
           >
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
@@ -295,7 +303,7 @@ function PosternShell() {
                   onClick={() => setRoute(item.id)}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "relative flex min-h-11 min-w-18 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-full px-3 py-1.5 text-[11px] font-semibold transition-colors active:scale-95",
+                    "relative flex min-h-11 min-w-12 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-full px-2 py-1.5 text-[10px] font-semibold transition-colors active:scale-95",
                     active
                       ? "text-primary-foreground"
                       : "text-muted-foreground hover:text-foreground",

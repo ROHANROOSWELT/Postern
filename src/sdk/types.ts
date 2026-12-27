@@ -49,6 +49,12 @@ export interface BuildExitInput {
   args: xdr.ScVal[];
   terms: ExitTermsInput;
   /**
+   * Optional permissionless relayer tip (in token base units, paid strictly out of proceeds
+   * above `terms.minGain` via atomic zero-custody forwarding in `exit_with_tip`).
+   * Defaults to `0n` (uses 0%-fee `exit`).
+   */
+  relayerTip?: bigint;
+  /**
    * Optional explicit sub-invocation tree for `signer` under `postern.exit`.
    * Defaults to a single sub-invocation `[target.func(...args)]`, which matches
    * standard lending withdrawals where `target` calls `signer.require_auth()`.
@@ -67,6 +73,7 @@ export interface BuiltExit {
   targetArgsXdr: string[];
   terms: NormalizedExitTerms;
   termsScVal: xdr.ScVal;
+  relayerTip: bigint;
   rootInvocation: xdr.SorobanAuthorizedInvocation;
   rootInvocationXdr: string;
   label?: string;
@@ -103,6 +110,8 @@ export interface SignedExitBundle {
   };
   nonce: string;
   signatureExpirationLedger: number;
+  /** Optional permissionless relayer tip in token base units (`exit_with_tip` when > 0). */
+  relayerTip?: string;
   /** Base64-encoded SorobanAuthorizationEntry XDR — portable, byte-identical across any fee payer. */
   authEntryXdr: string;
   label?: string;
