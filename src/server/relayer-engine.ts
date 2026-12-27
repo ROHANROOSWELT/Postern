@@ -1,4 +1,4 @@
-import { BLEND_V2_TESTNET_POOL_ID } from "../adapters/blend.js";
+import { BLEND_V2_1_TESTNET_POOL_ID } from "../adapters/blend.js";
 import { DEMO_POOL_WASM_HASH } from "../demo-network.js";
 import type { SignedExitBundle } from "../sdk/types.js";
 
@@ -102,14 +102,14 @@ export async function runDeduplicatedLedgerTick(params: {
   // Security: NEVER trust unsigned JSON `bundle.adapter` to bypass cash deduplication on
   // direct-custody pools! Determine direct-custody status from cryptographically signed
   // invocation fields (`target`, `func`, `terms.codeHex`):
-  //   - Blend V2 (`target === BLEND_V2_TESTNET_POOL_ID` or `func === "submit"`) and
+  //   - Blend v2.1 (`target === BLEND_V2_1_TESTNET_POOL_ID` or `func === "submit"`) and
   //     LendingFixture (`terms.codeHex === DEMO_POOL_WASM_HASH`) ALWAYS use cash dedup,
   //     even if `bundle.adapter` is omitted or spoofed.
   //   - Yield-allocating SEP-56 vaults (`func === "redeem"`, or `adapter === "sep-56"` on
   //     a non-Blend, non-fixture target) may hold idle cash in underlying strategies, so
   //     Wait-mode SEP-56 exits bypass the idle-cash skip (bounded by `maxPreflightsPerTick`).
   const isKnownDirectPool = (bundle: SignedExitBundle): boolean =>
-    bundle.target === BLEND_V2_TESTNET_POOL_ID ||
+    bundle.target === BLEND_V2_1_TESTNET_POOL_ID ||
     bundle.func === "submit" ||
     bundle.terms.codeHex.toLowerCase() === DEMO_POOL_WASM_HASH.toLowerCase();
 

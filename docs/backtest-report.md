@@ -1,4 +1,4 @@
-# Postern · Historical Blend V2.1 Exit Backtesting Report
+# Postern · Historical Blend v2.1 Exit Backtesting Report
 
 *Reproducible Stellar Mainnet reserve analysis & simulated Postern Wait / Early exit backtest across **5,487 observed hourly reserve readings** (`1,829` per asset across `USDC`, `EURC`, `XLM`, spanning Oct 9 17:00 – Dec 24 23:00 UTC with `2` missing hours per asset).*
 
@@ -14,9 +14,9 @@
 ## 1. Observed Stellar Mainnet Reserve Data (Facts Only)
 
 Dataset files:
-- [`docs/evidence/blend-v21-usdc-hourly-full.csv`](evidence/blend-v21-usdc-hourly-full.csv) (`1,829` hours)
-- [`docs/evidence/blend-v21-eurc-hourly-full.csv`](evidence/blend-v21-eurc-hourly-full.csv) (`1,829` hours)
-- [`docs/evidence/blend-v21-xlm-hourly-full.csv`](evidence/blend-v21-xlm-hourly-full.csv) (`1,829` hours)
+- [`docs/evidence/blend-v2.11-usdc-hourly-full.csv`](evidence/blend-v2.11-usdc-hourly-full.csv) (`1,829` hours)
+- [`docs/evidence/blend-v2.11-eurc-hourly-full.csv`](evidence/blend-v2.11-eurc-hourly-full.csv) (`1,829` hours)
+- [`docs/evidence/blend-v2.11-xlm-hourly-full.csv`](evidence/blend-v2.11-xlm-hourly-full.csv) (`1,829` hours)
 - Full structured output: [`docs/evidence/blend-backtest-results.json`](evidence/blend-backtest-results.json)
 
 | Blend Fixed v2.1 Reserve | Observed Hours | Supply Range (Native Units) | Min Observed Cash | Peak Utilization | Hours `>= 90%` | Hours `>= 95%` | Hours `>= 99%` | Distinct `>= 95%` Episodes |
@@ -149,7 +149,7 @@ Unlike utilization triggers, the deployed `contracts/postern` contract checks **
 
 ## 4. Simulated Bad-Debt Payout Floor Comparison (`min_gain = 99%`)
 
-Grounded in Blend V2's verified `apply_withdraw` clamping behavior ([`actions.rs:312`](https://github.com/blend-capital/blend-contracts-v2/blob/main/pool/src/pool/actions.rs#L312)) and our live Testnet 400 PUSD write-off proof (`891a5135…7aea9f6`), modeled on a `$10,000 USDC` exit with a `$9,900` floor *(note: refusing a haircutted withdrawal preserves the lender's share position rather than locking in the loss immediately, but does not by itself restore the impaired pool claim unless backstop/recovery restores `b_rate`)*:
+Grounded in Blend v2.1's verified `apply_withdraw` clamping behavior ([`actions.rs:312`](https://github.com/blend-capital/blend-contracts-v2/blob/main/pool/src/pool/actions.rs#L312)) and our live Testnet 400 PUSD write-off proof (`891a5135…7aea9f6`), modeled on a `$10,000 USDC` exit with a `$9,900` floor *(note: refusing a haircutted withdrawal preserves the lender's share position rather than locking in the loss immediately, but does not by itself restore the impaired pool claim unless backstop/recovery restores `b_rate`)*:
 
 | Bad-Debt `b_rate` Haircut | Plain Pre-Signed Withdrawal | Postern (`min_gain = $9,900`) | Loss Prevented |
 | :---: | :--- | :--- | ---: |

@@ -197,7 +197,7 @@ export function ProtocolPage() {
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-4">
           <span className="text-xs text-muted-foreground">
-            Compatible with Blend V2, SEP-56 vaults, and LendingFixture pools
+            Compatible with Blend v2.1, SEP-56 vaults, and LendingFixture pools
           </span>
           <LiquidActionButton
             liquid

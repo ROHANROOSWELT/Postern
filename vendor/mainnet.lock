@@ -1,7 +1,7 @@
-# Vendored unmodified Stellar Mainnet WASM lockfile (read-only public RPC fetch)
-contract_id=CAJJZSGMMM3PD7N33TAPHGBUGTB43OC73HVIK2L2G6BNGGGYOSSYBXBD
+# Vendored unmodified Stellar Mainnet Blend v2.1 WASM lockfile (read-only public RPC fetch)
+contract_id=CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO
 name=blend_fixed_v2_1_pool
 network=mainnet
-wasm_file=vendor/blend_v2_mainnet.wasm
+wasm_file=vendor/blend_v2_1_mainnet.wasm
 wasm_sha256=a41fc53d6753b6c04eb15b021c55052366a4c8e0e21bc72700f461264ec1350e
 wasm_bytes=57328

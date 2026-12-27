@@ -15,10 +15,10 @@ use soroban_sdk::{
 use crate::tests::{lending_fixture_wasm, test_token_wasm};
 
 /// Real unmodified Stellar Mainnet Blend V2.1 Fixed Pool WASM
-/// (`CAJJZSGMMM3PD7N33TAPHGBUGTB43OC73HVIK2L2G6BNGGGYOSSYBXBD`, sha256 `a41fc53d...`).
+/// (`CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO`, sha256 `a41fc53d...`).
 #[allow(clippy::too_many_arguments)]
-mod blend_v2_mainnet_wasm {
-    soroban_sdk::contractimport!(file = "../../vendor/blend_v2_mainnet.wasm");
+mod blend_v2_1_mainnet_wasm {
+    soroban_sdk::contractimport!(file = "../../vendor/blend_v2_1_mainnet.wasm");
 }
 
 const EXPECTED_MAINNET_BLEND_WASM_SHA256: [u8; 32] = [
@@ -36,19 +36,19 @@ impl MockSep40Oracle {
         7
     }
 
-    pub fn lastprice(env: Env, asset: blend_v2_mainnet_wasm::Asset) -> Option<blend_v2_mainnet_wasm::PriceData> {
+    pub fn lastprice(env: Env, asset: blend_v2_1_mainnet_wasm::Asset) -> Option<blend_v2_1_mainnet_wasm::PriceData> {
         let price = env
             .storage()
             .instance()
-            .get::<blend_v2_mainnet_wasm::Asset, i128>(&asset)
+            .get::<blend_v2_1_mainnet_wasm::Asset, i128>(&asset)
             .unwrap_or(1_0000000);
-        Some(blend_v2_mainnet_wasm::PriceData {
+        Some(blend_v2_1_mainnet_wasm::PriceData {
             price,
             timestamp: env.ledger().timestamp(),
         })
     }
 
-    pub fn set_price(env: Env, asset: blend_v2_mainnet_wasm::Asset, price: i128) {
+    pub fn set_price(env: Env, asset: blend_v2_1_mainnet_wasm::Asset, price: i128) {
         env.storage().instance().set(&asset, &price);
     }
 }
@@ -127,7 +127,7 @@ impl CustomAccountInterface for CustomSmartAccount {
 /// 3. Once liquidity is restored, the exact same Postern exit lands cleanly and pays the lender
 ///    (and permissionless `exit_with_tip` pays the keeper with 0 end-of-tx contract custody).
 #[test]
-fn test_vendored_mainnet_blend_v2_wasm_silent_clamp_vs_postern_floor() {
+fn test_vendored_mainnet_blend_v2_1_wasm_silent_clamp_vs_postern_floor() {
     let env = Env::default();
     env.mock_all_auths_allowing_non_root_auth();
     env.ledger().with_mut(|li| {
@@ -146,7 +146,7 @@ fn test_vendored_mainnet_blend_v2_wasm_silent_clamp_vs_postern_floor() {
     // 1. Upload & verify exact SHA-256 of the vendored Stellar Mainnet Blend V2.1 WASM
     let blend_wasm_hash = env
         .deployer()
-        .upload_contract_wasm(blend_v2_mainnet_wasm::WASM);
+        .upload_contract_wasm(blend_v2_1_mainnet_wasm::WASM);
     assert_eq!(
         blend_wasm_hash.to_array(),
         EXPECTED_MAINNET_BLEND_WASM_SHA256,
@@ -188,12 +188,12 @@ fn test_vendored_mainnet_blend_v2_wasm_silent_clamp_vs_postern_floor() {
     );
 
     // Set oracle prices: USDC = $1.00, XLM = $1.00 (7 decimals)
-    oracle.set_price(&blend_v2_mainnet_wasm::Asset::Stellar(usdc_id.clone()), &1_0000000);
-    oracle.set_price(&blend_v2_mainnet_wasm::Asset::Stellar(xlm_id.clone()), &1_0000000);
+    oracle.set_price(&blend_v2_1_mainnet_wasm::Asset::Stellar(usdc_id.clone()), &1_0000000);
+    oracle.set_price(&blend_v2_1_mainnet_wasm::Asset::Stellar(xlm_id.clone()), &1_0000000);
 
     // 2. Deploy the REAL unmodified Mainnet Blend V2.1 pool contract
     let blend_id = env.register(
-        blend_v2_mainnet_wasm::WASM,
+        blend_v2_1_mainnet_wasm::WASM,
         (
             admin.clone(),
             SorobanString::from_str(&env, "Mainnet Blend V2.1 Replay"),
@@ -205,9 +205,9 @@ fn test_vendored_mainnet_blend_v2_wasm_silent_clamp_vs_postern_floor() {
             blnd_id.clone(),
         ),
     );
-    let blend = blend_v2_mainnet_wasm::Client::new(&env, &blend_id);
+    let blend = blend_v2_1_mainnet_wasm::Client::new(&env, &blend_id);
 
-    let reserve_cfg = |index: u32| blend_v2_mainnet_wasm::ReserveConfig {
+    let reserve_cfg = |index: u32| blend_v2_1_mainnet_wasm::ReserveConfig {
         index,
         decimals: 7,
         c_factor: 9_000_000,   // 90%
@@ -238,7 +238,7 @@ fn test_vendored_mainnet_blend_v2_wasm_silent_clamp_vs_postern_floor() {
     usdc.mint(&borrower, &100_0000000); // small buffer for interest on repay
 
     let mut supply_reqs = Vec::new(&env);
-    supply_reqs.push_back(blend_v2_mainnet_wasm::Request {
+    supply_reqs.push_back(blend_v2_1_mainnet_wasm::Request {
         address: usdc_id.clone(),
         amount: 1_000_0000000,
         request_type: 0, // Supply
@@ -246,12 +246,12 @@ fn test_vendored_mainnet_blend_v2_wasm_silent_clamp_vs_postern_floor() {
     blend.submit(&lender, &lender, &lender, &supply_reqs);
 
     let mut borrow_reqs = Vec::new(&env);
-    borrow_reqs.push_back(blend_v2_mainnet_wasm::Request {
+    borrow_reqs.push_back(blend_v2_1_mainnet_wasm::Request {
         address: xlm_id.clone(),
         amount: 2_000_0000000,
         request_type: 2, // SupplyCollateral
     });
-    borrow_reqs.push_back(blend_v2_mainnet_wasm::Request {
+    borrow_reqs.push_back(blend_v2_1_mainnet_wasm::Request {
         address: usdc_id.clone(),
         amount: 600_0000000,
         request_type: 4, // Borrow
@@ -266,7 +266,7 @@ fn test_vendored_mainnet_blend_v2_wasm_silent_clamp_vs_postern_floor() {
     // 3. Build Postern exit pinned to REAL Mainnet Blend V2.1 WASM hash (min_gain = 990 USDC)
     let postern = PosternClient::new(&env, &postern_id);
     let mut withdraw_reqs = Vec::new(&env);
-    withdraw_reqs.push_back(blend_v2_mainnet_wasm::Request {
+    withdraw_reqs.push_back(blend_v2_1_mainnet_wasm::Request {
         address: usdc_id.clone(),
         amount: 1_000_0000000,
         request_type: 1, // Withdraw
@@ -297,7 +297,7 @@ fn test_vendored_mainnet_blend_v2_wasm_silent_clamp_vs_postern_floor() {
 
     // 4. Borrower repays 600 USDC -> pool cash restored to 1,000 USDC
     let mut repay_reqs = Vec::new(&env);
-    repay_reqs.push_back(blend_v2_mainnet_wasm::Request {
+    repay_reqs.push_back(blend_v2_1_mainnet_wasm::Request {
         address: usdc_id.clone(),
         amount: 600_0000000,
         request_type: 5, // Repay

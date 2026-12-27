@@ -98,7 +98,7 @@ def generate_hero_comparison():
     ax.text(
         0.05,
         0.725,
-        "Sign once offline. Any relayer lands your exit on unmodified Blend V2 & SEP-56 pools — or it reverts atomically.",
+        "Sign once offline. Any relayer lands your exit on unmodified Blend v2.1 & SEP-56 pools — or it reverts atomically.",
         color=MUTED,
         fontsize=14,
         va="center",
@@ -154,7 +154,7 @@ def generate_hero_comparison():
         0.075,
         0.295,
         "After a 400 PUSD bad-debt write-off (same starting state as\n"
-        "Blend V2 apply_withdraw clamping), an ordinary pre-signed\n"
+        "Blend v2.1 apply_withdraw clamping), an ordinary pre-signed\n"
         "withdrawal executes at 600 PUSD and burns 100% of shares.",
         color=MUTED,
         fontsize=11,
@@ -244,7 +244,7 @@ def generate_hero_comparison():
     # Bottom Proof Strip (3 verified real facts)
     add_box(ax, 0.05, 0.055, 0.90, 0.10, fc=CARD, ec=BORDER, lw=1.2, r=0.02)
     stats = [
-        (0.08, "LIVE UNMODIFIED BLEND V2", "tx ee93f109…0d222 · +4 XLM · Zero vault migration"),
+        (0.08, "LIVE UNMODIFIED BLEND v2.1", "tx cf3b3220…c3b66 · +4 XLM · Zero vault migration"),
         (0.39, "BYTE-IDENTICAL RETRY PROOF", "Fail 533b7d… → Different relayer lands e01c6d… (+1k PUSD)"),
         (0.71, "VERIFIED + 100% MUTANTS", "npm run verify · 103 Tests · 46/46 Mutants"),
     ]

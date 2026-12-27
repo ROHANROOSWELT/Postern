@@ -3,12 +3,12 @@ import fs from "node:fs";
 import path from "node:path";
 
 /**
- * Reproducible Stellar DeFi / Blend V2 TAM & Postern Relayer Unit-Economics snapshot.
+ * Reproducible Stellar DeFi / Blend v2.1 TAM & Postern Relayer Unit-Economics snapshot.
  * Queries public DefiLlama APIs + Stellar Testnet Horizon tx fees.
  * Usage: node scripts/market/stellar-tam.mjs [output.json]
  */
 
-const BLEND_TX = "e58503306e408c2fc296969c1e9ed403864fb75241ca016ade54669c7d38b4aa";
+const BLEND_TX = "cf3b3220d21056d8b7764da48de711bb9063e1a4c02a7b94bbc852e2573c3b66";
 const AZURE_TX = "133f2aded92738a32b2117a6ca6897dafe35d948670f28a9d093a4033811f6ca";
 
 const [chainsRes, protocolsRes, yieldsRes, blendTxRes, azureTxRes] = await Promise.all([
@@ -55,7 +55,7 @@ const stellarLendingAndVaultProtocols = protocols
   .filter((p) => p.stellarTvlUsd > 0)
   .sort((a, b) => b.stellarTvlUsd - a.stellarTvlUsd);
 
-const blendV2Reserves = yieldsData
+const blendV21Reserves = yieldsData
   .filter(
     (p) =>
       (p.chain || "").toLowerCase() === "stellar" &&
@@ -70,8 +70,8 @@ const blendV2Reserves = yieldsData
   }))
   .sort((a, b) => b.tvlUsd - a.tvlUsd);
 
-const blendV2Protocol = stellarLendingAndVaultProtocols.find((p) => p.slug === "blend-pools-v2");
-const blendV2ReservesSumUsd = blendV2Reserves.reduce((acc, r) => acc + r.tvlUsd, 0);
+const blendV21Protocol = stellarLendingAndVaultProtocols.find((p) => p.slug === "blend-pools-v2");
+const blendV21ReservesSumUsd = blendV21Reserves.reduce((acc, r) => acc + r.tvlUsd, 0);
 
 const snapshot = {
   queriedAtUtc: new Date().toISOString(),
@@ -82,26 +82,26 @@ const snapshot = {
     horizonTestnet: "https://horizon-testnet.stellar.org",
   },
   notes: [
-    "Protocol TVLs across Lending, Yield Aggregators, Risk Curators, and Capital Allocators are NOT additive because curators/aggregators (e.g. Gami Labs, DeFindex, Upshift) allocate capital into underlying Blend Pools V2 reserves.",
-    "Postern targets unmodified Blend Pools V2 ($94.9M+ direct TVL) and any unmodified SEP-56 tokenized vault.",
+    "Protocol TVLs across Lending, Yield Aggregators, Risk Curators, and Capital Allocators are NOT additive because curators/aggregators (e.g. Gami Labs, DeFindex, Upshift) allocate capital into underlying Blend v2.1 Pools reserves.",
+    "Postern targets unmodified Blend v2.1 Pools ($94.9M+ direct TVL) and any unmodified SEP-56 tokenized vault.",
   ],
   stellarChainDeFiTvlUsd: Math.round(stellarChain?.tvl ?? 0),
-  blendPoolsV2TvlUsd: blendV2Protocol?.stellarTvlUsd ?? blendV2ReservesSumUsd,
-  blendPoolsV2ShareOfStellarDeFiPct:
-    stellarChain?.tvl && blendV2Protocol?.stellarTvlUsd
-      ? Number(((blendV2Protocol.stellarTvlUsd / stellarChain.tvl) * 100).toFixed(2))
+  blendPoolsV21TvlUsd: blendV21Protocol?.stellarTvlUsd ?? blendV21ReservesSumUsd,
+  blendPoolsV21ShareOfStellarDeFiPct:
+    stellarChain?.tvl && blendV21Protocol?.stellarTvlUsd
+      ? Number(((blendV21Protocol.stellarTvlUsd / stellarChain.tvl) * 100).toFixed(2))
       : null,
-  blendV2Reserves,
+  blendV21Reserves,
   stellarLendingAndVaultProtocols,
   measuredRelayerUnitEconomics: {
-    liveBlendV2ExitTx: BLEND_TX,
-    liveBlendV2FeeStroops: blendTx ? Number(blendTx.fee_charged) : 61863,
-    liveBlendV2FeeXlm: blendTx ? Number(blendTx.fee_charged) / 1e7 : 0.0061863,
+    liveBlendV21ExitTx: BLEND_TX,
+    liveBlendV21FeeStroops: blendTx ? Number(blendTx.fee_charged) : 44751,
+    liveBlendV21FeeXlm: blendTx ? Number(blendTx.fee_charged) / 1e7 : 0.0044751,
     liveAzureRelayedExitTx: AZURE_TX,
     liveAzureRelayedFeeStroops: azureTx ? Number(azureTx.fee_charged) : 36745,
     liveAzureRelayedFeeXlm: azureTx ? Number(azureTx.fee_charged) / 1e7 : 0.0036745,
     costFor10000BlendExitsXlm: Number(
-      (((blendTx ? Number(blendTx.fee_charged) : 61863) / 1e7) * 10000).toFixed(2),
+      (((blendTx ? Number(blendTx.fee_charged) : 44751) / 1e7) * 10000).toFixed(2),
     ),
     measuredAzureVmRelayerRamMb: 93,
     idleRpcCallsPerMinute: 0,

@@ -3,8 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { Address, Keypair, rpc, scValToNative } from "@stellar/stellar-sdk";
 import {
-  BLEND_V2_TESTNET_POOL_ID,
-  BLEND_V2_TESTNET_RESERVE_TOKEN_IDS,
+  BLEND_V2_1_TESTNET_POOL_ID,
+  BLEND_V2_1_TESTNET_RESERVE_TOKEN_IDS,
 } from "../adapters/blend.js";
 import { DEMO_POOL_ID, DEMO_TOKEN_ID } from "../demo-network.js";
 import {
@@ -61,7 +61,7 @@ function parseCsvEnv(raw: string | undefined, fallback: string[], lowercase = fa
 const ALLOWED_POSTERN_ID =
   process.env.POSTERN_CONTRACT_ID?.trim() || POSTERN_TESTNET_CONTRACT_ID;
 const ALLOWED_TARGET_IDS = parseCsvEnv(process.env.POSTERN_ALLOWED_TARGETS, [
-  BLEND_V2_TESTNET_POOL_ID,
+  BLEND_V2_1_TESTNET_POOL_ID,
   DEMO_POOL_ID,
 ]);
 const ALLOWED_TARGET_WASM_HASHES = parseCsvEnv(
@@ -70,7 +70,7 @@ const ALLOWED_TARGET_WASM_HASHES = parseCsvEnv(
   true,
 );
 const ALLOWED_TOKEN_IDS = parseCsvEnv(process.env.POSTERN_ALLOWED_TOKENS, [
-  ...BLEND_V2_TESTNET_RESERVE_TOKEN_IDS,
+  ...BLEND_V2_1_TESTNET_RESERVE_TOKEN_IDS,
   DEMO_TOKEN_ID,
 ]);
 const TRUST_PROXY = process.env.POSTERN_TRUST_PROXY === "true";

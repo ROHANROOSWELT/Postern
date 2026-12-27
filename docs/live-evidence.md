@@ -16,9 +16,9 @@ Postern at `CDYP4O2PM4GH57BZM3VELK44GIUWL2UFXBKSYIGTB62EDH3YX622MLBQ` ran Wasm h
 
 The authorization entry in both submitted envelopes is byte-identical. An ordinary withdrawal from the empty pool failed preflight, and replay after payout also failed preflight. [Saved envelopes, outcomes, and diagnostic XDR](evidence/public-rpc-retry.json)
 
-## An exit from the existing Blend V2 testnet pool
+## An exit from the existing Blend v2.1 testnet pool
 
-A fresh lender supplied 5 testnet XLM to the [Blend V2 testnet pool](https://stellar.expert/explorer/testnet/contract/CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF), then signed a Postern exit for 4 testnet XLM with an equal floor. Another account submitted the signed exit. The lender received exactly 4 testnet XLM and the Blend event recorded the corresponding supply shares burned. [Supply transaction](https://stellar.expert/explorer/testnet/tx/59ccfe40a4c56fbf224d1b216f417ef7b1a84e3a4b9d4626aed6265818636805), [withdrawal transaction](https://stellar.expert/explorer/testnet/tx/a0a35757ebf04f5022f4858658dcbd94156f91b2ee370cec6dfe48dd62dbb94b)
+A fresh lender supplied 5 testnet XLM to the [Blend v2.1 testnet pool](https://stellar.expert/explorer/testnet/contract/CB3447A446DY3USGWPIDXTNQHF5EX24XDQA2EN6TAZP62JTPBTNOA52Q), then signed a Postern exit for 4 testnet XLM with an equal floor. Another account submitted the signed exit. The lender received exactly 4 testnet XLM and the Blend event recorded the corresponding supply shares burned. [Supply transaction](https://stellar.expert/explorer/testnet/tx/bea04db84e837917072c5252f9a662886c8972c95999563a0c9d8401836e12a9), [withdrawal transaction](https://stellar.expert/explorer/testnet/tx/cf3b3220d21056d8b7764da48de711bb9063e1a4c02a7b94bbc852e2573c3b66)
 
 Run `node scripts/verify-blend.mjs` after installing the repository's dependencies. The checker reads the saved XDR without contacting RPC or signing. It recomputes the envelope hashes, checks the lender's signature and terms, and checks the Postern receipt against the Blend withdrawal and Stellar Asset Contract transfer. [Saved Blend XDR](evidence/blend-testnet.json)
 

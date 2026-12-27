@@ -97,7 +97,7 @@ export function MainnetInspectorPage() {
             ) : null}
           </div>
           <h1 className="text-balance text-2xl font-semibold text-foreground sm:text-3xl">
-            Stellar Mainnet Blend V2 Pools &amp; CAP-85 Code Pinning
+            Stellar Mainnet Blend v2.1 Pool &amp; CAP-85 Code Pinning
           </h1>
           <p className="max-w-3xl text-pretty text-sm text-muted-foreground">
             Live read-only inspection directly from public Stellar Mainnet Soroban RPC. Unlike
@@ -133,9 +133,9 @@ export function MainnetInspectorPage() {
             <p className="text-pretty text-xs text-muted-foreground">
               At <span className="font-mono">00:10:21 UTC</span> an oracle price was pushed 100×;
               by <span className="font-mono">00:15:22 UTC</span> the pool oracle published it.
-              Because Blend V2&apos;s <code className="font-mono">apply_withdraw</code> silently
+              Because Blend v2.1&apos;s <code className="font-mono">apply_withdraw</code> silently
               clamps payouts after bad debt, plain pre-signed withdrawals absorb permanent haircuts.
-              Our Rust test suite replays this directly against vendored Mainnet Blend V2.1 WASM (
+              Our Rust test suite replays this directly against vendored Mainnet Blend v2.1 WASM (
               <code className="font-mono">{VENDORED_BLEND_V2_1_SHA256.slice(0, 12)}…</code>).
             </p>
           </div>

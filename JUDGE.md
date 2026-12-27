@@ -1,13 +1,13 @@
 # Postern — Judge Verification Guide (60-Second Audit)
 
-> **Blend V2 holds $94.93M of Stellar DeFi TVL, and its `apply_withdraw` silently clamps payouts after bad debt. Postern adds an atomic payout floor, CAP-85 Wasm code-hash pinning, and permissionless keeper tips to unmodified Stellar pools in a single 9.7 KB immutable contract — zero vault, zero custody, zero migration.**
+> **Blend v2.1 holds $94.93M of Stellar DeFi TVL, and its `apply_withdraw` silently clamps payouts after bad debt. Postern adds an atomic payout floor, CAP-85 Wasm code-hash pinning, and permissionless keeper tips to unmodified Stellar pools in a single 9.7 KB immutable contract — zero vault, zero custody, zero migration.**
 
 - **Live Cloud App:** https://postern-phi.vercel.app
   - **[Break-It Adversarial Lab (`#attack`)](https://postern-phi.vercel.app/#attack)** — Zero wallet, 3 live Testnet drills (40% bad-debt haircut, CAP-85 WASM swap, permissionless keeper tip)
-  - **[Live Mainnet Blend Inspector (`#mainnet`)](https://postern-phi.vercel.app/#mainnet)** — $0 read-only Stellar Mainnet RPC telemetry + CAP-85 pinned hashes
-  - **[Blend Portfolio Embed (`#embed`)](https://postern-phi.vercel.app/#embed)** — Zero-wallet real Blend V2 + Azure Cloud Relayer auto-landing
+  - **[Live Mainnet Blend v2.1 Inspector (`#mainnet`)](https://postern-phi.vercel.app/#mainnet)** — $0 read-only Stellar Mainnet RPC telemetry (`CBAKAZUE…QWAO`) + CAP-85 pinned hashes
+  - **[Blend v2.1 Portfolio Embed (`#embed`)](https://postern-phi.vercel.app/#embed)** — Zero-wallet real Blend v2.1 (`CB3447A4…A52Q`) + Azure Cloud Relayer auto-landing
 - **Demo Video (1m 45s, 1080p):** https://youtu.be/xermiY0iIlY
-- **Immutable Testnet Contract (v2):** [`CD36ARBPVS37JV6MFNICMOTOHFV5IPZXXT6JDOWCPGKJKBUH2QGXTCFZ`](https://stellar.expert/explorer/testnet/contract/CD36ARBPVS37JV6MFNICMOTOHFV5IPZXXT6JDOWCPGKJKBUH2QGXTCFZ) (`9,698` bytes · SHA-256 `01c994d18d1ff779abb90e5bc584223c3b5afefc317fea469a0cfeec80a5e26f`)
+- **Immutable Testnet Contract:** [`CD36ARBPVS37JV6MFNICMOTOHFV5IPZXXT6JDOWCPGKJKBUH2QGXTCFZ`](https://stellar.expert/explorer/testnet/contract/CD36ARBPVS37JV6MFNICMOTOHFV5IPZXXT6JDOWCPGKJKBUH2QGXTCFZ) (`9,698` bytes · SHA-256 `01c994d18d1ff779abb90e5bc584223c3b5afefc317fea469a0cfeec80a5e26f`)
 - **Live Cloud Relayer Health:** https://postern-phi.vercel.app/api/relayer/health (`GCENJUKUZNZGVKVAP46LVSDPGDY32G3KJS2TB3MJWFSLDSR5HGXTU5MC`)
 - **Claims & Explicit Non-Claims:** [`CLAIMS.md`](CLAIMS.md)
 
@@ -24,7 +24,7 @@ Verifies **100% of every receipt linked in `README.md`** (zero skipped transacti
 2. Proves **byte-identical `SorobanAuthorizationEntry` XDR** across Relayer A's on-chain failure (`533b7d…`, `#10 GainBelowFloor`) and unrelated Relayer B's success (`e01c6d…`, `+1,000 PUSD`).
 3. Verifies the side-by-side **400 PUSD bad-debt write-off** (`07e944…`): plain unwrapped tx (`891a51…`) silently accepts `600 PUSD` while Postern refuses `< 990 PUSD`.
 4. Verifies live **permissionless zero-custody `exit_with_tip`** (`2d4e50…`, ledger `6,464,555`): lender nets `+95 PUSD`, unrelated Relayer B earns `+5 PUSD`, `Postern` balance = `0 PUSD`, `TipReceipt` emitted.
-5. Verifies **unmodified Blend V2** (`ee93f1…`, `b469f6…`, `1b6162…`), **CAP-85 tag-swap** (`55d2f9…`), **durable cancel** (`4ba73b…`), **early mode** (`184b6e…`), and **OpenZeppelin SEP-56** (`ddb232…`).
+5. Verifies **unmodified Blend v2.1** (`cf3b32…`, `51a4c3…` on `CB3447A4…A52Q`), **CAP-85 tag-swap** (`55d2f9…`), **durable cancel** (`4ba73b…`), **early mode** (`184b6e…`), and **OpenZeppelin SEP-56** (`ddb232…`).
 6. `--live` confirms on-chain Testnet bytecode hash (`01c994d1…`) and queries Horizon for all key transactions with zero secret keys.
 
 **Byte-for-Byte WASM & Rust Rigor Check:**
@@ -45,16 +45,16 @@ cargo mutants -p postern   # 46/46 mutants killed (100%)
 
 ---
 
-## Path 2 — Live Read-Only Mainnet Blend Inspector ($0 XLM)
+## Path 2 — Live Read-Only Mainnet Blend v2.1 Inspector ($0 XLM)
 
 1. Open **https://postern-phi.vercel.app/#mainnet**.
-2. Inspect live Stellar Mainnet RPC data for **Blend Fixed v2.1** (`CAJJZSGMMM…`) and **YieldBlox DAO Pool** (`CCCCIQSDIL…`): real-time reserve cash, utilization %, pool status, and the exact **CAP-85 WASM hash (`a41fc53d…`)** vendored in `vendor/mainnet.lock`.
+2. Inspect live Stellar Mainnet RPC data for active **Blend Fixed v2.1** (`CBAKAZUE…QWAO`, `status: 0 Active`): real-time reserve cash, utilization %, pool status, and the exact **CAP-85 WASM hash (`a41fc53d…`)** vendored in `vendor/mainnet.lock`.
 3. Click **Preview Exit JSON** on any reserve to inspect the exact unsigned CAP-85 pinned `ExitTerms` payload.
 
 ---
 
-## Path 3 — Live Blend V2 Embed + Azure Cloud Relayer (No Wallet Required)
+## Path 3 — Live Blend v2.1 Embed + Azure Cloud Relayer (No Wallet Required)
 
 1. Open **https://postern-phi.vercel.app/#embed**.
-2. Click **1. Supply 5 XLM (No Wallet)** to supply real Testnet XLM into unmodified Blend V2 (`CCEBVDYM…`).
+2. Click **1. Supply 5 XLM (No Wallet)** to supply real Testnet XLM into unmodified **Blend v2.1** (`CB3447A4…A52Q`).
 3. Arm a **Wait-Mode (`6 XLM` floor)** exit → Azure holds safely at `0` gas (`#10`) while polling → click **Top Up +2 XLM** and watch Azure's background ledger poller land **`+6 XLM`** automatically with zero manual retry.

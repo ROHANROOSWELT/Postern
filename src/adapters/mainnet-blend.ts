@@ -1,7 +1,7 @@
 import { Address, Asset, Networks, rpc } from "@stellar/stellar-sdk";
 import {
   BlendRequestType,
-  discoverBlendV2Reserves,
+  discoverBlendV21Reserves,
   type DiscoveredBlendReserve,
 } from "./blend.js";
 import { readContract, resolveTargetWasmHash } from "../sdk/index.js";
@@ -42,20 +42,16 @@ export interface MainnetBlendPoolSpec {
 }
 
 /**
- * Verified public Stellar Mainnet Blend V2 pools inspected live via read-only RPC.
+ * Verified public Stellar Mainnet Blend v2.1 pool inspected live via read-only RPC.
+ * Backstop v2.1: CCS4AZ5ORM6VLLPJTJUFRNXWBMHOO3L5WHHRPL2ZMILE35ZDMQFHOQMJ
+ * Pool Factory v2.1: CACUXRNBUFV7BFPKUDLVJFQI6H7EHHNSJPOFJSCWJCYUUYMORM6C63AL
  */
-export const MAINNET_BLEND_V2_POOLS: readonly MainnetBlendPoolSpec[] = [
+export const MAINNET_BLEND_V2_1_POOLS: readonly MainnetBlendPoolSpec[] = [
   {
-    id: "CAJJZSGMMM3PD7N33TAPHGBUGTB43OC73HVIK2L2G6BNGGGYOSSYBXBD",
+    id: "CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO",
     name: "Blend Fixed v2.1 Pool",
-    subtitle: "Primary Stellar Mainnet stablecoin & XLM pool (USDC / EURC / XLM)",
-    role: "Active Flagship",
-  },
-  {
-    id: "CCCCIQSDILITHMM7PBSLVDT5MISSY7R26MNZXCX4H7J5JQ5FPIYOGYFS",
-    name: "YieldBlox DAO Pool (V2)",
-    subtitle: "Subject of the Feb 22, 2026 $10M oracle drain & bad-debt event",
-    role: "Historical Incident",
+    subtitle: "Active Stellar Mainnet Blend v2.1 flagship pool (USDC / EURC / XLM · Comet v1.1 backstop)",
+    role: "Active Blend v2.1",
   },
 ];
 
@@ -139,7 +135,7 @@ async function scanSingleMainnetPool(
 ): Promise<MainnetPoolSnapshot> {
   const [resolved, reserves, configRaw] = await Promise.all([
     resolveTargetWasmHash(server, spec.id),
-    discoverBlendV2Reserves(
+    discoverBlendV21Reserves(
       server,
       MAINNET_READONLY_PROBE_ACCOUNT,
       spec.id,
@@ -178,12 +174,12 @@ async function scanSingleMainnetPool(
 }
 
 /**
- * Performs a 100% read-only live scan of Stellar Mainnet Blend V2 pools ($0 XLM):
+ * Performs a 100% read-only live scan of Stellar Mainnet Blend v2.1 pools ($0 XLM):
  * fetches exact on-chain WASM hashes (for CAP-85 pinning), pool status, reserve cash,
  * total supplied/borrowed, and real-time utilization %.
  */
 export async function inspectMainnetBlendPools(
-  pools: readonly MainnetBlendPoolSpec[] = MAINNET_BLEND_V2_POOLS,
+  pools: readonly MainnetBlendPoolSpec[] = MAINNET_BLEND_V2_1_POOLS,
 ): Promise<MainnetPoolSnapshot[]> {
   const { server, rpcUrl, latestLedger } = await connectPublicMainnetRpc();
   const fallbacks = getCandidateMainnetRpcUrls().filter((u) => u !== rpcUrl);
@@ -227,7 +223,7 @@ export async function inspectMainnetBlendPools(
 
 /**
  * Builds an unsigned, read-only preview of the exact CAP-85 pinned ExitTerms JSON
- * for any live Stellar Mainnet Blend V2 reserve (no signing, zero Mainnet funds touched).
+ * for any live Stellar Mainnet Blend v2.1 reserve (no signing, zero Mainnet funds touched).
  */
 export function buildMainnetExitPreviewPayload(params: {
   poolId: string;

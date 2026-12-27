@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Account, Address, Keypair, Networks, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
 import retryEvidence from "../docs/evidence/public-rpc-retry.json";
 import {
-  BLEND_V2_TESTNET_POOL_ID,
+  BLEND_V2_1_TESTNET_POOL_ID,
   BlendRequestType,
   POSTERN_TESTNET_CONTRACT_ID,
   PosternClient,
@@ -170,8 +170,8 @@ describe("Postern SDK offline buildExit / signExit / inspectBundleOffline", () =
   });
 });
 
-describe("Protocol adapters (Blend V2 and SEP-56)", () => {
-  it("builds exact Blend V2 submit(from, spender, to, [Request]) tree offline", async () => {
+describe("Protocol adapters (Blend v2.1 and SEP-56)", () => {
+  it("builds exact Blend v2.1 submit(from, spender, to, [Request]) tree offline", async () => {
     const lender = Keypair.random();
     const built = buildBlendExit({
       posternId: SAMPLE_POSTERN,
@@ -185,9 +185,9 @@ describe("Protocol adapters (Blend V2 and SEP-56)", () => {
       requestType: BlendRequestType.Withdraw,
     });
 
-    expect(built.target).toBe(BLEND_V2_TESTNET_POOL_ID);
+    expect(built.target).toBe(BLEND_V2_1_TESTNET_POOL_ID);
     expect(built.func).toBe("submit");
-    expect(built.adapter).toBe("blend-v2");
+    expect(built.adapter).toBe("blend-v2.1");
 
     const bundle = await signExit(built, lender);
     const inspection = inspectBundleOffline(bundle);
@@ -198,7 +198,7 @@ describe("Protocol adapters (Blend V2 and SEP-56)", () => {
     expect(sub.function.type).toBe("sorobanAuthorizedFunctionTypeContractFn");
     if (sub.function.type === "sorobanAuthorizedFunctionTypeContractFn") {
       expect(Address.fromScAddress(sub.function.contractFn.contractAddress).toString()).toBe(
-        BLEND_V2_TESTNET_POOL_ID,
+        BLEND_V2_1_TESTNET_POOL_ID,
       );
       expect(sub.function.contractFn.functionName.toString()).toBe("submit");
       const nativeArgs = sub.function.contractFn.args.map((a) => scValToNative(a));

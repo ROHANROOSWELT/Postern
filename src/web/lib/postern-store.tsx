@@ -11,10 +11,10 @@ import {
 import { Address, Keypair, nativeToScVal, xdr } from "@stellar/stellar-sdk";
 import { DEMO_POOL_WASM_HASH, DEMO_POSTERN_ID, DEMO_TOKEN_ID } from "../../demo-network.js";
 import {
-  BLEND_V2_TESTNET_POOL_ID,
+  BLEND_V2_1_TESTNET_POOL_ID,
   BlendRequestType,
   buildBlendExit,
-  discoverBlendV2Reserves,
+  discoverBlendV21Reserves,
   encodeBlendRequest,
   type DiscoveredBlendReserve,
 } from "../../adapters/blend.js";
@@ -90,7 +90,7 @@ export interface DemoSession {
 }
 
 export interface OnChainPool {
-  kind: "fixture" | "blend-v2";
+  kind: "fixture" | "blend-v2.1";
   contractId: string;
   tokenId: string;
   tokenSymbol: string;
@@ -268,7 +268,7 @@ interface PosternContextValue {
   discoveredBlendReserves: DiscoveredBlendReserve[];
   selectBlendReserve: (assetId: string) => void;
   deployOnChainPool: () => Promise<void>;
-  loadBlendV2Pool: () => Promise<void>;
+  loadBlendV21Pool: () => Promise<void>;
   loadOnChainPool: (contractId: string) => Promise<void>;
   clearOnChainPool: () => void;
   refreshOnChainPool: () => Promise<void>;
@@ -496,7 +496,7 @@ export function PosternProvider({ children }: { children: ReactNode }) {
     [pushActivity, setStatus],
   );
 
-  // Read REAL on-chain state for a wallet-mode pool (supports automatic Blend V2 reserve discovery + LendingFixture — ZERO mocks)
+  // Read REAL on-chain state for a wallet-mode pool (supports automatic Blend v2.1 reserve discovery + LendingFixture — ZERO mocks)
   const fetchOnChainPoolState = useCallback(
     async (
       contractId: string,
@@ -504,14 +504,14 @@ export function PosternProvider({ children }: { children: ReactNode }) {
       resetHistory = false,
       preferredAssetId?: string,
     ) => {
-      // Detect Blend V2 pool (official Testnet Blend V2 pool or any contract without fixture `token()`)
-      let isBlendV2 = contractId === BLEND_V2_TESTNET_POOL_ID;
+      // Detect Blend v2.1 pool (official Testnet Blend v2.1 pool or any contract without fixture `token()`)
+      let isBlendV21 = contractId === BLEND_V2_1_TESTNET_POOL_ID;
       let tokenRaw: string | null = null;
-      if (!isBlendV2) {
+      if (!isBlendV21) {
         try {
           tokenRaw = await readContract<string>(server, contractId, "token", [], walletAddress);
         } catch {
-          isBlendV2 = true;
+          isBlendV21 = true;
         }
       }
 
@@ -521,17 +521,17 @@ export function PosternProvider({ children }: { children: ReactNode }) {
       let nextDebt: bigint;
       let totalBorrowed: bigint;
 
-      if (isBlendV2) {
-        const reserves = await discoverBlendV2Reserves(server, walletAddress, contractId);
+      if (isBlendV21) {
+        const reserves = await discoverBlendV21Reserves(server, walletAddress, contractId);
         if (reserves.length === 0) {
-          throw new Error("No Blend V2 reserves found on this contract.");
+          throw new Error("No Blend v2.1 reserves found on this contract.");
         }
         setDiscoveredBlendReserves(reserves);
         discoveredBlendRef.current = reserves;
 
         const chosenAsset =
           preferredAssetId ??
-          (onChainPoolRef.current?.kind === "blend-v2" &&
+          (onChainPoolRef.current?.kind === "blend-v2.1" &&
           onChainPoolRef.current.contractId === contractId
             ? onChainPoolRef.current.tokenId
             : undefined);
@@ -545,7 +545,7 @@ export function PosternProvider({ children }: { children: ReactNode }) {
         totalBorrowed = activeReserve.totalBorrowed;
 
         poolObj = {
-          kind: "blend-v2",
+          kind: "blend-v2.1",
           contractId,
           tokenId: activeReserve.assetId,
           tokenSymbol: activeReserve.symbol,
@@ -657,17 +657,17 @@ export function PosternProvider({ children }: { children: ReactNode }) {
       setWalletBalance(bal);
 
       if (restored.isTestnet && bal !== null) {
-        const savedPool = readSavedWalletPool() ?? BLEND_V2_TESTNET_POOL_ID;
+        const savedPool = readSavedWalletPool() ?? BLEND_V2_1_TESTNET_POOL_ID;
         try {
           const { poolObj } = await fetchOnChainPoolState(savedPool, restored.address, true);
           setStatus(
-            poolObj.kind === "blend-v2"
-              ? `Connected ${shortAddress(restored.address)} · Auto-discovered ${discoveredBlendRef.current.length} live Blend V2 reserves.`
+            poolObj.kind === "blend-v2.1"
+              ? `Connected ${shortAddress(restored.address)} · Auto-discovered ${discoveredBlendRef.current.length} live Blend v2.1 reserves.`
               : `Connected ${shortAddress(restored.address)} on Stellar Testnet · Pool ${shortAddress(savedPool)} synced on-chain.`,
           );
         } catch {
           setStatus(
-            `Connected ${shortAddress(restored.address)} on Stellar Testnet. Connect Live Blend V2 or deploy an isolated pool.`,
+            `Connected ${shortAddress(restored.address)} on Stellar Testnet. Connect Live Blend v2.1 or deploy an isolated pool.`,
           );
         }
       }
@@ -728,18 +728,18 @@ export function PosternProvider({ children }: { children: ReactNode }) {
         );
       } else {
         setWalletModalOpen(false);
-        const targetPool = readSavedWalletPool() ?? BLEND_V2_TESTNET_POOL_ID;
+        const targetPool = readSavedWalletPool() ?? BLEND_V2_1_TESTNET_POOL_ID;
         if (bal !== null) {
           try {
             const { poolObj } = await fetchOnChainPoolState(targetPool, connected.address, true);
             setStatus(
-              poolObj.kind === "blend-v2"
-                ? `Freighter connected (${shortAddress(connected.address)}) · Auto-discovered ${discoveredBlendRef.current.length} live Blend V2 reserves.`
+              poolObj.kind === "blend-v2.1"
+                ? `Freighter connected (${shortAddress(connected.address)}) · Auto-discovered ${discoveredBlendRef.current.length} live Blend v2.1 reserves.`
                 : `Freighter connected (${shortAddress(connected.address)}) · On-chain pool ${shortAddress(targetPool)} loaded.`,
             );
           } catch {
             setStatus(
-              `Freighter connected (${shortAddress(connected.address)}). Connect Live Blend V2 or deploy an isolated pool.`,
+              `Freighter connected (${shortAddress(connected.address)}). Connect Live Blend v2.1 or deploy an isolated pool.`,
             );
           }
         } else {
@@ -855,12 +855,12 @@ export function PosternProvider({ children }: { children: ReactNode }) {
           true,
         );
         setStatus(
-          `Loaded ${poolObj.kind === "blend-v2" ? "live Blend V2" : "on-chain"} pool ${shortAddress(poolObj.contractId)} · Cash ${formatXlm(nextCash)} ${poolObj.tokenSymbol} · Your deposit ${formatXlm(nextPosition)} ${poolObj.tokenSymbol}.`,
+          `Loaded ${poolObj.kind === "blend-v2.1" ? "live Blend v2.1" : "on-chain"} pool ${shortAddress(poolObj.contractId)} · Cash ${formatXlm(nextCash)} ${poolObj.tokenSymbol} · Your deposit ${formatXlm(nextPosition)} ${poolObj.tokenSymbol}.`,
         );
         pushActivity(
           "info",
-          poolObj.kind === "blend-v2"
-            ? "Connected to unmodified Blend V2 pool"
+          poolObj.kind === "blend-v2.1"
+            ? "Connected to unmodified Blend v2.1 pool"
             : "Loaded on-chain pool contract",
           `${shortAddress(poolObj.contractId)} · Wasm ${poolObj.wasmHashHex.slice(0, 10)}…`,
         );
@@ -869,8 +869,8 @@ export function PosternProvider({ children }: { children: ReactNode }) {
     [fetchOnChainPoolState, pushActivity, runAction, setStatus],
   );
 
-  const loadBlendV2Pool = useCallback(async () => {
-    await loadOnChainPool(BLEND_V2_TESTNET_POOL_ID);
+  const loadBlendV21Pool = useCallback(async () => {
+    await loadOnChainPool(BLEND_V2_1_TESTNET_POOL_ID);
   }, [loadOnChainPool]);
 
   const selectBlendReserve = useCallback(
@@ -878,7 +878,7 @@ export function PosternProvider({ children }: { children: ReactNode }) {
       const reserve = discoveredBlendRef.current.find((r) => r.assetId === assetId);
       if (!reserve) return;
       const poolObj: OnChainPool = {
-        kind: "blend-v2",
+        kind: "blend-v2.1",
         contractId: reserve.poolId,
         tokenId: reserve.assetId,
         tokenSymbol: reserve.symbol,
@@ -895,7 +895,7 @@ export function PosternProvider({ children }: { children: ReactNode }) {
       setPosition(reserve.position);
       setDebt(reserve.liabilities);
       setStatus(
-        `Selected Blend V2 ${reserve.symbol} reserve (${reserve.utilizationPct.toFixed(1)}% utilized) · Your position: ${formatXlm(reserve.position)} ${reserve.symbol}.`,
+        `Selected Blend v2.1 ${reserve.symbol} reserve (${reserve.utilizationPct.toFixed(1)}% utilized) · Your position: ${formatXlm(reserve.position)} ${reserve.symbol}.`,
       );
     },
     [setStatus],
@@ -915,7 +915,7 @@ export function PosternProvider({ children }: { children: ReactNode }) {
     } catch {
       // Ignore storage issues.
     }
-    setStatus("Select Live Blend V2 Pool or deploy an isolated test pool.");
+    setStatus("Select Live Blend v2.1 Pool or deploy an isolated test pool.");
   }, [setStatus]);
 
   const refreshOnChainPool = useCallback(async () => {
@@ -941,13 +941,13 @@ export function PosternProvider({ children }: { children: ReactNode }) {
       const pool = onChainPoolRef.current;
       if (!activeWallet || !pool) return;
       await runAction(
-        pool.kind === "blend-v2"
-          ? "Approve Blend V2 Supply transaction in Freighter…"
+        pool.kind === "blend-v2.1"
+          ? "Approve Blend v2.1 Supply transaction in Freighter…"
           : "Approve deposit transaction in Freighter…",
         async () => {
           const amount = parseXlmAmount(amountStr, "Deposit amount");
           const receipt =
-            pool.kind === "blend-v2"
+            pool.kind === "blend-v2.1"
               ? await invokeContractWithFreighter(
                   server,
                   activeWallet.address,
@@ -981,11 +981,11 @@ export function PosternProvider({ children }: { children: ReactNode }) {
             activeWallet.address,
           );
           setStatus(
-            `${pool.kind === "blend-v2" ? "Supplied" : "Deposited"} ${formatXlm(amount)} ${pool.tokenSymbol} on-chain. Position: ${formatXlm(nextPosition)} · Pool cash: ${formatXlm(nextCash)}.`,
+            `${pool.kind === "blend-v2.1" ? "Supplied" : "Deposited"} ${formatXlm(amount)} ${pool.tokenSymbol} on-chain. Position: ${formatXlm(nextPosition)} · Pool cash: ${formatXlm(nextCash)}.`,
           );
           pushActivity(
             "success",
-            `${pool.kind === "blend-v2" ? "Supplied to Blend V2" : "Deposited"} ${formatXlm(amount)} ${pool.tokenSymbol} via Freighter`,
+            `${pool.kind === "blend-v2.1" ? "Supplied to Blend v2.1" : "Deposited"} ${formatXlm(amount)} ${pool.tokenSymbol} via Freighter`,
             `Ledger #${receipt.ledger}`,
             receipt.txHash,
           );
@@ -1409,7 +1409,7 @@ export function PosternProvider({ children }: { children: ReactNode }) {
             }
             const signerAddr = activeWallet.address;
             const built =
-              livePool.kind === "blend-v2"
+              livePool.kind === "blend-v2.1"
                 ? buildBlendExit({
                     posternId,
                     poolId: livePool.contractId,
@@ -1423,8 +1423,8 @@ export function PosternProvider({ children }: { children: ReactNode }) {
                     ticket: randomBytes32Hex(),
                     requestType: livePool.withdrawRequestType ?? BlendRequestType.Withdraw,
                     label: early
-                      ? `Blend V2 Early exit (${formatXlm(amount)} ${livePool.tokenSymbol})`
-                      : `Blend V2 Wait exit (${formatXlm(amount)} ${livePool.tokenSymbol})`,
+                      ? `Blend v2.1 Early exit (${formatXlm(amount)} ${livePool.tokenSymbol})`
+                      : `Blend v2.1 Wait exit (${formatXlm(amount)} ${livePool.tokenSymbol})`,
                   })
                 : buildExit({
                     posternId,
@@ -1831,7 +1831,7 @@ export function PosternProvider({ children }: { children: ReactNode }) {
       discoveredBlendReserves,
       selectBlendReserve,
       deployOnChainPool,
-      loadBlendV2Pool,
+      loadBlendV21Pool,
       loadOnChainPool,
       clearOnChainPool,
       refreshOnChainPool,
@@ -1889,7 +1889,7 @@ export function PosternProvider({ children }: { children: ReactNode }) {
       discoveredBlendReserves,
       selectBlendReserve,
       deployOnChainPool,
-      loadBlendV2Pool,
+      loadBlendV21Pool,
       loadOnChainPool,
       clearOnChainPool,
       refreshOnChainPool,

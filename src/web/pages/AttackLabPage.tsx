@@ -512,7 +512,7 @@ export function AttackLabPage() {
             </h2>
             <p className="text-pretty text-xs leading-relaxed text-muted-foreground">
               Deploys a 1,000 PUSD pool, writes off 400 PUSD of bad debt, and fires both a plain
-              pre-signed withdrawal (simulating Blend V2&apos;s silent clamping) and Postern from the
+              pre-signed withdrawal (simulating Blend v2.1&apos;s silent clamping) and Postern from the
               exact same state.
             </p>
           </div>

@@ -1,7 +1,7 @@
 # Postern · Security Model, Formal Invariants & Attack Surfaces
 
 > [!WARNING]
-> **Audit Status:** Postern's smart contract ([`contracts/postern/src/lib.rs`](../contracts/postern/src/lib.rs)) has **NOT** undergone an independent third-party security audit yet. All evidence reflects automated Rust unit tests, 500 randomized `proptest` invariant runs, **46/46 (100%) `cargo-mutants` kill rate**, vendored Mainnet Blend V2.1 WASM tests, 74 TypeScript adversarial tests, and public Stellar Testnet executions. An independent audit is required before Mainnet capital deployment.
+> **Audit Status:** Postern's smart contract ([`contracts/postern/src/lib.rs`](../contracts/postern/src/lib.rs)) has **NOT** undergone an independent third-party security audit yet. All evidence reflects automated Rust unit tests, 500 randomized `proptest` invariant runs, **46/46 (100%) `cargo-mutants` kill rate**, vendored Mainnet Blend v2.1 WASM tests, 74 TypeScript adversarial tests, and public Stellar Testnet executions. An independent audit is required before Mainnet capital deployment.
 
 ---
 
@@ -17,11 +17,11 @@
 
 ## 2. Formal Invariants (`proptest` + Mutation Testing)
 
-Verified across **500 randomized cases** (`contracts/postern/src/proptests.rs`), **46/46 killed mutants** (`cargo mutants -p postern`), and **vendored Stellar Mainnet Blend V2.1 WASM** (`vendor/blend_v2_mainnet.wasm`, SHA-256 `a41fc53d…`):
+Verified across **500 randomized cases** (`contracts/postern/src/proptests.rs`), **46/46 killed mutants** (`cargo mutants -p postern`), and **vendored Stellar Mainnet Blend v2.1 WASM** (`vendor/blend_v2_1_mainnet.wasm`, SHA-256 `a41fc53d…`):
 
 | # | Formal Invariant | Enforced In | Automated Proof |
 | :-: | :--- | :--- | :--- |
-| **I1** | **Payout Floor Conservation:** `Ok(gain) => after_balance - before_balance >= terms.min_gain` (strictly *after* any `relayer_tip`) | `lib.rs` (`execute_exit`) | `prop_floor_zero_custody_rollback_and_finality`, `prop_exit_with_tip_zero_custody_and_net_floor`, `test_vendored_mainnet_blend_v2_wasm_silent_clamp_vs_postern_floor` |
+| **I1** | **Payout Floor Conservation:** `Ok(gain) => after_balance - before_balance >= terms.min_gain` (strictly *after* any `relayer_tip`) | `lib.rs` (`execute_exit`) | `prop_floor_zero_custody_rollback_and_finality`, `prop_exit_with_tip_zero_custody_and_net_floor`, `test_vendored_mainnet_blend_v2_1_wasm_silent_clamp_vs_postern_floor` |
 | **I2** | **Zero Custody Conservation:** `token.balance(&postern_id) == 0` before and after every `Ok` and `Err` | `lib.rs` (atomic tip forward) | `prop_floor_zero_custody_rollback_and_finality`, `prop_exit_with_tip_zero_custody_and_net_floor`, Testnet tx `2d4e5086…` |
 | **I3** | **Atomic Rollback Integrity:** Any `Err` preserves `is_used == false`, lender deposit, lender balance, and relayer balance identically | Soroban atomic revert + CEI | `prop_floor_zero_custody_rollback_and_finality`, `test_exit_with_tip_shortfall_rolls_back_tip_and_deposit`, `test_one_stroop_shortfall_rolls_back_cei_ticket_and_preserves_deposit` |
 | **I4** | **Ticket Finality:** Any `Used` or `Cancelled` ticket rejects permanently across `max_ttl` | `DataKey::Ticket` + `extend_persistent_to` | `prop_floor_zero_custody_rollback_and_finality`, `test_durable_cancellation_across_supported_lifetime`, `test_exact_max_ttl_boundary_and_storage_ttl_extensions` |
@@ -38,7 +38,7 @@ Run all checks locally: `cargo clippy --workspace --all-targets -- -D warnings &
 | :--- | :--- | :--- | :---: |
 | **Tampered auth bundles** *(signer, target, func, args, minGain, relayerTip, codeHex, expiry, ticket, sig)* | Ed25519 Soroban auth verification + exact arg/terms/tip matching | `tests/security.test.ts`, `tests/sdk.test.ts` (11-mutation matrix) | Pass |
 | **Recipient redirection** *(diverting withdrawal to attacker)* | Auth binds `args` AND `min_gain` measures delta strictly on `signer` | `test_malicious_recipient_redirection_blocked_by_signer_balance_delta` | Pass (`#10`) |
-| **Silent bad-debt haircut** *(Blend `apply_withdraw` clamping)* | Atomic rollback below `min_gain` preserves deposit & signed auth | `test_vendored_mainnet_blend_v2_wasm_silent_clamp_vs_postern_floor` + Testnet `891a51…` | Pass (`#10`) |
+| **Silent bad-debt haircut** *(Blend `apply_withdraw` clamping)* | Atomic rollback below `min_gain` preserves deposit & signed auth | `test_vendored_mainnet_blend_v2_1_wasm_silent_clamp_vs_postern_floor` + Testnet `891a51…` | Pass (`#10`) |
 | **Relayer tip theft / token stranding** *(tip to `self_addr`, `target`, `signer`, negative/overflow tip, tip breaching net floor)* | Fail-closed tip validation + net floor checked strictly after tip forward | `test_exit_with_tip_invalid_terms_and_overflow_rejected`, `test_exit_with_tip_shortfall_rolls_back_tip_and_deposit` | Pass (`#1`/`#9`/`#10`) |
 | **Replay & concurrent double-submission** | Persistent `TicketState::Used` + relayer per-ticket mutex & serialized queue | `test_replay_rejected_after_success`, `tests/relayer.test.ts` | Pass (`#5`) |
 | **Target Wasm upgrade / CAP-85 beacon swap** | Double-checked `target.executable()` vs pinned 32-byte `terms.code` | `prop_code_hash_mismatch_always_rejected`, Testnet `55d2f9…` | Pass (`#7`) |

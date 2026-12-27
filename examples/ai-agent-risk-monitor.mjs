@@ -5,7 +5,7 @@
  * Demonstrates zero-custody delegated execution:
  * - A lender pre-signs an exit offline with hard on-chain guardrails (minGain + CAP-85 Wasm hash + optional cashBelow).
  * - An autonomous risk agent NEVER holds the lender's private keys or token custody.
- * - The agent monitors live Blend V2 pool cash & utilization, verifies the signed bundle 100% offline,
+ * - The agent monitors live Blend v2.1 pool cash & utilization, verifies the signed bundle 100% offline,
  *   and submits it (directly or via PosternRelayerClient) only when policy conditions are met.
  *
  * Run locally:
@@ -14,14 +14,14 @@
 import fs from "node:fs";
 import { Address } from "@stellar/stellar-sdk";
 import {
-  BLEND_V2_TESTNET_POOL_ID,
+  BLEND_V2_1_TESTNET_POOL_ID,
   PosternClient,
   TESTNET_NATIVE_XLM_SAC_ID,
   readContract,
 } from "../dist-sdk/index.js";
 
 const client = new PosternClient();
-const poolId = BLEND_V2_TESTNET_POOL_ID;
+const poolId = BLEND_V2_1_TESTNET_POOL_ID;
 const probeSource = "GCENJUKUZNZGVKVAP46LVSDPGDY32G3KJS2TB3MJWFSLDSR5HGXTU5MC";
 
 console.log("[agent] Connecting to Stellar Testnet Soroban RPC & Postern Relayer…");
@@ -51,7 +51,7 @@ const totalBorrowed = (BigInt(reserve?.data?.d_supply ?? 0n) * BigInt(reserve?.d
 const utilizationPct =
   totalSupply > 0n ? Number((totalBorrowed * 10_000n) / totalSupply) / 100 : 0;
 
-console.log(`[agent] Ledger #${ledger} | Blend V2 Pool ${poolId.slice(0, 8)}…`);
+console.log(`[agent] Ledger #${ledger} | Blend v2.1 Pool ${poolId.slice(0, 8)}…`);
 console.log(`[agent] Live XLM Cash: ${(Number(poolCash) / 1e7).toLocaleString()} XLM | Utilization: ${utilizationPct.toFixed(2)}%`);
 console.log(`[agent] CAP-85 Resolved Wasm: ${resolved.wasmHashHex.slice(0, 16)}… (externalRef=${resolved.isExternalRef})`);
 if (relayerHealth) {

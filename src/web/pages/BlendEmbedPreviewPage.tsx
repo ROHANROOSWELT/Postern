@@ -18,11 +18,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LiquidSurface } from "@/components/LiquidSurface";
 import {
-  BLEND_V2_TESTNET_POOL_ID,
+  BLEND_V2_1_TESTNET_POOL_ID,
   BlendRequestType,
   TESTNET_NATIVE_XLM_SAC_ID,
   buildBlendExit,
-  discoverBlendV2Reserves,
+  discoverBlendV21Reserves,
   encodeBlendRequest,
   type DiscoveredBlendReserve,
 } from "../../adapters/blend.js";
@@ -90,7 +90,7 @@ export function BlendEmbedPreviewPage() {
   const [armed, setArmed] = useState<ArmedEmbedExit | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string>(
-    "Live Blend V2 Testnet reserves loaded. Click Step 1 below to supply 5 XLM (no wallet required) or connect Freighter.",
+    "Live Blend v2.1 Testnet reserves loaded. Click Step 1 below to supply 5 XLM (no wallet required) or connect Freighter.",
   );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -104,10 +104,10 @@ export function BlendEmbedPreviewPage() {
       try {
         const who = accountOverride !== undefined ? accountOverride : activeAddress;
         const probeAccount = who ?? cloudRelayer?.relayerPublicKey ?? READONLY_PROBE_ACCOUNT;
-        const list = await discoverBlendV2Reserves(
+        const list = await discoverBlendV21Reserves(
           server,
           probeAccount,
-          BLEND_V2_TESTNET_POOL_ID,
+          BLEND_V2_1_TESTNET_POOL_ID,
         );
         // When browsing before connecting Freighter or supplying demo funds, show 0 user position
         setReserves(
@@ -117,7 +117,7 @@ export function BlendEmbedPreviewPage() {
         );
       } catch (err) {
         setErrorMsg(
-          err instanceof Error ? err.message : "Failed to load Blend V2 reserves.",
+          err instanceof Error ? err.message : "Failed to load Blend v2.1 reserves.",
         );
       } finally {
         setLoadingReserves(false);
@@ -149,7 +149,7 @@ export function BlendEmbedPreviewPage() {
         });
         if (next.state === "landed" && next.txHash) {
           setStatusMsg(
-            `Autonomous Azure landing confirmed on unmodified Blend V2 (${shortAddress(next.relayerPublicKey, 5, 4)}) — zero manual retry!`,
+            `Autonomous Azure landing confirmed on unmodified Blend v2.1 (${shortAddress(next.relayerPublicKey, 5, 4)}) — zero manual retry!`,
           );
           void refreshReserves();
         } else if (next.state !== "watching") {
@@ -185,13 +185,13 @@ export function BlendEmbedPreviewPage() {
           setDemoLender(lender);
         }
         setStatusMsg(
-          `Supplying ${xlmAmount.toString()} XLM to real unmodified Blend V2 Testnet pool…`,
+          `Supplying ${xlmAmount.toString()} XLM to real unmodified Blend v2.1 Testnet pool…`,
         );
         const lenderScVal = Address.fromString(lender.publicKey()).toScVal();
         const res = await invokeContract(
           server,
           lender,
-          BLEND_V2_TESTNET_POOL_ID,
+          BLEND_V2_1_TESTNET_POOL_ID,
           "submit",
           [
             lenderScVal,
@@ -207,7 +207,7 @@ export function BlendEmbedPreviewPage() {
           ],
         );
         if (res.status !== "SUCCESS") {
-          throw new Error(`Blend V2 supply failed (${res.status}).`);
+          throw new Error(`Blend v2.1 supply failed (${res.status}).`);
         }
         setSupplyTxHash(res.txHash);
         await refreshReserves(lender.publicKey());
@@ -216,20 +216,20 @@ export function BlendEmbedPreviewPage() {
           setWithdrawInput("4");
           setFloorInput("4");
           setStatusMsg(
-            `Supplied ${xlmAmount.toString()} XLM on unmodified Blend V2! Pick Immediate (4 XLM) or Wait Hold (6 XLM floor) below.`,
+            `Supplied ${xlmAmount.toString()} XLM on unmodified Blend v2.1! Pick Immediate (4 XLM) or Wait Hold (6 XLM floor) below.`,
           );
         } else {
           setStatusMsg(
-            `Topped up +${xlmAmount.toString()} XLM on Blend V2! Hands off — waiting for Azure's background ledger poller to land your exit automatically…`,
+            `Topped up +${xlmAmount.toString()} XLM on Blend v2.1! Hands off — waiting for Azure's background ledger poller to land your exit automatically…`,
           );
         }
       } else {
-        setStatusMsg(`Approve ${xlmAmount.toString()} XLM supply to Blend V2 in Freighter…`);
+        setStatusMsg(`Approve ${xlmAmount.toString()} XLM supply to Blend v2.1 in Freighter…`);
         const lenderScVal = Address.fromString(wallet.address).toScVal();
         const res = await invokeContractWithFreighter(
           server,
           wallet.address,
-          BLEND_V2_TESTNET_POOL_ID,
+          BLEND_V2_1_TESTNET_POOL_ID,
           "submit",
           [
             lenderScVal,
@@ -245,7 +245,7 @@ export function BlendEmbedPreviewPage() {
           ],
         );
         if (res.status !== "SUCCESS") {
-          throw new Error(`Blend V2 supply failed (${res.status}).`);
+          throw new Error(`Blend v2.1 supply failed (${res.status}).`);
         }
         setSupplyTxHash(res.txHash);
         await refreshReserves(wallet.address);
@@ -263,7 +263,7 @@ export function BlendEmbedPreviewPage() {
         }
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Blend V2 supply failed.");
+      setErrorMsg(err instanceof Error ? err.message : "Blend v2.1 supply failed.");
     } finally {
       setBusyAction(null);
     }
@@ -285,7 +285,7 @@ export function BlendEmbedPreviewPage() {
         Math.min(DEFAULT_EXIT_EXPIRY_LEDGERS, Math.round(Number(expiryInput) || DEFAULT_EXIT_EXPIRY_LEDGERS)),
       );
 
-      setStatusMsg("Building Blend V2 exit with pinned CAP-85 Wasm hash…");
+      setStatusMsg("Building Blend v2.1 exit with pinned CAP-85 Wasm hash…");
       const latest = (await server.getLatestLedger()).sequence;
 
       const built = buildBlendExit({
@@ -346,7 +346,7 @@ export function BlendEmbedPreviewPage() {
       await refreshReserves();
       if (summary.state === "landed" && summary.txHash) {
         setStatusMsg(
-          `Landed directly from unmodified Blend V2 via Azure relayer (${shortAddress(summary.relayerPublicKey, 5, 4)})!`,
+          `Landed directly from unmodified Blend v2.1 via Azure relayer (${shortAddress(summary.relayerPublicKey, 5, 4)})!`,
         );
       } else {
         setStatusMsg(
@@ -414,7 +414,7 @@ export function BlendEmbedPreviewPage() {
                 Proposed Dashboard Embed Preview
               </span>
               <span className="rounded-full border border-border/80 bg-secondary/70 px-2.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                Real Blend V2 Testnet · Hosted Azure Relayer
+                Real Blend v2.1 Testnet · Hosted Azure Relayer
               </span>
             </div>
             <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
@@ -425,8 +425,8 @@ export function BlendEmbedPreviewPage() {
               Standalone preview of our proposed Smoothie / Meru integration (
               <code className="font-mono text-foreground">examples/smoothie-arm-exit-button.tsx</code>
               ). Every action below hits the{" "}
-              <strong className="text-foreground">real unmodified Blend V2 Testnet pool</strong>{" "}
-              (<code className="font-mono">{shortAddress(BLEND_V2_TESTNET_POOL_ID, 6, 5)}</code>)
+              <strong className="text-foreground">real unmodified Blend v2.1 Testnet pool</strong>{" "}
+              (<code className="font-mono">{shortAddress(BLEND_V2_1_TESTNET_POOL_ID, 6, 5)}</code>)
               and our hosted Azure relayer (
               <code className="font-mono">
                 {cloudRelayer?.relayerPublicKey
@@ -503,17 +503,17 @@ export function BlendEmbedPreviewPage() {
         ) : null}
       </LiquidSurface>
 
-      {/* Mocked Portfolio Table backed by 100% REAL Blend V2 Testnet RPC Data */}
+      {/* Mocked Portfolio Table backed by 100% REAL Blend v2.1 Testnet RPC Data */}
       <LiquidSurface className="overflow-hidden p-0">
         <div className="flex items-center justify-between border-b border-border/75 px-5 py-3.5">
           <div className="flex items-center gap-2">
             <Layers className="size-4 text-primary" />
             <h2 className="text-sm font-semibold text-foreground">
-              Blend V2 Testnet Reserves (Live Auto-Discovered Positions)
+              Blend v2.1 Testnet Reserves (Live Auto-Discovered Positions)
             </h2>
           </div>
           <span className="font-mono text-[11px] text-muted-foreground">
-            Pool {shortAddress(BLEND_V2_TESTNET_POOL_ID, 6, 5)}
+            Pool {shortAddress(BLEND_V2_1_TESTNET_POOL_ID, 6, 5)}
           </span>
         </div>
 
@@ -584,8 +584,8 @@ export function BlendEmbedPreviewPage() {
                 <tr>
                   <td colSpan={5} className="px-5 py-8 text-center text-muted-foreground">
                     {loadingReserves
-                      ? "Discovering Blend V2 Testnet reserves…"
-                      : "No Blend V2 reserves found."}
+                      ? "Discovering Blend v2.1 Testnet reserves…"
+                      : "No Blend v2.1 reserves found."}
                   </td>
                 </tr>
               ) : null}
@@ -605,7 +605,7 @@ export function BlendEmbedPreviewPage() {
                   2. Arm Protected Exit on {selectedReserve.symbol} Position
                 </h3>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Signs one detached Soroban authorization offline pinned to Blend V2 Wasm{" "}
+                  Signs one detached Soroban authorization offline pinned to Blend v2.1 Wasm{" "}
                   <code className="font-mono text-foreground">
                     {selectedReserve.wasmHashHex.slice(0, 10)}…
                   </code>
@@ -696,7 +696,7 @@ export function BlendEmbedPreviewPage() {
                     <code className="font-mono">SignedExitBundle</code>. You can verify its
                     Ed25519 signature offline, test durable on-chain{" "}
                     <code className="font-mono">cancel()</code>, or hand it off to our hosted Azure
-                    relayer to land directly from unmodified Blend V2.
+                    relayer to land directly from unmodified Blend v2.1.
                   </p>
                 </div>
               ) : (
@@ -819,7 +819,7 @@ export function BlendEmbedPreviewPage() {
                           ) : (
                             <Sparkles className="size-3.5" />
                           )}
-                          Top Up +2 XLM on Blend V2 (Auto-Land Without Retry)
+                          Top Up +2 XLM on Blend v2.1 (Auto-Land Without Retry)
                         </Button>
                       ) : null}
                     </div>
@@ -830,7 +830,7 @@ export function BlendEmbedPreviewPage() {
                     <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold text-emerald-signal">
-                          Landed on Unmodified Blend V2 (+
+                          Landed on Unmodified Blend v2.1 (+
                           {formatXlm(BigInt(armed.relayerResult.gain ?? armed.amountStroops))}{" "}
                           {armed.symbol})
                         </span>

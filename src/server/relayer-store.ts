@@ -394,7 +394,7 @@ export function validateAndCanonicalizeBundle(
     ...(b.relayerTip !== undefined ? { relayerTip: b.relayerTip } : {}),
     authEntryXdr: b.authEntryXdr,
     ...(typeof b.label === "string" && b.label.length > 0 ? { label: b.label.slice(0, 120) } : {}),
-    ...(typeof b.adapter === "string" && /^[a-z0-9_-]{1,40}$/iu.test(b.adapter)
+    ...(typeof b.adapter === "string" && /^[a-z0-9._-]{1,40}$/iu.test(b.adapter)
       ? { adapter: b.adapter }
       : {}),
   };

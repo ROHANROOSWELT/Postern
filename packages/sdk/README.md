@@ -5,7 +5,7 @@ TypeScript / JavaScript SDK for **Postern** — immutable, adminless, pre-signed
 Sign a withdrawal **once** offline with a hard on-chain payout floor (`minGain`), optional Early-mode pool cash trigger (`cashBelow`), and CAP-85 pinned target Wasm hash. Any unrelated fee payer or hosted relayer can land it when your conditions are met—funds always settle directly to the lender's Stellar account.
 
 - **Live Testnet Web App:** https://postern-phi.vercel.app
-- **Live Testnet Contract (v2, byte-for-byte verified):** `CD36ARBPVS37JV6MFNICMOTOHFV5IPZXXT6JDOWCPGKJKBUH2QGXTCFZ`
+- **Live Testnet Contract (byte-for-byte verified):** `CD36ARBPVS37JV6MFNICMOTOHFV5IPZXXT6JDOWCPGKJKBUH2QGXTCFZ`
 - **Public Cloud Relayer:** `https://postern-phi.vercel.app/api/relayer`
 - **GitHub Repository:** https://github.com/ROHANROOSWELT/Postern
 
@@ -20,7 +20,7 @@ Sign a withdrawal **once** offline with a hard on-chain payout floor (`minGain`)
 Install directly from GitHub Releases (no registry login required):
 
 ```bash
-npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.2.0/postern-sdk-0.2.0.tgz @stellar/stellar-sdk
+npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.2.1/postern-sdk-0.2.1.tgz @stellar/stellar-sdk
 ```
 
 > **Security note (`npm audit`):** Upstream `@stellar/stellar-sdk@17.5.0` currently pins `axios@1.20.0`. Add `"overrides": { "axios": ">=1.22.0 <2.0.0" }` to your project's `package.json` before `npm install` so `npm audit --omit=dev` reports **0 vulnerabilities**.
@@ -29,7 +29,7 @@ npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.2.0/po
 
 ## Quick Start (High-Level `PosternClient`)
 
-> **Prerequisite:** Your `lender` Testnet account must be funded (e.g. via Friendbot) and hold an existing supply deposit of at least `100 PUSD` in the target fixture pool (or supply XLM/USDC into Blend V2 and use `buildBlendExit`). To run a zero-setup self-funded end-to-end demo instead, run `npm run demo` from the repo.
+> **Prerequisite:** Your `lender` Testnet account must be funded (e.g. via Friendbot) and hold an existing supply deposit of at least `100 PUSD` in the target fixture pool (or supply XLM/USDC into Blend v2.1 and use `buildBlendExit`). To run a zero-setup self-funded end-to-end demo instead, run `npm run demo` from the repo.
 
 ```ts
 import { Address, Keypair, nativeToScVal } from "@stellar/stellar-sdk";
@@ -43,7 +43,7 @@ const client = new PosternClient(); // Defaults to Stellar Testnet + live Poster
 const lender = Keypair.fromSecret(process.env.LENDER_SECRET!); // Or pass a Freighter SigningCallback!
 
 const poolId = "CC3E7V56CKLDI7IZO73RTAHF6LT6EUFZT5IXEPAF25RYKSRU35NY35HO"; // Deployed Testnet demo pool (allowlisted on Cloud Relayer)
-const tokenId = "CDPJUBNSTHQOGMIINODN6YVZWOW24U35SCYUGWVCXKM6DPATF6N3KFPQ"; // Testnet demo PUSD token (use buildBlendExit for Blend V2 XLM/USDC)
+const tokenId = "CDPJUBNSTHQOGMIINODN6YVZWOW24U35SCYUGWVCXKM6DPATF6N3KFPQ"; // Testnet demo PUSD token (use buildBlendExit for Blend v2.1 XLM/USDC)
 
 // 1. Resolve the pool's exact executable Wasm hash (CAP-85 safe) and current ledger
 const [{ wasmHashHex: code }, ledger] = await Promise.all([
@@ -90,13 +90,13 @@ console.log("Relayer status:", relayed.state, relayed.txHash);
 
 Pre-built offline authorization tree builders for unmodified Stellar DeFi protocols:
 
-- **Blend V2 (`buildBlendExit`, `BlendRequestType`, `BLEND_V2_TESTNET_POOL_ID`):**
+- **Blend v2.1 (`buildBlendExit`, `BlendRequestType`, `BLEND_V2_1_TESTNET_POOL_ID`):**
   ```ts
-  import { buildBlendExit, BlendRequestType, BLEND_V2_TESTNET_POOL_ID, TESTNET_NATIVE_XLM_SAC_ID } from "@postern/sdk/adapters";
+  import { buildBlendExit, BlendRequestType, BLEND_V2_1_TESTNET_POOL_ID, TESTNET_NATIVE_XLM_SAC_ID } from "@postern/sdk/adapters";
 
   const built = buildBlendExit({
     posternId: client.posternId,
-    poolId: BLEND_V2_TESTNET_POOL_ID,
+    poolId: BLEND_V2_1_TESTNET_POOL_ID,
     signer: lender.publicKey(),
     asset: TESTNET_NATIVE_XLM_SAC_ID,
     amount: 500_0000000n,
@@ -135,7 +135,7 @@ await watcher.start();
 | Entrypoint | Exports |
 | :--- | :--- |
 | `@postern/sdk` | `PosternClient`, `PosternRelayerClient`, `buildExit`, `signExit`, `tryLand`, `cancelExit`, `inspectBundleOffline`, `resolveTargetWasmHash`, adapters, watcher, constants |
-| `@postern/sdk/adapters` | Blend V2, OpenZeppelin SEP-56, and Fixture offline exit builders |
+| `@postern/sdk/adapters` | Blend v2.1, OpenZeppelin SEP-56, and Fixture offline exit builders |
 | `@postern/sdk/watcher` | `PosternLedgerWatcher` ledger-close polling engine |
 
 ---

@@ -22,8 +22,8 @@ const ZERO_WAIT_RECEIPTS = [
     tx: demoEvidence.validations.permissionlessRelayerTip.landedTxHash,
   },
   {
-    label: "Blend V2 (+4 XLM)",
-    tx: "ee93f109a55ff6e6548bb8245e3b52c741b756a4224d9b946dbff0c41470d222",
+    label: "Blend v2.1 (+4 XLM)",
+    tx: "cf3b3220d21056d8b7764da48de711bb9063e1a4c02a7b94bbc852e2573c3b66",
   },
 ] as const;
 
@@ -175,7 +175,7 @@ export function JudgeQuickstartBar() {
               onClick={() => setWalletModalOpen(true)}
               className="cursor-pointer rounded-full border border-border/80 bg-secondary/50 px-3 py-1.5 text-[11px] font-medium text-muted-foreground transition hover:border-primary/40 hover:text-foreground"
             >
-              Real Blend V2 (Freighter) →
+              Real Blend v2.1 (Freighter) →
             </button>
           </div>
         </div>

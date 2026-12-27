@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   rust-contracts:
-    name: Rust Contracts (29 tests, 500 proptest, Blend V2.1 Mainnet WASM, Clippy, Byte-for-Byte WASM)
+    name: Rust Contracts (29 tests, 500 proptest, Blend v2.1 Mainnet WASM, Clippy, Byte-for-Byte WASM)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,16 +28,16 @@ jobs:
         run: stellar contract build
       - name: Verify local postern.wasm matches pinned deployment hash byte-for-byte
         run: bash scripts/verify-wasm.sh
-      - name: Verify vendored Mainnet Blend V2.1 WASM matches vendor/mainnet.lock
+      - name: Verify vendored Mainnet Blend v2.1 WASM matches vendor/mainnet.lock
         run: |
           LOCK_SHA=$(grep '^wasm_sha256=' vendor/mainnet.lock | cut -d= -f2)
-          ACTUAL_SHA=$(sha256sum vendor/blend_v2_mainnet.wasm | awk '{print $1}')
-          echo "Blend V2.1 lock:   $LOCK_SHA"
-          echo "Blend V2.1 actual: $ACTUAL_SHA"
+          ACTUAL_SHA=$(sha256sum vendor/blend_v2_1_mainnet.wasm | awk '{print $1}')
+          echo "Blend v2.1 lock:   $LOCK_SHA"
+          echo "Blend v2.1 actual: $ACTUAL_SHA"
           test "$LOCK_SHA" = "$ACTUAL_SHA"
       - name: Enforce zero Clippy warnings across workspace
         run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Run Soroban unit, proptest (500 cases), Blend V2.1 WASM & Smart-Account __check_auth tests
+      - name: Run Soroban unit, proptest (500 cases), Blend v2.1 WASM & Smart-Account __check_auth tests
         run: cargo test --workspace
 
   typescript-and-verify:

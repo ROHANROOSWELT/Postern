@@ -35,5 +35,5 @@ jobs:
             release-artifacts/postern-sdk-*.zip \
             release-artifacts/SHA256SUMS.txt \
             --title "@postern/sdk ${TAG}" \
-            --notes "Immutable v2 Postern contract (\`CD36ARBPVS37JV6MFNICMOTOHFV5IPZXXT6JDOWCPGKJKBUH2QGXTCFZ\`, byte-for-byte verified \`01c994d1…e26f\`), permissionless zero-custody \`exit_with_tip\`, live read-only Stellar Mainnet Blend V2 inspector adapter (\`mainnet-blend\`), hardened \`PosternRelayerClient\`, and 74/74 Vitest + 29/29 Rust tests (46/46 mutants killed)." \
+            --notes "Immutable v2 Postern contract (\`CD36ARBPVS37JV6MFNICMOTOHFV5IPZXXT6JDOWCPGKJKBUH2QGXTCFZ\`, byte-for-byte verified \`01c994d1…e26f\`), permissionless zero-custody \`exit_with_tip\`, live read-only Stellar Mainnet Blend v2.1 inspector adapter (\`mainnet-blend\`), hardened \`PosternRelayerClient\`, and 74/74 Vitest + 29/29 Rust tests (46/46 mutants killed)." \
             --latest

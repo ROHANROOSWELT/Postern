@@ -2,13 +2,13 @@
  * Drop-in React integration example for Stellar Blend dashboards (e.g. Smoothie)
  * or consumer wallets (e.g. Meru / Varial).
  *
- * Adds a zero-custody "Arm Protected Exit" button next to any Blend V2 position:
- * - Zero custody & zero smart-contract migration on Blend V2.
+ * Adds a zero-custody "Arm Protected Exit" button next to any Blend v2.1 position:
+ * - Zero custody & zero smart-contract migration on Blend v2.1.
  * - Frontend sponsors ~0.00619 XLM per landed exit via PosternRelayerClient.
  *
  * Install:
  *   # Add `"overrides": { "axios": ">=1.22.0 <2.0.0" }` to package.json first for clean `npm audit`
- *   npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.2.0/postern-sdk-0.2.0.tgz @stellar/stellar-sdk @stellar/freighter-api
+ *   npm install https://github.com/ROHANROOSWELT/Postern/releases/download/v0.2.1/postern-sdk-0.2.1.tgz @stellar/stellar-sdk @stellar/freighter-api
  */
 import { useState } from "react";
 import { signAuthEntry } from "@stellar/freighter-api";
@@ -19,7 +19,7 @@ import {
   randomBytes32Hex,
 } from "@postern/sdk";
 import {
-  BLEND_V2_TESTNET_POOL_ID,
+  BLEND_V2_1_TESTNET_POOL_ID,
   BlendRequestType,
   TESTNET_NATIVE_XLM_SAC_ID,
   buildBlendExit,
@@ -39,7 +39,7 @@ function decodeSignatureBytes(raw: unknown): Uint8Array {
 export interface ArmBlendExitButtonProps {
   /** Connected user's Stellar public key (G...) */
   userAddress: string;
-  /** Blend V2 pool contract ID (defaults to Testnet Blend V2 pool) */
+  /** Blend v2.1 pool contract ID (defaults to Testnet Blend v2.1 pool) */
   poolId?: string;
   /** Reserve asset contract ID (e.g. USDC SAC or XLM SAC) */
   assetId?: string;
@@ -53,7 +53,7 @@ export interface ArmBlendExitButtonProps {
 
 export function ArmBlendExitButton({
   userAddress,
-  poolId = BLEND_V2_TESTNET_POOL_ID,
+  poolId = BLEND_V2_1_TESTNET_POOL_ID,
   assetId = TESTNET_NATIVE_XLM_SAC_ID,
   withdrawAmount,
   minPayoutFloor,
@@ -71,7 +71,7 @@ export function ArmBlendExitButton({
         postern.getLatestLedger(),
       ]);
 
-      // 1. Build Blend V2 exit offline (works even when pool cash is 0)
+      // 1. Build Blend v2.1 exit offline (works even when pool cash is 0)
       const built = buildBlendExit({
         posternId: postern.posternId,
         poolId,

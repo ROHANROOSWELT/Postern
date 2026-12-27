@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { Keypair } from "@stellar/stellar-sdk";
 import { DEMO_POOL_ID } from "../../src/demo-network.js";
 import {
-  BLEND_V2_TESTNET_POOL_ID,
+  BLEND_V2_1_TESTNET_POOL_ID,
   POSTERN_TESTNET_CONTRACT_ID,
   TESTNET_NATIVE_XLM_SAC_ID,
   buildFixtureExit,
@@ -35,12 +35,12 @@ const ROOT = path.resolve(__dirname, "../..");
 const SCALES = [100, 1_000, 10_000];
 const UNIQUE_POOLS = 5;
 const LEDGERS_PER_MINUTE = 12; // Stellar ~5s ledger close
-const MEASURED_BLEND_FEE_XLM = 0.0061863; // Verified live tx e58503...
+const MEASURED_BLEND_FEE_XLM = 0.0044751; // Verified live Blend v2.1 tx cf3b32...
 const MEASURED_AZURE_FEE_XLM = 0.0036745; // Verified live tx 133f2a...
 const BASE_AZURE_IDLE_RAM_MB = 93;
 
 const POOL_IDS = [
-  BLEND_V2_TESTNET_POOL_ID,
+  BLEND_V2_1_TESTNET_POOL_ID,
   "CAILPKDMECSGORBLI6NGWCP4G36POB32DFZOQ4UMTZOYAY43P4PJMTWT",
   DEMO_POOL_ID,
   "CD5CFD2ZFNTG3FI4BWJTJ27SXAIHSVXSEIFK352MFDFWVLIKVAF6BC4C",
@@ -161,7 +161,7 @@ async function runScale(scale: number) {
       ? Math.round((tickRestored.landedCount / tickRestored.elapsedMs) * 1000)
       : tickRestored.landedCount * 1000;
 
-  // Monthly sponsorship cost estimate assuming `scale` landed Blend V2 exits/month
+  // Monthly sponsorship cost estimate assuming `scale` landed Blend v2.1 exits/month
   const monthlyBlendFeesXlm = Number((scale * MEASURED_BLEND_FEE_XLM).toFixed(2));
   const monthlyAzureFeesXlm = Number((scale * MEASURED_AZURE_FEE_XLM).toFixed(2));
   const estimatedVmTier =
@@ -200,7 +200,7 @@ async function runScale(scale: number) {
     },
     costModelUsingMeasuredTestnetFees: {
       preflightRejectionCostXlm: 0,
-      measuredBlendV2ExitFeeXlm: MEASURED_BLEND_FEE_XLM,
+      measuredBlendV21ExitFeeXlm: MEASURED_BLEND_FEE_XLM,
       measuredAzureExitFeeXlm: MEASURED_AZURE_FEE_XLM,
       monthlyFeeForScaleBlendExitsXlm: monthlyBlendFeesXlm,
       monthlyFeeForScaleAzureExitsXlm: monthlyAzureFeesXlm,
@@ -220,13 +220,13 @@ async function main() {
     generatedAtUtc: new Date().toISOString(),
     benchmarkType: "SYNTHETIC_IN_PROCESS_MOCK_RPC",
     importantDisclaimer:
-      "CPU, memory, monitoring latency, and RPC counts below were measured synthetically in-process against a local mock RPC stub (zero load sent to public Stellar RPC). Per-transaction XLM fees (0.0061863 XLM Blend V2, 0.0036745 XLM Azure) and idle VM RAM (93 MB) are measured live on Stellar Testnet and Azure.",
+      "CPU, memory, monitoring latency, and RPC counts below were measured synthetically in-process against a local mock RPC stub (zero load sent to public Stellar RPC). Per-transaction XLM fees (0.0044751 XLM Blend v2.1, 0.0036745 XLM Azure) and idle VM RAM (93 MB) are measured live on Stellar Testnet and Azure.",
     nodeVersion: process.version,
     liveMeasuredBaseline: {
       azureVmIdleRamMb: BASE_AZURE_IDLE_RAM_MB,
       azureVmIdleRpcCallsPerMin: 0,
-      blendV2LiveExitFeeXlm: MEASURED_BLEND_FEE_XLM,
-      blendV2LiveExitTx: "e58503306e408c2fc296969c1e9ed403864fb75241ca016ade54669c7d38b4aa",
+      blendV21LiveExitFeeXlm: MEASURED_BLEND_FEE_XLM,
+      blendV21LiveExitTx: "cf3b3220d21056d8b7764da48de711bb9063e1a4c02a7b94bbc852e2573c3b66",
       azureLiveExitFeeXlm: MEASURED_AZURE_FEE_XLM,
       azureLiveExitTx: "133f2aded92738a32b2117a6ca6897dafe35d948670f28a9d093a4033811f6ca",
     },

@@ -513,7 +513,7 @@ async function main() {
     });
   }
 
-  // Also verify companion docs/evidence artifacts & Blend V2 proof offline if present
+  // Also verify companion docs/evidence artifacts & Blend v2.1 proof offline if present
   const docsEvidenceDir = path.join(ROOT_DIR, "docs/evidence");
   for (const file of (await readdir(docsEvidenceDir)).filter((name) => name.endsWith(".json")).sort()) {
     const raw = await readFile(path.join(docsEvidenceDir, file), "utf8");

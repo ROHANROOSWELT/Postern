@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { Address, Keypair, nativeToScVal, rpc, xdr } from "@stellar/stellar-sdk";
 import {
-  BLEND_V2_TESTNET_POOL_ID,
+  BLEND_V2_1_TESTNET_POOL_ID,
   PosternLedgerWatcher,
   TESTNET_NATIVE_XLM_SAC_ID,
   buildBlendExit,
@@ -56,7 +56,7 @@ describe("Adversarial security test suite", () => {
       },
       {
         name: "target pool contract swap",
-        bundle: { ...validBundle, target: BLEND_V2_TESTNET_POOL_ID },
+        bundle: { ...validBundle, target: BLEND_V2_1_TESTNET_POOL_ID },
       },
       {
         name: "target function swap",
@@ -96,12 +96,12 @@ describe("Adversarial security test suite", () => {
     }
   });
 
-  it("verifies Blend V2 bundle cannot be redirected to a malicious to/from address offline", async () => {
+  it("verifies Blend v2.1 bundle cannot be redirected to a malicious to/from address offline", async () => {
     const lender = Keypair.random();
     const attacker = Keypair.random();
     const built = buildBlendExit({
       posternId: SAMPLE_POSTERN,
-      poolId: BLEND_V2_TESTNET_POOL_ID,
+      poolId: BLEND_V2_1_TESTNET_POOL_ID,
       signer: lender.publicKey(),
       asset: TESTNET_NATIVE_XLM_SAC_ID,
       amount: 50_0000000n,
@@ -191,7 +191,7 @@ describe("Adversarial security test suite", () => {
     const lender = Keypair.random();
     const built = buildBlendExit({
       posternId: SAMPLE_POSTERN,
-      poolId: BLEND_V2_TESTNET_POOL_ID,
+      poolId: BLEND_V2_1_TESTNET_POOL_ID,
       signer: lender.publicKey(),
       asset: TESTNET_NATIVE_XLM_SAC_ID,
       amount: 100_0000000n,
@@ -233,7 +233,7 @@ describe("Adversarial security test suite", () => {
     // Forged exit_with_tip missing the token.transfer(signer, posternId, tip) sub-invocation fails closed
     const forgedBuilt = buildBlendExit({
       posternId: SAMPLE_POSTERN,
-      poolId: BLEND_V2_TESTNET_POOL_ID,
+      poolId: BLEND_V2_1_TESTNET_POOL_ID,
       signer: lender.publicKey(),
       asset: TESTNET_NATIVE_XLM_SAC_ID,
       amount: 100_0000000n,
@@ -255,7 +255,7 @@ describe("Adversarial security test suite", () => {
 
     // Mainnet exit preview handles low-decimal tokens (decimals < 2) without truncation bug
     const preview0 = buildMainnetExitPreviewPayload({
-      poolId: BLEND_V2_TESTNET_POOL_ID,
+      poolId: BLEND_V2_1_TESTNET_POOL_ID,
       wasmHashHex: SAMPLE_CODE,
       assetId: TESTNET_NATIVE_XLM_SAC_ID,
       symbol: "ZERO",

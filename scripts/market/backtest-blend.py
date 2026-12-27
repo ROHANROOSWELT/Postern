@@ -2,7 +2,7 @@
 """Reproducible Historical Blend Exit Backtesting Engine for Postern.
 
 Reads the observed 90-day Stellar Mainnet hourly reserve CSVs captured from Lendwise
-(docs/evidence/blend-v21-{usdc,xlm,eurc}-hourly-full.csv) and evaluates hypothetical
+(docs/evidence/blend-v2.11-{usdc,xlm,eurc}-hourly-full.csv) and evaluates hypothetical
 Postern Wait-mode and Early-mode exits across withdrawal sizes, expiry windows,
 competing-withdrawal contention, relayer execution lag, and payout-floor scenarios.
 
@@ -31,19 +31,19 @@ EVIDENCE_DIR = ROOT / "docs" / "evidence"
 
 RESERVE_CONFIGS = {
     "USDC": {
-        "csv": EVIDENCE_DIR / "blend-v21-usdc-hourly-full.csv",
+        "csv": EVIDENCE_DIR / "blend-v2.11-usdc-hourly-full.csv",
         "withdraw_sizes": [1_000, 5_000, 25_000, 100_000],
         "early_size": 5_000,
         "early_cash_multipliers": [1.5, 2.0, 3.0],
     },
     "EURC": {
-        "csv": EVIDENCE_DIR / "blend-v21-eurc-hourly-full.csv",
+        "csv": EVIDENCE_DIR / "blend-v2.11-eurc-hourly-full.csv",
         "withdraw_sizes": [500, 2_000, 5_000, 10_000],
         "early_size": 2_000,
         "early_cash_multipliers": [1.5, 2.0, 3.0],
     },
     "XLM": {
-        "csv": EVIDENCE_DIR / "blend-v21-xlm-hourly-full.csv",
+        "csv": EVIDENCE_DIR / "blend-v2.11-xlm-hourly-full.csv",
         "withdraw_sizes": [100_000, 1_000_000, 5_000_000],
         "early_size": 1_000_000,
         "early_cash_multipliers": [1.5, 2.0, 3.0],

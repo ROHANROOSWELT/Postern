@@ -10,10 +10,10 @@ import { buildExit, readContract, resolveTargetWasmHash } from "../sdk/index.js"
 import type { BuildExitInput, BuiltExit } from "../sdk/types.js";
 
 /**
- * Live Blend V2 public testnet pool (verified active on Stellar Testnet with XLM reserve).
+ * Live Blend v2.1 public testnet pool (verified active on Stellar Testnet with XLM reserve).
  */
-export const BLEND_V2_TESTNET_POOL_ID =
-  "CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF";
+export const BLEND_V2_1_TESTNET_POOL_ID =
+  "CB3447A446DY3USGWPIDXTNQHF5EX24XDQA2EN6TAZP62JTPBTNOA52Q";
 
 /**
  * Native XLM Stellar Asset Contract (SAC) on Stellar Testnet.
@@ -21,9 +21,9 @@ export const BLEND_V2_TESTNET_POOL_ID =
 export const TESTNET_NATIVE_XLM_SAC_ID = Asset.native().contractId(Networks.TESTNET);
 
 /**
- * Verified reserve token contract IDs on the public Blend V2 Testnet pool (`CCEBVDYM...`).
+ * Verified reserve token contract IDs on the public Blend v2.1 Testnet pool (`CB3447A4...`).
  */
-export const BLEND_V2_TESTNET_RESERVE_TOKEN_IDS: readonly string[] = [
+export const BLEND_V2_1_TESTNET_RESERVE_TOKEN_IDS: readonly string[] = [
   TESTNET_NATIVE_XLM_SAC_ID,
   "CAZAQB3D7KSLSNOSQKYD2V4JP5V2Y3B4RDJZRLBFCCIXDCTE3WHSY3UE", // wETH
   "CAP5AMC2OHNVREO66DFIN6DHJMPOBAJ2KCDDIMFBR7WWJH5RZBFM3UEI", // wBTC
@@ -44,12 +44,12 @@ export interface BlendRequest {
   address: string;
   /** Amount in token base units (i128). */
   amount: bigint;
-  /** Blend V2 RequestType enum discriminant (1 = Withdraw, 3 = WithdrawCollateral). */
+  /** Blend v2.1 RequestType enum discriminant (1 = Withdraw, 3 = WithdrawCollateral). */
   requestType: BlendRequestType;
 }
 
 /**
- * Encodes a Blend V2 `Request` struct as a lexicographically sorted Soroban ScVal::Map:
+ * Encodes a Blend v2.1 `Request` struct as a lexicographically sorted Soroban ScVal::Map:
  * `{ address, amount, request_type }`.
  */
 export function encodeBlendRequest(req: BlendRequest): xdr.ScVal {
@@ -74,19 +74,19 @@ export function encodeBlendRequest(req: BlendRequest): xdr.ScVal {
 
 export interface BlendExitParams {
   posternId: string;
-  /** Blend V2 pool contract ID. Defaults to the verified public testnet Blend V2 pool. */
+  /** Blend v2.1 pool contract ID. Defaults to the verified public testnet Blend v2.1 pool. */
   poolId?: string;
   /** Ordinary Stellar lender (`G...`) authorizing the withdrawal. */
   signer: string;
   /** Reserve asset contract ID (`C...`, e.g. XLM SAC or USDC SAC). */
   asset: string;
-  /** Amount requested from Blend V2 `submit` (in token base units). */
+  /** Amount requested from Blend v2.1 `submit` (in token base units). */
   amount: bigint;
   /** Minimum net asset balance gain enforced by Postern on `signer`. */
   minGain: bigint;
   /** Optional early-exit gate: pool's reserve token cash must be strictly below this value. */
   cashBelow?: bigint | null;
-  /** Exact resolved 32-byte Wasm hash of the Blend V2 pool contract. */
+  /** Exact resolved 32-byte Wasm hash of the Blend v2.1 pool contract. */
   code: Uint8Array | string;
   /** Final ledger sequence (inclusive) on which this exit may execute. */
   validUntil: number;
@@ -100,7 +100,7 @@ export interface BlendExitParams {
 }
 
 /**
- * Builds the exact `BuildExitInput` for an unmodified Blend V2 pool `submit` withdrawal.
+ * Builds the exact `BuildExitInput` for an unmodified Blend v2.1 pool `submit` withdrawal.
  *
  * Exact authorization tree (no simulation required — works in Wait mode on an empty pool
  * and Early mode before the cash trigger):
@@ -108,7 +108,7 @@ export interface BlendExitParams {
  * - Child: `pool.submit(signer, signer, signer, [Request])`
  */
 export function buildBlendExitInput(params: BlendExitParams): BuildExitInput {
-  const poolId = params.poolId ?? BLEND_V2_TESTNET_POOL_ID;
+  const poolId = params.poolId ?? BLEND_V2_1_TESTNET_POOL_ID;
   const requestType = params.requestType ?? BlendRequestType.Withdraw;
   if (
     requestType !== BlendRequestType.Withdraw &&
@@ -153,8 +153,8 @@ export function buildBlendExitInput(params: BlendExitParams): BuildExitInput {
     ],
     label:
       params.label ??
-      `Blend V2 ${requestType === BlendRequestType.Withdraw ? "Withdraw" : "WithdrawCollateral"}`,
-    adapter: "blend-v2",
+      `Blend v2.1 ${requestType === BlendRequestType.Withdraw ? "Withdraw" : "WithdrawCollateral"}`,
+    adapter: "blend-v2.1",
   };
 }
 
@@ -213,13 +213,13 @@ const BLEND_RATE_SCALE = 1_000_000_000_000n;
 
 /**
  * Automatically discovers all reserves and the connected user's live lending positions
- * on an unmodified Blend V2 pool via `get_reserve_list()`, `get_positions()`, `get_reserve()`,
+ * on an unmodified Blend v2.1 pool via `get_reserve_list()`, `get_positions()`, `get_reserve()`,
  * and SEP-41/SAC `balance()`.
  */
-export async function discoverBlendV2Reserves(
+export async function discoverBlendV21Reserves(
   server: rpc.Server,
   userAddress: string,
-  poolId: string = BLEND_V2_TESTNET_POOL_ID,
+  poolId: string = BLEND_V2_1_TESTNET_POOL_ID,
   networkPassphrase: string = Networks.TESTNET,
 ): Promise<DiscoveredBlendReserve[]> {
   const [resolved, reserveList, positionsRaw] = await Promise.all([

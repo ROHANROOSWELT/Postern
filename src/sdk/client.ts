@@ -25,7 +25,7 @@ import type {
   TryLandResult,
 } from "./types.js";
 
-/** Live immutable, adminless Postern contract deployed on Stellar Testnet (v2 with exit_with_tip). */
+/** Live immutable, adminless Postern contract deployed on Stellar Testnet (immutable with exit_with_tip). */
 export const POSTERN_TESTNET_CONTRACT_ID =
   "CD36ARBPVS37JV6MFNICMOTOHFV5IPZXXT6JDOWCPGKJKBUH2QGXTCFZ";
 

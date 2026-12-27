@@ -7,13 +7,13 @@
     "horizonTestnet": "https://horizon-testnet.stellar.org"
   },
   "notes": [
-    "Protocol TVLs across Lending, Yield Aggregators, Risk Curators, and Capital Allocators are NOT additive because curators/aggregators (e.g. Gami Labs, DeFindex, Upshift) allocate capital into underlying Blend Pools V2 reserves.",
-    "Postern targets unmodified Blend Pools V2 ($94.9M+ direct TVL) and any unmodified SEP-56 tokenized vault."
+    "Protocol TVLs across Lending, Yield Aggregators, Risk Curators, and Capital Allocators are NOT additive because curators/aggregators (e.g. Gami Labs, DeFindex, Upshift) allocate capital into underlying Blend v2.1 Pools reserves.",
+    "Postern targets unmodified Blend v2.1 Pools ($94.9M+ direct TVL) and any unmodified SEP-56 tokenized vault."
   ],
   "stellarChainDeFiTvlUsd": 183017478,
-  "blendPoolsV2TvlUsd": 94932304,
-  "blendPoolsV2ShareOfStellarDeFiPct": 51.87,
-  "blendV2Reserves": [
+  "blendPoolsV21TvlUsd": 94932304,
+  "blendPoolsV21ShareOfStellarDeFiPct": 51.87,
+  "blendV21Reserves": [
     {
       "poolId": "6f2c8a4d-b216-59d6-abbd-bd15dc28ef86",
       "poolMeta": "Fixed v2.1 Pool",
@@ -152,13 +152,13 @@
     }
   ],
   "measuredRelayerUnitEconomics": {
-    "liveBlendV2ExitTx": "e58503306e408c2fc296969c1e9ed403864fb75241ca016ade54669c7d38b4aa",
-    "liveBlendV2FeeStroops": 61863,
-    "liveBlendV2FeeXlm": 0.0061863,
+    "liveBlendV21ExitTx": "cf3b3220d21056d8b7764da48de711bb9063e1a4c02a7b94bbc852e2573c3b66",
+    "liveBlendV21FeeStroops": 44751,
+    "liveBlendV21FeeXlm": 0.0044751,
     "liveAzureRelayedExitTx": "133f2aded92738a32b2117a6ca6897dafe35d948670f28a9d093a4033811f6ca",
     "liveAzureRelayedFeeStroops": 36745,
     "liveAzureRelayedFeeXlm": 0.0036745,
-    "costFor10000BlendExitsXlm": 61.86,
+    "costFor10000BlendExitsXlm": 44.75,
     "measuredAzureVmRelayerRamMb": 93,
     "idleRpcCallsPerMinute": 0
   }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { DEMO_POSTERN_ID } from "../demo-network.js";
 import { Address, Keypair, xdr } from "@stellar/stellar-sdk";
 import {
-  BLEND_V2_TESTNET_POOL_ID,
+  BLEND_V2_1_TESTNET_POOL_ID,
   TESTNET_NATIVE_XLM_SAC_ID,
   BlendRequestType,
   buildBlendExit,
@@ -21,7 +21,7 @@ import {
 } from "../sdk/index.js";
 
 const posternId = process.argv[2] ?? DEMO_POSTERN_ID;
-const poolId = BLEND_V2_TESTNET_POOL_ID;
+const poolId = BLEND_V2_1_TESTNET_POOL_ID;
 const asset = TESTNET_NATIVE_XLM_SAC_ID;
 const server = createTestnetServer();
 const lender = Keypair.random();

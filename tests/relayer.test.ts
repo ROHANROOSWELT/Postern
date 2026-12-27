@@ -16,7 +16,7 @@ import {
   nativeToScVal,
   xdr,
 } from "@stellar/stellar-sdk";
-import { BLEND_V2_TESTNET_POOL_ID } from "../src/adapters/blend.js";
+import { BLEND_V2_1_TESTNET_POOL_ID } from "../src/adapters/blend.js";
 import { DEMO_POOL_WASM_HASH } from "../src/demo-network.js";
 import {
   buildExit,
@@ -48,7 +48,7 @@ async function makeSignedBundle(
     signer: signer.publicKey(),
     target: POOL_ID,
     func: "withdraw",
-    adapter: extra.adapter ?? "blend-v2",
+    adapter: extra.adapter ?? "blend-v2.1",
     args: [
       Address.fromString(signer.publicKey()).toScVal(),
       nativeToScVal(100_0000000n, { type: "i128" }),
@@ -426,7 +426,7 @@ describe("Relayer HTTP hardening", () => {
       adapter: "sep-56",
     });
     const blendBundle = await makeSignedBundle(signer, "77".repeat(32), 6_510_000, {
-      adapter: "blend-v2",
+      adapter: "blend-v2.1",
     });
 
     const dispatched: string[] = [];
@@ -835,7 +835,7 @@ describe("Relayer HTTP hardening", () => {
     const order: string[] = [];
 
     const { baseUrl } = await startTestRelayer({
-      allowedTargetIds: [BLEND_V2_TESTNET_POOL_ID],
+      allowedTargetIds: [BLEND_V2_1_TESTNET_POOL_ID],
       allowedTargetWasmHashes: [DEMO_POOL_WASM_HASH],
       maxDailySpendStroops: 1_000_000n,
       maxDailySpendPerSignerStroops: 250_000n,
@@ -949,13 +949,13 @@ describe("Relayer HTTP hardening", () => {
     expect(dB1.exit.state).toBe("landed");
   });
 
-  it("ignores spoofed or omitted unsigned bundle.adapter so Blend V2 and fixture pools cannot bypass cash dedup", async () => {
+  it("ignores spoofed or omitted unsigned bundle.adapter so Blend v2.1 and fixture pools cannot bypass cash dedup", async () => {
     const signer = Keypair.random();
     const blendSpoofed = await signExit(
       buildExit({
         posternId: POSTERN_ID,
         signer: signer.publicKey(),
-        target: BLEND_V2_TESTNET_POOL_ID,
+        target: BLEND_V2_1_TESTNET_POOL_ID,
         func: "submit",
         adapter: "sep-56", // Unsigned spoof attempting to bypass pool-cash dedup!
         args: [Address.fromString(signer.publicKey()).toScVal()],
@@ -1031,7 +1031,7 @@ describe("Relayer HTTP hardening", () => {
     const preflightedTickets: string[] = [];
 
     const { app, baseUrl, dataDir } = await startTestRelayer({
-      allowedTargetIds: [BLEND_V2_TESTNET_POOL_ID],
+      allowedTargetIds: [BLEND_V2_1_TESTNET_POOL_ID],
       allowedTargetWasmHashes: [DEMO_POOL_WASM_HASH],
       allowedTokenIds: [TOKEN_ID],
       maxPreflightsPerTick: 2,
@@ -1825,7 +1825,7 @@ describe("Relayer HTTP hardening", () => {
     let rpcDown = false;
     const { app: app2, baseUrl } = await startTestRelayer({
       dataDir: dir,
-      allowedTargetIds: [BLEND_V2_TESTNET_POOL_ID],
+      allowedTargetIds: [BLEND_V2_1_TESTNET_POOL_ID],
       getLatestLedger: async () => {
         if (rpcDown) throw new Error("RPC timeout");
         return 6_500_001;

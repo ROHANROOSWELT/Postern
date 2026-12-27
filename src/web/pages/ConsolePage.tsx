@@ -80,7 +80,7 @@ export function ConsolePage() {
     discoveredBlendReserves,
     selectBlendReserve,
     deployOnChainPool,
-    loadBlendV2Pool,
+    loadBlendV21Pool,
     loadOnChainPool,
     clearOnChainPool,
     refreshOnChainPool,
@@ -217,9 +217,9 @@ export function ConsolePage() {
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-xl font-semibold tracking-tight text-foreground">
-                  {onChainPool?.kind === "blend-v2" ? "Blend V2 Pool" : "Your Pool"}
+                  {onChainPool?.kind === "blend-v2.1" ? "Blend v2.1 Pool" : "Your Pool"}
                 </h2>
-                {onChainPool?.kind === "blend-v2" ? (
+                {onChainPool?.kind === "blend-v2.1" ? (
                   <span className="rounded-full border border-primary/35 bg-primary/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-primary">
                     Unmodified Live
                   </span>
@@ -227,8 +227,8 @@ export function ConsolePage() {
               </div>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 {isWalletMode
-                  ? onChainPool?.kind === "blend-v2"
-                    ? `Real Blend V2 Testnet ${activeTokenSymbol} reserve · CAP-85 pinned`
+                  ? onChainPool?.kind === "blend-v2.1"
+                    ? `Real Blend v2.1 Testnet ${activeTokenSymbol} reserve · CAP-85 pinned`
                     : "Live on Stellar Testnet via Freighter"
                   : demoSession
                     ? "Isolated Testnet sandbox"
@@ -285,13 +285,13 @@ export function ConsolePage() {
             tokenSymbol={activeTokenSymbol}
           />
 
-          {/* Auto-discovered Blend V2 Reserves (zero manual contract IDs) */}
+          {/* Auto-discovered Blend v2.1 Reserves (zero manual contract IDs) */}
           {isWalletMode &&
-          onChainPool?.kind === "blend-v2" &&
+          onChainPool?.kind === "blend-v2.1" &&
           discoveredBlendReserves.length > 0 ? (
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                <span>Discovered Blend V2 Testnet reserves</span>
+                <span>Discovered Blend v2.1 Testnet reserves</span>
                 <span className="font-mono text-[10px]">
                   {discoveredBlendReserves.filter((r) => r.position > 0n).length} supplied ·{" "}
                   {discoveredBlendReserves.length} live
@@ -358,7 +358,7 @@ export function ConsolePage() {
                     liquid
                     variant="primary"
                     disabled={busy || !wallet?.isTestnet}
-                    onClick={() => void loadBlendV2Pool()}
+                    onClick={() => void loadBlendV21Pool()}
                     className="h-12 w-full"
                   >
                     {busy ? (
@@ -366,7 +366,7 @@ export function ConsolePage() {
                     ) : (
                       <Sparkles className="size-4" />
                     )}
-                    <span>Connect Live Blend V2 Pool (Testnet)</span>
+                    <span>Connect Live Blend v2.1 Pool (Testnet)</span>
                   </LiquidActionButton>
 
                   <LiquidActionButton
@@ -422,8 +422,8 @@ export function ConsolePage() {
                     ) : null}
                   </AnimatePresence>
                 </div>
-              ) : onChainPool.kind === "blend-v2" ? (
-                /* Real Unmodified Blend V2 Pool: Clean Direct Supply Form */
+              ) : onChainPool.kind === "blend-v2.1" ? (
+                /* Real Unmodified Blend v2.1 Pool: Clean Direct Supply Form */
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -436,7 +436,7 @@ export function ConsolePage() {
                       inputMode="decimal"
                       value={poolActionAmount}
                       onChange={(e) => setPoolActionAmount(e.target.value)}
-                      placeholder={`Supply ${activeTokenSymbol} to Blend V2`}
+                      placeholder={`Supply ${activeTokenSymbol} to Blend v2.1`}
                       disabled={busy}
                       className="surface-inset h-11 flex-1 rounded-xl font-mono text-sm tabular-nums"
                     />
@@ -452,7 +452,7 @@ export function ConsolePage() {
                     </LiquidActionButton>
                   </div>
                   <p className="text-center text-[11px] text-muted-foreground">
-                    Supply {activeTokenSymbol} directly to Blend V2, then sign an exit on the right — our Azure relayer lands it atomically.
+                    Supply {activeTokenSymbol} directly to Blend v2.1, then sign an exit on the right — our Azure relayer lands it atomically.
                     {activeTokenSymbol !== "XLM" ? " (Tip: Testnet XLM is funded instantly via Friendbot.)" : ""}
                   </p>
                 </form>

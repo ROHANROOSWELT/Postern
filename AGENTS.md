@@ -29,11 +29,11 @@ Postern holds no admin key, no upgrade path, no token custody, and no authority 
 - `contracts/lending-fixture`: controlled pool fixture (`deposit`, `borrow`, `repay`, `withdraw`, `withdraw_available`, `upgrade`)
 - `contracts/test-token`: minimal SEP-41 test token (`PUSD`)
 - `src/sdk/`: TypeScript SDK (`buildExit`, `signExit`, `prepareExitTransaction`, `tryLand`, `cancelExit`, `resolveTargetWasmHash`, `inspectBundleOffline`)
-- `src/adapters/`: offline authorization-tree adapters for Blend V2 (`blend.ts`), SEP-56 (`sep56.ts`), and LendingFixture (`fixture.ts`)
+- `src/adapters/`: offline authorization-tree adapters for Blend v2.1 (`blend.ts`), SEP-56 (`sep56.ts`), and LendingFixture (`fixture.ts`)
 - `src/watcher/`: ledger-close polling watcher with safe retry and fee-payer protection
 - `src/cli/`: `demo.ts` (`npm run demo`), `verify.ts` (`npm run verify`), `fixture.ts` (`npm run fixture`), `watch.ts` (`npm run watch`)
 - `evidence/`: public Testnet demo evidence JSON (zero secrets)
-- `docs/evidence/` & `scripts/verify-blend.mjs`: independent Blend V2 and retry XDR proofs
+- `docs/evidence/` & `scripts/verify-blend.mjs`: independent Blend v2.1 and retry XDR proofs
 
 ## Commands
 
