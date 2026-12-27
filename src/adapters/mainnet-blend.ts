@@ -10,10 +10,20 @@ import { readContract, resolveTargetWasmHash } from "../sdk/index.js";
  * Public Stellar Mainnet Soroban RPC endpoints ($0 read-only telemetry).
  */
 export const PUBLIC_MAINNET_RPC_URLS: readonly string[] = [
-  "https://mainnet.sorobanrpc.com",
   "https://rpc.lightsail.network",
   "https://soroban-rpc.mainnet.stellar.gateway.fm",
+  "https://mainnet.sorobanrpc.com",
 ];
+
+function getCandidateMainnetRpcUrls(): string[] {
+  const urls: string[] = [];
+  if (typeof window !== "undefined" && window.location?.origin?.startsWith("http")) {
+    // Prefer same-origin read-only Vercel proxy in browser to avoid third-party CORS/rate-limit drops.
+    urls.push(`${window.location.origin}/api/mainnet-rpc`);
+  }
+  urls.push(...PUBLIC_MAINNET_RPC_URLS);
+  return urls;
+}
 
 /**
  * Well-known read-only Stellar Mainnet account used purely as simulation source
@@ -107,7 +117,7 @@ export async function connectPublicMainnetRpc(): Promise<{
   latestLedger: number;
 }> {
   let lastErr: unknown;
-  for (const rpcUrl of PUBLIC_MAINNET_RPC_URLS) {
+  for (const rpcUrl of getCandidateMainnetRpcUrls()) {
     try {
       const server = new rpc.Server(rpcUrl);
       const latest = await server.getLatestLedger();
@@ -121,6 +131,52 @@ export async function connectPublicMainnetRpc(): Promise<{
     : new Error("All public Stellar Mainnet RPC endpoints failed to respond.");
 }
 
+async function scanSingleMainnetPool(
+  server: rpc.Server,
+  rpcUrl: string,
+  latestLedger: number,
+  spec: MainnetBlendPoolSpec,
+): Promise<MainnetPoolSnapshot> {
+  const [resolved, reserves, configRaw] = await Promise.all([
+    resolveTargetWasmHash(server, spec.id),
+    discoverBlendV2Reserves(
+      server,
+      MAINNET_READONLY_PROBE_ACCOUNT,
+      spec.id,
+      Networks.PUBLIC,
+    ),
+    readContract<{ status?: number }>(
+      server,
+      spec.id,
+      "get_config",
+      [],
+      MAINNET_READONLY_PROBE_ACCOUNT,
+      Networks.PUBLIC,
+    ).catch(() => null),
+  ]);
+
+  const poolStatus =
+    typeof configRaw?.status === "number" ? configRaw.status : null;
+
+  return {
+    spec,
+    wasmHashHex: resolved.wasmHashHex,
+    isExternalRef: resolved.isExternalRef,
+    poolStatus,
+    poolStatusLabel: poolStatusName(poolStatus),
+    latestLedger,
+    rpcUrl,
+    reserves: reserves.map((r) => ({
+      ...r,
+      symbol:
+        r.assetId === MAINNET_NATIVE_XLM_SAC_ID || r.symbol === "native"
+          ? "XLM"
+          : r.symbol,
+      risk: classifyReserveRisk(r.utilizationPct, poolStatus),
+    })),
+  };
+}
+
 /**
  * Performs a 100% read-only live scan of Stellar Mainnet Blend V2 pools ($0 XLM):
  * fetches exact on-chain WASM hashes (for CAP-85 pinning), pool status, reserve cash,
@@ -130,63 +186,43 @@ export async function inspectMainnetBlendPools(
   pools: readonly MainnetBlendPoolSpec[] = MAINNET_BLEND_V2_POOLS,
 ): Promise<MainnetPoolSnapshot[]> {
   const { server, rpcUrl, latestLedger } = await connectPublicMainnetRpc();
+  const fallbacks = getCandidateMainnetRpcUrls().filter((u) => u !== rpcUrl);
 
-  return Promise.all(
-    pools.map(async (spec): Promise<MainnetPoolSnapshot> => {
-      try {
-        const [resolved, reserves, configRaw] = await Promise.all([
-          resolveTargetWasmHash(server, spec.id),
-          discoverBlendV2Reserves(
-            server,
-            MAINNET_READONLY_PROBE_ACCOUNT,
-            spec.id,
-            Networks.PUBLIC,
-          ),
-          readContract<{ status?: number }>(
-            server,
-            spec.id,
-            "get_config",
-            [],
-            MAINNET_READONLY_PROBE_ACCOUNT,
-            Networks.PUBLIC,
-          ).catch(() => null),
-        ]);
-
-        const poolStatus =
-          typeof configRaw?.status === "number" ? configRaw.status : null;
-
-        return {
-          spec,
-          wasmHashHex: resolved.wasmHashHex,
-          isExternalRef: resolved.isExternalRef,
-          poolStatus,
-          poolStatusLabel: poolStatusName(poolStatus),
-          latestLedger,
-          rpcUrl,
-          reserves: reserves.map((r) => ({
-            ...r,
-            symbol:
-              r.assetId === MAINNET_NATIVE_XLM_SAC_ID || r.symbol === "native"
-                ? "XLM"
-                : r.symbol,
-            risk: classifyReserveRisk(r.utilizationPct, poolStatus),
-          })),
-        };
-      } catch (err) {
-        return {
-          spec,
-          wasmHashHex: "",
-          isExternalRef: false,
-          poolStatus: null,
-          poolStatusLabel: "Unavailable",
-          latestLedger,
-          rpcUrl,
-          reserves: [],
-          error: err instanceof Error ? err.message : String(err),
-        };
+  const results: MainnetPoolSnapshot[] = [];
+  for (const spec of pools) {
+    let lastErr: unknown;
+    let snapshot: MainnetPoolSnapshot | null = null;
+    try {
+      snapshot = await scanSingleMainnetPool(server, rpcUrl, latestLedger, spec);
+    } catch (err) {
+      lastErr = err;
+      for (const altUrl of fallbacks) {
+        try {
+          const altServer = new rpc.Server(altUrl);
+          snapshot = await scanSingleMainnetPool(altServer, altUrl, latestLedger, spec);
+          break;
+        } catch (altErr) {
+          lastErr = altErr;
+        }
       }
-    }),
-  );
+    }
+    if (snapshot) {
+      results.push(snapshot);
+    } else {
+      results.push({
+        spec,
+        wasmHashHex: "",
+        isExternalRef: false,
+        poolStatus: null,
+        poolStatusLabel: "Unavailable",
+        latestLedger,
+        rpcUrl,
+        reserves: [],
+        error: lastErr instanceof Error ? lastErr.message : String(lastErr),
+      });
+    }
+  }
+  return results;
 }
 
 /**
