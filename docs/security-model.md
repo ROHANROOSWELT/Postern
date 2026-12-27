@@ -1,7 +1,7 @@
 # Postern · Security Model, Formal Invariants & Attack Surfaces
 
 > [!WARNING]
-> **Audit Status:** Postern's smart contract ([`contracts/postern/src/lib.rs`](../contracts/postern/src/lib.rs)) has **NOT** undergone an independent third-party security audit yet. All evidence reflects automated Rust unit tests, 500 randomized `proptest` invariant runs, **46/46 (100%) `cargo-mutants` kill rate**, vendored Mainnet Blend V2.1 WASM tests, 72 TypeScript adversarial tests, and public Stellar Testnet executions. An independent audit is required before Mainnet capital deployment.
+> **Audit Status:** Postern's smart contract ([`contracts/postern/src/lib.rs`](../contracts/postern/src/lib.rs)) has **NOT** undergone an independent third-party security audit yet. All evidence reflects automated Rust unit tests, 500 randomized `proptest` invariant runs, **46/46 (100%) `cargo-mutants` kill rate**, vendored Mainnet Blend V2.1 WASM tests, 74 TypeScript adversarial tests, and public Stellar Testnet executions. An independent audit is required before Mainnet capital deployment.
 
 ---
 

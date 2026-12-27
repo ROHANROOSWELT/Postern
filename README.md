@@ -6,7 +6,7 @@
 ![network](https://img.shields.io/badge/network-mainnet%20data%20%2B%20testnet%20contracts-111111)
 ![wasm](https://img.shields.io/badge/wasm-byte--for--byte%20verified-111111)
 ![mutants](https://img.shields.io/badge/cargo--mutants-46%2F46%20killed%20(100%25)-1f6b35)
-![tests](https://img.shields.io/badge/tests-29%20Rust%20(500%20proptest)%20%2B%2072%20TS-1f6b35)
+![tests](https://img.shields.io/badge/tests-29%20Rust%20(500%20proptest)%20%2B%2074%20TS-1f6b35)
 
 [Live App](https://postern-phi.vercel.app) · [Break-It Attack Lab (`#attack`)](https://postern-phi.vercel.app/#attack) · [Live Mainnet Blend Inspector (`#mainnet`)](https://postern-phi.vercel.app/#mainnet) · [Blend Portfolio Embed (`#embed`)](https://postern-phi.vercel.app/#embed) · [Demo Video (1m38s)](https://youtu.be/kEkEZUTPj7A) · [Judge Guide](JUDGE.md) · [Claims Matrix](CLAIMS.md)
 
@@ -19,7 +19,7 @@
 | **Working Product** | 30 | Immutable v2 contract live on Testnet (`CD36ARBP…TCFZ`, byte-for-byte verified `01c994d1…`), live Azure cloud relayer, zero-wallet Blend V2 embed, and **3 live Testnet Break-It drills** (40% bad-debt haircut, CAP-85 WASM swap, permissionless keeper tip race). | [Break-It Lab (`#attack`)](https://postern-phi.vercel.app/#attack) · `npm ci && npm run verify && npm run verify -- --live` |
 | **Innovation** | 25 | Exploits Soroban's host-level non-consumed auth on revert + **CAP-85 double-checked `target.executable()` pinning** + **Protocol 26 TTL-bounded durable `cancel()`** + **permissionless zero-custody `exit_with_tip`** via `require_auth_for_args` + native Smart-Account (`__check_auth`) interop. | [`contracts/postern/src/lib.rs`](contracts/postern/src/lib.rs) · [`blend_mainnet_tests.rs`](contracts/postern/src/blend_mainnet_tests.rs) |
 | **Market Fit** | 25 | Protects **unmodified Blend V2 ($94.93M TVL = 51.9% of Stellar DeFi)** and **OpenZeppelin SEP-56** vaults with zero vault migration and 0% protocol fee; live read-only Mainnet RPC inspector covers Fixed v2.1 (`7.9M USDC`) & YieldBlox (`a41fc53d…`). | [Live Mainnet Inspector (`#mainnet`)](https://postern-phi.vercel.app/#mainnet) · [Mainnet Backtest](docs/backtest-report.md) |
-| **Code Quality** | 20 | **46/46 (100%) `cargo-mutants` killed**, **500 `proptest` cases** across 6 formal invariants, **vendored unmodified Mainnet Blend V2.1 WASM (`a41fc53d…`)** replay in `cargo test`, **0 `clippy -D warnings`**, 72 Vitest tests, CI byte-for-byte WASM check + `gitleaks`. | `cargo test --workspace` · `bash scripts/verify-wasm.sh --onchain` · [`CLAIMS.md`](CLAIMS.md) |
+| **Code Quality** | 20 | **46/46 (100%) `cargo-mutants` killed**, **500 `proptest` cases** across 6 formal invariants, **vendored unmodified Mainnet Blend V2.1 WASM (`a41fc53d…`)** replay in `cargo test`, **0 `clippy -D warnings`**, 74 Vitest tests, CI byte-for-byte WASM check + `gitleaks`. | `cargo test --workspace` · `bash scripts/verify-wasm.sh --onchain` · [`CLAIMS.md`](CLAIMS.md) |
 
 ![Postern — Plain Pre-Signed 600 PUSD Haircut vs. Postern 990 PUSD Atomic Floor](docs/evidence/postern-hero-comparison.png)
 
@@ -121,7 +121,7 @@ See [`packages/sdk/README.md`](packages/sdk/README.md) for installation & consum
 | `stellar contract build && bash scripts/verify-wasm.sh --onchain` | Proves local `postern.wasm` build is **byte-for-byte identical** to live Testnet contract bytecode. |
 | `cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings` | Runs **29 Rust tests** (500 `proptest` cases across 6 invariants, **vendored Mainnet Blend V2.1 WASM `a41fc53d…`**, Custom Smart Account `__check_auth`, `exit_with_tip`) with 0 warnings. |
 | `cargo mutants -p postern` | Runs mutation testing across `contracts/postern/src/lib.rs` (**46/46 killed = 100%**). |
-| `npm run build:ts && npm run test:ts && npm run build` | Strict TypeScript check, **72 Vitest tests**, and production Vite web bundle. |
+| `npm run build:ts && npm run test:ts && npm run build` | Strict TypeScript check, **74 Vitest tests**, and production Vite web bundle. |
 | `npm run demo && npm run blend:smoke` | Deploys fresh Testnet contracts and re-runs all 10 live proofs + unmodified Blend V2 exit. |
 
 ---

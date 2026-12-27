@@ -149,7 +149,7 @@ Unlike utilization triggers, the deployed `contracts/postern` contract checks **
 
 ## 4. Simulated Bad-Debt Payout Floor Comparison (`min_gain = 99%`)
 
-Grounded in Blend V2's verified `apply_withdraw` clamping behavior ([`actions.rs:312`](https://github.com/blend-capital/blend-contracts-v2/blob/main/pool/src/pool/actions.rs#L312)) and our live Testnet 400 PUSD write-off proof (`0142201d…84011b`), modeled on a `$10,000 USDC` exit with a `$9,900` floor *(note: refusing a haircutted withdrawal preserves the lender's share position rather than locking in the loss immediately, but does not by itself restore the impaired pool claim unless backstop/recovery restores `b_rate`)*:
+Grounded in Blend V2's verified `apply_withdraw` clamping behavior ([`actions.rs:312`](https://github.com/blend-capital/blend-contracts-v2/blob/main/pool/src/pool/actions.rs#L312)) and our live Testnet 400 PUSD write-off proof (`891a5135…7aea9f6`), modeled on a `$10,000 USDC` exit with a `$9,900` floor *(note: refusing a haircutted withdrawal preserves the lender's share position rather than locking in the loss immediately, but does not by itself restore the impaired pool claim unless backstop/recovery restores `b_rate`)*:
 
 | Bad-Debt `b_rate` Haircut | Plain Pre-Signed Withdrawal | Postern (`min_gain = $9,900`) | Loss Prevented |
 | :---: | :--- | :--- | ---: |

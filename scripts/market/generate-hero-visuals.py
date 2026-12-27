@@ -4,7 +4,7 @@
 1. docs/evidence/postern-hero-comparison.png
    - 16:9 DoraHacks Cover & README Hero Banner:
      Highlights the single clearest differentiator: Plain Pre-Signed Exit silently taking 600 PUSD
-     (-400 PUSD permanent loss, real Testnet tx 014220...) vs. Postern refusing below 990 PUSD
+     (-400 PUSD permanent loss, real Testnet tx 891a51...) vs. Postern refusing below 990 PUSD
      (#10 GainBelowFloor) and keeping the full deposit intact.
 2. docs/evidence/postern-fail-retry-flow.png
    - 3-panel visual showing Tx 1 (FAILED @ 0 cash, auth preserved) -> Repayment ->
@@ -165,7 +165,7 @@ def generate_hero_comparison():
     ax.text(
         0.075,
         0.215,
-        "Live Testnet Proof: tx 0142201d…84011b (Ledger #6,406,663)",
+        "Live Testnet Proof: tx 891a5135…7aea9f6 (Ledger #6,464,550)",
         color=DANGER,
         fontsize=10,
         family="monospace",
@@ -244,9 +244,9 @@ def generate_hero_comparison():
     # Bottom Proof Strip (3 verified real facts)
     add_box(ax, 0.05, 0.055, 0.90, 0.10, fc=CARD, ec=BORDER, lw=1.2, r=0.02)
     stats = [
-        (0.08, "LIVE UNMODIFIED BLEND V2", "tx e5850330…38b4aa · +4 XLM · 0.00619 XLM fee"),
-        (0.39, "BYTE-IDENTICAL RETRY PROOF", "Fail 602ea9… → Different relayer lands 284213… (+1k PUSD)"),
-        (0.72, "OFFLINE AUDITABLE + SDK", "npm run verify (~2s) · 86 Tests · @postern/sdk v0.1.21"),
+        (0.08, "LIVE UNMODIFIED BLEND V2", "tx ee93f109…0d222 · +4 XLM · Zero vault migration"),
+        (0.39, "BYTE-IDENTICAL RETRY PROOF", "Fail 533b7d… → Different relayer lands e01c6d… (+1k PUSD)"),
+        (0.71, "VERIFIED + 100% MUTANTS", "npm run verify · 103 Tests · 46/46 Mutants"),
     ]
     for x0, k, v in stats:
         ax.text(x0, 0.122, k, color=RAL7035, fontsize=9.5, fontweight="bold", family="monospace", va="center", transform=ax.transAxes)
@@ -280,40 +280,40 @@ def generate_fail_retry_flow():
             0.04,
             "1. FAIL AT 500 PUSD CASH (AUTH PRESERVED)",
             DANGER,
-            "Ledger #6,406,644 · FAILED (#10)",
-            "Relayer A (GBFLNE…KLA3) submits\n"
+            "Ledger #6,464,533 · FAILED (#10)",
+            "Relayer A (GCHFIE…7O7B) submits\n"
             "lender's signed exit while pool cash\n"
             "is only 500 PUSD (< 1,000 floor).\n\n"
             "Soroban rolls back atomically:\n"
             "• Deposit stays intact\n"
             "• Signed auth & nonce stay valid",
-            "tx 602ea906…7a0b26",
+            "tx 533b7d94…7708a6",
         ),
         (
             0.365,
             "2. LIQUIDITY RETURNS ON-CHAIN",
             WARN,
-            "Ledgers #6,406,645–6,406,648",
+            "Ledgers #6,464,534–6,464,536",
             "Borrower repays debt into the pool,\n"
             "restoring full liquidity.\n\n"
             "Lender NEVER has to re-sign, stay\n"
             "online, or hand over private keys.\n\n"
             "Target Wasm hash is re-checked\n"
             "on-chain via Protocol 28/30 CAP-85.",
-            "Contract CBXSEN44…WETQH",
+            "Contract CD36ARBP…TCFZ",
         ),
         (
             0.69,
             "3. DIFFERENT RELAYER LANDS PAYOUT",
             SUCCESS,
-            "Ledger #6,406,649 · SUCCESS (+1,000 PUSD)",
-            "Unrelated Relayer B (GCA2QR…BWP4)\n"
+            "Ledger #6,464,537 · SUCCESS (+1,000 PUSD)",
+            "Unrelated Relayer B (GDZWTL…UJCT)\n"
             "submits the BYTE-IDENTICAL signed\n"
             "SorobanAuthorizationEntry XDR.\n\n"
             "• +1,000 PUSD settles directly to lender\n"
             "• Ticket marked Used (replay blocked)\n"
             "• Replay fails closed with #5",
-            "tx 28421319…af7cb03",
+            "tx e01c6d09…0c1326",
         ),
     ]
 
