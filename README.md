@@ -110,9 +110,21 @@ See [`packages/sdk/README.md`](packages/sdk/README.md) for installation & consum
 
 ---
 
-## Local Verification & Developer Commands
+## How to Run
 
-**Prerequisites:** Node.js `>=22.12.0`, Rust (`wasm32v1-none` target), and **`stellar-cli 30.1.0`**.
+**Prerequisites:** Node.js `>=22.12.0` (for the web app, SDK, CLI watcher, and `npm run verify`). For rebuilding/testing Soroban smart contracts locally, also install Rust (`1.96.1` + `wasm32v1-none`, pinned in `rust-toolchain.toml`) and **`stellar-cli 30.1.0`**.
+
+**Environment Variables:** **None required** (zero `.env` files or secret keys needed to run the web app, offline/live verifier, or test suites). Optional overrides:
+- `STELLAR_RPC_URL` — custom Stellar Testnet Soroban RPC (defaults to `https://soroban-testnet.stellar.org`)
+- `VITE_RELAYER_URL` — custom relayer base URL for the web UI (defaults to `/api/relayer`)
+- `RELAYER_SECRET` — optional Stellar Testnet secret key for self-hosted `npm run watch` (auto-generates & Friendbot-funds a disposable Testnet relayer if unset)
+
+**Quick Start (Clone & Run Local Web App):**
+```sh
+git clone https://github.com/ROHANROOSWELT/Postern.git && cd Postern
+npm ci
+npm run dev   # starts local demo at http://localhost:5173 (or open https://postern-phi.vercel.app)
+```
 
 | Command | What It Verifies |
 | :--- | :--- |
