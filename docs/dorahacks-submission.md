@@ -14,8 +14,7 @@
 7. **Fail → Byte-Identical Auth Retry:** [Fail `533b7d…`](https://stellar.expert/explorer/testnet/tx/533b7d94b4b51e9516c314cf0d1b1e1b6d1f1f848fde6a7d0f28db9e027708a6) · [Retry `e01c6d…`](https://stellar.expert/explorer/testnet/tx/e01c6d092ea6151db3808cfe4bb28c7e841edac6a77082bba552a59ac30c1326)
 8. **Permissionless Zero-Custody `exit_with_tip` Proof:** [Tip Receipt `2d4e50…`](https://stellar.expert/explorer/testnet/tx/2d4e508627b667b1aa3e22373a9a4162c2eefccedb957f0b14b655e7c0cbf18f) (`+95 PUSD` net to lender, `+5 PUSD` to unrelated Relayer B, `0` custody)
 9. **Unmodified Blend v2.1 Payouts (`CB3447A4…A52Q`):** [Verified Exit `cf3b32…`](https://stellar.expert/explorer/testnet/tx/cf3b3220d21056d8b7764da48de711bb9063e1a4c02a7b94bbc852e2573c3b66) · [CLI Smoke `51a4c3…`](https://stellar.expert/explorer/testnet/tx/51a4c366b27645f9ec00ed516d25ae7cbc01fb1daa4168e16957d786593dc146)
-10. **Captioned Demo Video (1m 45s, 1080p):** https://youtu.be/xermiY0iIlY
-11. **Cover Image to Upload:** `docs/evidence/postern-hero-comparison.png`
+10. **Cover Image to Upload:** `docs/evidence/postern-hero-comparison.png`
 
 ---
 

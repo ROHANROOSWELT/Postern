@@ -6,7 +6,6 @@
   - **[Break-It Adversarial Lab (`#attack`)](https://postern-phi.vercel.app/#attack)** — Zero wallet, 3 live Testnet drills (40% bad-debt haircut, CAP-85 WASM swap, permissionless keeper tip)
   - **[Live Mainnet Blend v2.1 Inspector (`#mainnet`)](https://postern-phi.vercel.app/#mainnet)** — $0 read-only Stellar Mainnet RPC telemetry (`CBAKAZUE…QWAO`) + CAP-85 pinned hashes
   - **[Blend v2.1 Portfolio Embed (`#embed`)](https://postern-phi.vercel.app/#embed)** — Zero-wallet real Blend v2.1 (`CB3447A4…A52Q`) + Azure Cloud Relayer auto-landing
-- **Demo Video (1m 45s, 1080p):** https://youtu.be/xermiY0iIlY
 - **Immutable Testnet Contract:** [`CD36ARBPVS37JV6MFNICMOTOHFV5IPZXXT6JDOWCPGKJKBUH2QGXTCFZ`](https://stellar.expert/explorer/testnet/contract/CD36ARBPVS37JV6MFNICMOTOHFV5IPZXXT6JDOWCPGKJKBUH2QGXTCFZ) (`9,698` bytes · SHA-256 `01c994d18d1ff779abb90e5bc584223c3b5afefc317fea469a0cfeec80a5e26f`)
 - **Live Cloud Relayer Health:** https://postern-phi.vercel.app/api/relayer/health (`GCENJUKUZNZGVKVAP46LVSDPGDY32G3KJS2TB3MJWFSLDSR5HGXTU5MC`)
 - **Claims & Explicit Non-Claims:** [`CLAIMS.md`](CLAIMS.md)
