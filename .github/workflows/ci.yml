@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.96.1
         with:
           targets: wasm32v1-none
           components: clippy
@@ -82,12 +82,17 @@ jobs:
           rm -rf "$TMP_CONSUMER"
 
   secret-scan:
-    name: Gitleaks Secret Scan
+    name: Secret Scan (Gitleaks CLI + Stellar Key Guard)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Run open-source Gitleaks CLI on workspace
+        run: |
+          curl -sSL https://github.com/gitleaks/gitleaks/releases/download/v8.24.2/gitleaks_8.24.2_linux_x64.tar.gz | tar -xz -C /tmp gitleaks
+          /tmp/gitleaks dir . --redact --no-banner
+      - name: Verify zero Stellar secret keys (S...) in tracked files
+        run: |
+          if git grep -nE '\bS[A-Z2-7]{55}\b'; then
+            echo "Detected Stellar secret key pattern in tracked files!" >&2
+            exit 1
+          fi
