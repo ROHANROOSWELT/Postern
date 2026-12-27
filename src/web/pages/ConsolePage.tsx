@@ -163,7 +163,7 @@ export function ConsolePage() {
   const recentExits = useMemo(() => rows.slice(0, 3), [rows]);
 
   const handleCopy = (label: string, val: string) => {
-    void navigator.clipboard?.writeText(val);
+    void navigator.clipboard?.writeText(val).catch(() => {});
     setCopiedKey(label);
     setTimeout(() => setCopiedKey(null), 1500);
   };

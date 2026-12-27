@@ -341,6 +341,7 @@ export async function submitExitWithFreighter(
       bundle.signer,
       bundle.terms.ticketHex,
       walletAddress,
+      bundle.networkPassphrase,
     ),
     isTicketUsed(
       server,
@@ -348,6 +349,7 @@ export async function submitExitWithFreighter(
       bundle.signer,
       bundle.terms.ticketHex,
       walletAddress,
+      bundle.networkPassphrase,
     ),
   ]);
   if (cancelled) {
@@ -382,6 +384,6 @@ export async function submitExitWithFreighter(
       reason: `On-chain execution failed (${res.txHash}).`,
     };
   }
-  const gain = res.returnValue ? (scValToNative(res.returnValue) as bigint) : 0n;
+  const gain = res.returnValue ? BigInt(scValToNative(res.returnValue)) : 0n;
   return { status: "landed", txHash: res.txHash, ledger: res.ledger, gain };
 }

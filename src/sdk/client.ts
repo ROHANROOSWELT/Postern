@@ -80,6 +80,16 @@ export interface RelayerClientOptions {
   timeoutMs?: number;
 }
 
+async function parseJsonSafe<T>(res: Response): Promise<T | null> {
+  try {
+    const text = await res.text();
+    if (!text.trim()) return null;
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Lightweight HTTP client for submitting signed Postern exits to a hosted or self-hosted
  * Postern Relayer (unrelated fee payer + ledger-close watcher).
@@ -100,9 +110,9 @@ export class PosternRelayerClient {
     const res = await this.fetchImpl(`${this.baseUrl}/health`, {
       signal: AbortSignal.timeout(Math.min(this.timeoutMs, 10_000)),
     });
-    const data = (await res.json()) as Partial<RelayerHealthResponse> & { error?: string };
-    if (!res.ok || !data.ok || typeof data.relayerPublicKey !== "string") {
-      throw new Error(data.error ?? `Relayer health check failed (HTTP ${res.status})`);
+    const data = await parseJsonSafe<Partial<RelayerHealthResponse> & { error?: string }>(res);
+    if (!res.ok || !data?.ok || typeof data.relayerPublicKey !== "string") {
+      throw new Error(data?.error ?? `Relayer health check failed (HTTP ${res.status})`);
     }
     return data as RelayerHealthResponse;
   }
@@ -114,13 +124,13 @@ export class PosternRelayerClient {
       body: JSON.stringify({ bundle }),
       signal: AbortSignal.timeout(this.timeoutMs),
     });
-    const data = (await res.json()) as {
+    const data = await parseJsonSafe<{
       ok?: boolean;
       exit?: RelayedExitRecord;
       error?: string;
-    };
-    if (!res.ok || !data.ok || !data.exit) {
-      throw new Error(data.error ?? `Relayer rejected exit (HTTP ${res.status})`);
+    }>(res);
+    if (!res.ok || !data?.ok || !data.exit) {
+      throw new Error(data?.error ?? `Relayer rejected exit (HTTP ${res.status})`);
     }
     return data.exit;
   }
@@ -135,13 +145,13 @@ export class PosternRelayerClient {
       signal: AbortSignal.timeout(Math.min(this.timeoutMs, 10_000)),
     });
     if (res.status === 404) return null;
-    const data = (await res.json()) as {
+    const data = await parseJsonSafe<{
       ok?: boolean;
       exit?: RelayedExitRecord;
       error?: string;
-    };
-    if (!res.ok || !data.ok || !data.exit) {
-      throw new Error(data.error ?? `Relayer status lookup failed (HTTP ${res.status})`);
+    }>(res);
+    if (!res.ok || !data?.ok || !data.exit) {
+      throw new Error(data?.error ?? `Relayer status lookup failed (HTTP ${res.status})`);
     }
     return data.exit;
   }
@@ -156,13 +166,13 @@ export class PosternRelayerClient {
         signal: AbortSignal.timeout(this.timeoutMs),
       },
     );
-    const data = (await res.json()) as {
+    const data = await parseJsonSafe<{
       ok?: boolean;
       exit?: RelayedExitRecord;
       error?: string;
-    };
-    if (!res.ok || !data.ok || !data.exit) {
-      throw new Error(data.error ?? `Relayer land attempt failed (HTTP ${res.status})`);
+    }>(res);
+    if (!res.ok || !data?.ok || !data.exit) {
+      throw new Error(data?.error ?? `Relayer land attempt failed (HTTP ${res.status})`);
     }
     return data.exit;
   }

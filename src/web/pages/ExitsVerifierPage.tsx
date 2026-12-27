@@ -14,6 +14,7 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
+import deployment from "../../../evidence/testnet-deployment.json";
 import sampleEvidenceBundle from "../../../evidence/signed-exit-bundle.json";
 import {
   inspectBundleOffline,
@@ -43,6 +44,7 @@ const KNOWN_TOKEN_SYMBOLS: Record<string, string> = {
   CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU: "USDC",
   CAZAQB3D7KSLSNOSQKYD2V4JP5V2Y3B4RDJZRLBFCCIXDCTE3WHSY3UE: "wETH",
   CAP5AMC2OHNVREO66DFIN6DHJMPOBAJ2KCDDIMFBR7WWJH5RZBFM3UEI: "wBTC",
+  [deployment.tokenId]: "PUSD",
   CAY664VTM7FM6G2NUEIHD4KUXMNM5LJUYG6GEPBTOFPMWWL3GEMMHPBV: "PUSD",
 };
 
@@ -153,11 +155,16 @@ export function ExitsVerifierPage() {
   const handleFileUpload = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    void file.text().then((text) => {
-      setRawJson(text);
-      setInspectedBundle(null);
-      setShowRawJson(true);
-    });
+    void file
+      .text()
+      .then((text) => {
+        setRawJson(text);
+        setInspectedBundle(null);
+        setShowRawJson(true);
+      })
+      .catch(() => {
+        // Ignore unreadable file errors.
+      });
     e.target.value = "";
   };
 

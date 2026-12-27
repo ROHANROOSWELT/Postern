@@ -51,6 +51,16 @@ export async function fetchRelayerHealth(): Promise<CloudRelayerHealth | null> {
   }
 }
 
+async function parseJsonSafe<T>(res: Response): Promise<T | null> {
+  try {
+    const text = await res.text();
+    if (!text.trim()) return null;
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
+}
+
 export async function registerExitWithCloudRelayer(
   bundle: SignedExitBundle,
 ): Promise<RelayedExitStatus | null> {
@@ -60,13 +70,13 @@ export async function registerExitWithCloudRelayer(
     body: JSON.stringify({ bundle }),
     signal: AbortSignal.timeout(25_000),
   });
-  const data = (await res.json()) as {
+  const data = await parseJsonSafe<{
     ok?: boolean;
     exit?: RelayedExitStatus;
     error?: string;
-  };
-  if (!res.ok || !data.ok || !data.exit) {
-    throw new Error(data.error ?? "Cloud relayer rejected exit bundle.");
+  }>(res);
+  if (!res.ok || !data?.ok || !data.exit) {
+    throw new Error(data?.error ?? `Cloud relayer rejected exit bundle (HTTP ${res.status}).`);
   }
   return data.exit;
 }
@@ -81,8 +91,8 @@ export async function fetchCloudExitStatus(
       signal: AbortSignal.timeout(4000),
     });
     if (!res.ok) return null;
-    const data = (await res.json()) as { ok?: boolean; exit?: RelayedExitStatus };
-    return data.ok && data.exit ? data.exit : null;
+    const data = await parseJsonSafe<{ ok?: boolean; exit?: RelayedExitStatus }>(res);
+    return data?.ok && data.exit ? data.exit : null;
   } catch {
     return null;
   }
@@ -100,13 +110,13 @@ export async function triggerCloudRelayerLand(
       signal: AbortSignal.timeout(28_000),
     },
   );
-  const data = (await res.json()) as {
+  const data = await parseJsonSafe<{
     ok?: boolean;
     exit?: RelayedExitStatus;
     error?: string;
-  };
-  if (!res.ok || !data.ok || !data.exit) {
-    throw new Error(data.error ?? "Cloud relayer failed to submit exit.");
+  }>(res);
+  if (!res.ok || !data?.ok || !data.exit) {
+    throw new Error(data?.error ?? `Cloud relayer failed to submit exit (HTTP ${res.status}).`);
   }
   return data.exit;
 }

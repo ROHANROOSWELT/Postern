@@ -384,4 +384,18 @@ describe("Protocol adapters (Blend V2 and SEP-56)", () => {
       expect(Address.fromScVal(fnB.invokeContract.args[6]!).toString()).toBe(keeperB.publicKey());
     }
   });
+
+  it("surfaces clean HTTP errors when PosternRelayerClient receives non-JSON 502/504 responses", async () => {
+    const htmlFetch: typeof fetch = async () =>
+      new Response("<html><body>502 Bad Gateway</body></html>", {
+        status: 502,
+        headers: { "Content-Type": "text/html" },
+      });
+    const client = new PosternClient({
+      relayerUrl: "https://relayer.example.test",
+      fetchImpl: htmlFetch,
+    });
+    await expect(client.relayerHealth()).rejects.toThrow("HTTP 502");
+    await expect(client.getRelayedExitStatus("11".repeat(32))).rejects.toThrow("HTTP 502");
+  });
 });

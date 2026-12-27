@@ -47,7 +47,7 @@ export function WalletModal() {
 
   const handleCopy = () => {
     if (!wallet) return;
-    void navigator.clipboard?.writeText(wallet.address);
+    void navigator.clipboard?.writeText(wallet.address).catch(() => {});
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   };

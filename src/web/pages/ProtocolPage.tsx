@@ -102,7 +102,7 @@ export function ProtocolPage() {
   const StageIcon = stage.icon;
 
   const handleCopy = (label: string, val: string) => {
-    void navigator.clipboard?.writeText(val);
+    void navigator.clipboard?.writeText(val).catch(() => {});
     setCopied(label);
     setTimeout(() => setCopied(null), 1500);
   };

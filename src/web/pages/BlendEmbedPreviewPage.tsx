@@ -31,6 +31,7 @@ import {
   cancelExit,
   createTestnetServer,
   fundTestnetAccount,
+  hexToBytes,
   inspectBundleOffline,
   invokeContract,
   randomBytes32Hex,
@@ -374,11 +375,7 @@ export function BlendEmbedPreviewPage() {
           "cancel",
           [
             Address.fromString(wallet.address).toScVal(),
-            xdr.ScVal.scvBytes(
-              Uint8Array.from(
-                armed.bundle.terms.ticketHex.match(/.{2}/gu)!.map((h) => parseInt(h, 16)),
-              ),
-            ),
+            xdr.ScVal.scvBytes(hexToBytes(armed.bundle.terms.ticketHex)),
           ],
         );
         if (res.status !== "SUCCESS") throw new Error("On-chain cancel failed.");
