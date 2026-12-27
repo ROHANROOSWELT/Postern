@@ -14,7 +14,6 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
-import deployment from "../../../evidence/testnet-deployment.json";
 import sampleEvidenceBundle from "../../../evidence/signed-exit-bundle.json";
 import {
   inspectBundleOffline,
@@ -32,25 +31,13 @@ import {
   downloadBundleFile,
   formatXlm,
   shortAddress,
+  symbolForToken,
   usePostern,
   type ExitState,
 } from "@/lib/postern-store";
 import { cn } from "@/lib/utils";
 
 type FilterTab = "all" | "open" | "landed";
-
-const KNOWN_TOKEN_SYMBOLS: Record<string, string> = {
-  CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC: "XLM",
-  CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU: "USDC",
-  CAZAQB3D7KSLSNOSQKYD2V4JP5V2Y3B4RDJZRLBFCCIXDCTE3WHSY3UE: "wETH",
-  CAP5AMC2OHNVREO66DFIN6DHJMPOBAJ2KCDDIMFBR7WWJH5RZBFM3UEI: "wBTC",
-  [deployment.tokenId]: "PUSD",
-  CAY664VTM7FM6G2NUEIHD4KUXMNM5LJUYG6GEPBTOFPMWWL3GEMMHPBV: "PUSD",
-};
-
-function symbolForToken(tokenId: string): string {
-  return KNOWN_TOKEN_SYMBOLS[tokenId] ?? "TOKEN";
-}
 
 const STATE_META: Record<ExitState, { label: string; className: string }> = {
   open: {

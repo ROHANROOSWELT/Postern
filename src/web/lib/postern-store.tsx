@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { Address, Keypair, nativeToScVal, xdr } from "@stellar/stellar-sdk";
-import { DEMO_POOL_WASM_HASH, DEMO_POSTERN_ID } from "../../demo-network.js";
+import { DEMO_POOL_WASM_HASH, DEMO_POSTERN_ID, DEMO_TOKEN_ID } from "../../demo-network.js";
 import {
   BLEND_V2_TESTNET_POOL_ID,
   BlendRequestType,
@@ -57,6 +57,18 @@ import {
 export const STROOPS = 10_000_000n;
 export const XLM_TOKEN_ID =
   "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
+const KNOWN_TOKEN_SYMBOLS: Record<string, string> = {
+  [XLM_TOKEN_ID]: "XLM",
+  CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU: "USDC",
+  CAZAQB3D7KSLSNOSQKYD2V4JP5V2Y3B4RDJZRLBFCCIXDCTE3WHSY3UE: "wETH",
+  CAP5AMC2OHNVREO66DFIN6DHJMPOBAJ2KCDDIMFBR7WWJH5RZBFM3UEI: "wBTC",
+  [DEMO_TOKEN_ID]: "PUSD",
+  CAY664VTM7FM6G2NUEIHD4KUXMNM5LJUYG6GEPBTOFPMWWL3GEMMHPBV: "PUSD",
+};
+
+export function symbolForToken(tokenId: string): string {
+  return KNOWN_TOKEN_SYMBOLS[tokenId] ?? "TOKEN";
+}
 export const EXPLORER_URL = "https://stellar.expert/explorer/testnet";
 const STORAGE_KEY = "postern-demo-exits-v1";
 const WALLET_POOL_STORAGE_KEY = "postern-wallet-pool-v1";
@@ -582,7 +594,7 @@ export function PosternProvider({ children }: { children: ReactNode }) {
           ]);
 
         const tokenId = String(tokenRaw);
-        const tokenSymbol = tokenId === XLM_TOKEN_ID ? "XLM" : "TOKEN";
+        const tokenSymbol = symbolForToken(tokenId);
         nextCash = cashRes;
         nextPosition = posRes;
         nextDebt = debtRes;

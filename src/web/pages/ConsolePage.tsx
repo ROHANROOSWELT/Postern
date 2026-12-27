@@ -33,6 +33,7 @@ import {
   EXPLORER_URL,
   formatXlm,
   shortAddress,
+  symbolForToken,
   toXlmNumber,
   usePostern,
   type ExitState,
@@ -992,6 +993,7 @@ export function ConsolePage() {
                 {recentExits.map((row) => {
                   const meta = PLAIN_STATE[row.state];
                   const probe = readyProbes[row.bundle.terms.ticketHex];
+                  const rowSymbol = symbolForToken(row.bundle.terms.token);
                   const canCancel =
                     row.state === "open" &&
                     ((isWalletMode &&
@@ -1006,7 +1008,7 @@ export function ConsolePage() {
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-mono text-base font-semibold tabular-nums text-foreground">
-                          {formatXlm(BigInt(row.amount))} {activeTokenSymbol}
+                          {formatXlm(BigInt(row.amount))} {rowSymbol}
                         </span>
                         <span
                           className={cn(
@@ -1026,7 +1028,7 @@ export function ConsolePage() {
                         Min payout{" "}
                         <span className="font-mono text-foreground">
                           {formatXlm(BigInt(row.bundle.terms.minGain))}{" "}
-                          {activeTokenSymbol}
+                          {rowSymbol}
                         </span>
                       </div>
 
