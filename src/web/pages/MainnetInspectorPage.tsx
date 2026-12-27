@@ -72,9 +72,13 @@ export function MainnetInspectorPage() {
   }, [loadMainnet]);
 
   const handleCopyHash = async (hashHex: string) => {
-    await navigator.clipboard.writeText(hashHex);
-    setCopiedHash(hashHex);
-    setTimeout(() => setCopiedHash(null), 1800);
+    try {
+      await navigator.clipboard.writeText(hashHex);
+      setCopiedHash(hashHex);
+      setTimeout(() => setCopiedHash(null), 1800);
+    } catch {
+      setError("Clipboard access is unavailable in this browser context.");
+    }
   };
 
   return (

@@ -817,6 +817,33 @@ export function inspectBundleOffline(bundle: SignedExitBundle): BundleInspection
           if (decodedTip !== expectedTip) {
             errors.push(`exit_with_tip() arg[5] relayerTip mismatch: ${decodedTip} !== ${expectedTip}`);
           }
+          // Verify that the signed auth tree actually authorizes the required fixed tip transfer:
+          // `token.transfer(signer, posternId, expectedTip)`.
+          const hasValidTipSub = root.subInvocations.some((sub) => {
+            if (sub.function.type !== "sorobanAuthorizedFunctionTypeContractFn") return false;
+            const cf = sub.function.contractFn;
+            if (Address.fromScAddress(cf.contractAddress).toString() !== bundle.terms.token) {
+              return false;
+            }
+            if (cf.functionName.toString() !== "transfer" || cf.args.length !== 3) {
+              return false;
+            }
+            const [fromVal, toVal, amtVal] = cf.args;
+            try {
+              return (
+                Address.fromScVal(fromVal!).toString() === bundle.signer &&
+                Address.fromScVal(toVal!).toString() === bundle.posternId &&
+                BigInt(scValToNative(amtVal!)) === expectedTip
+              );
+            } catch {
+              return false;
+            }
+          });
+          if (!hasValidTipSub) {
+            errors.push(
+              "exit_with_tip() missing required token.transfer(signer, posternId, relayerTip) sub-invocation",
+            );
+          }
         }
       }
     }

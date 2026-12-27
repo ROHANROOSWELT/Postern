@@ -210,7 +210,7 @@ export function buildMainnetExitPreviewPayload(params: {
   const minGain = (amount * BigInt(floorBps)) / 10_000n;
   const relayerTip =
     params.relayerTipWhole && params.relayerTipWhole > 0
-      ? BigInt(Math.round(params.relayerTipWhole * 100)) * (scale / 100n)
+      ? (BigInt(Math.round(params.relayerTipWhole * 100)) * scale) / 100n
       : 0n;
 
   return {

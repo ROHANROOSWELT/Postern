@@ -33,6 +33,7 @@ import {
   createTestnetServer,
   deployContract,
   fundTestnetAccount,
+  hexToBytes,
   inspectBundleOffline,
   invokeContract,
   prepareExitTransaction,
@@ -84,9 +85,11 @@ interface KeeperTipDrillResult {
 }
 
 function fmtPusd(stroops: bigint): string {
-  const whole = stroops / PUSD_SCALE;
-  const frac = (stroops % PUSD_SCALE).toString().padStart(7, "0").slice(0, 2);
-  return `${whole.toLocaleString()}.${frac}`;
+  const neg = stroops < 0n;
+  const abs = neg ? -stroops : stroops;
+  const whole = abs / PUSD_SCALE;
+  const frac = (abs % PUSD_SCALE).toString().padStart(7, "0").slice(0, 2);
+  return `${neg ? "-" : ""}${whole.toLocaleString()}.${frac}`;
 }
 
 export function AttackLabPage() {
@@ -128,14 +131,20 @@ export function AttackLabPage() {
 
     setStepNote("Seeding lender deposit into pool...");
     const amt = initialDepositPusd * PUSD_SCALE;
-    await invokeContract(server, admin, tokenDeploy.contractId, "mint", [
+    const mintRes = await invokeContract(server, admin, tokenDeploy.contractId, "mint", [
       Address.fromString(lender.publicKey()).toScVal(),
       nativeToScVal(amt, { type: "i128" }),
     ]);
-    await invokeContract(server, lender, poolDeploy.contractId, "deposit", [
+    if (mintRes.status !== "SUCCESS") {
+      throw new Error(`Setup mint failed (${mintRes.status})`);
+    }
+    const depRes = await invokeContract(server, lender, poolDeploy.contractId, "deposit", [
       Address.fromString(lender.publicKey()).toScVal(),
       nativeToScVal(amt, { type: "i128" }),
     ]);
+    if (depRes.status !== "SUCCESS") {
+      throw new Error(`Setup deposit failed (${depRes.status})`);
+    }
 
     const resolved = await resolveTargetWasmHash(server, poolDeploy.contractId);
     return {
@@ -213,15 +222,21 @@ export function AttackLabPage() {
       );
 
       setStepNote("Injecting 400 PUSD bad-debt write-off on-chain (600 PUSD left)...");
-      await invokeContract(server, ctx.borrower, ctx.poolId, "borrow", [
+      const borrowRes = await invokeContract(server, ctx.borrower, ctx.poolId, "borrow", [
         Address.fromString(ctx.borrower.publicKey()).toScVal(),
         nativeToScVal(400n * PUSD_SCALE, { type: "i128" }),
       ]);
+      if (borrowRes.status !== "SUCCESS") {
+        throw new Error(`Setup borrow failed (${borrowRes.status})`);
+      }
       const writeOff = await invokeContract(server, ctx.admin, ctx.poolId, "write_off", [
         Address.fromString(ctx.borrower.publicKey()).toScVal(),
         Address.fromString(ctx.lender.publicKey()).toScVal(),
         nativeToScVal(400n * PUSD_SCALE, { type: "i128" }),
       ]);
+      if (writeOff.status !== "SUCCESS") {
+        throw new Error(`Write-off injection failed (${writeOff.status})`);
+      }
 
       setStepNote("Side A: Running Postern preflight (expects #10 GainBelowFloor refusal)...");
       const posternPrep = await prepareExitTransaction(
@@ -265,6 +280,9 @@ export function AttackLabPage() {
         throw new Error("Plain unwrapped tx send failed");
       }
       const plainFinal = await waitForTransaction(server, plainSent.hash);
+      if (plainFinal.status !== "SUCCESS") {
+        throw new Error(`Plain unwrapped withdrawal failed on-chain (${plainFinal.status})`);
+      }
       const plainPayout = plainFinal.returnValue
         ? BigInt(scValToNative(plainFinal.returnValue))
         : 0n;
@@ -328,12 +346,13 @@ export function AttackLabPage() {
 
       setStepNote("Upgrading pool contract on-chain to unreviewed WASM hash...");
       const newHashHex = deployment.tokenWasmHash;
-      const newHashBytes = new Uint8Array(
-        newHashHex.match(/.{2}/g)!.map((b) => parseInt(b, 16)),
-      );
+      const newHashBytes = hexToBytes(newHashHex);
       const upg = await invokeContract(server, ctx.admin, ctx.poolId, "upgrade", [
         xdr.ScVal.scvBytes(newHashBytes),
       ]);
+      if (upg.status !== "SUCCESS") {
+        throw new Error(`Pool upgrade failed on-chain (${upg.status})`);
+      }
 
       setStepNote("Firing pre-signed Postern exit against upgraded pool (expects #7 CodeHashMismatch)...");
       const prep = await prepareExitTransaction(server, ctx.relayer.publicKey(), bundle);

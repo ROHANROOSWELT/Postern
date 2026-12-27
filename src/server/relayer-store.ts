@@ -365,6 +365,13 @@ export function validateAndCanonicalizeBundle(
     return { ok: false, error: "Invalid bundle terms (requires 32-byte hex code/ticket and positive integer bounds)." };
   }
 
+  if (
+    b.relayerTip !== undefined &&
+    (!isStrictIntegerString(b.relayerTip) || BigInt(b.relayerTip) <= 0n)
+  ) {
+    return { ok: false, error: "Invalid bundle relayerTip (must be a positive integer string when present)." };
+  }
+
   const canonical: SignedExitBundle = {
     version: 1,
     network: "testnet",
@@ -384,6 +391,7 @@ export function validateAndCanonicalizeBundle(
     },
     nonce: b.nonce,
     signatureExpirationLedger: b.signatureExpirationLedger,
+    ...(b.relayerTip !== undefined ? { relayerTip: b.relayerTip } : {}),
     authEntryXdr: b.authEntryXdr,
     ...(typeof b.label === "string" && b.label.length > 0 ? { label: b.label.slice(0, 120) } : {}),
     ...(typeof b.adapter === "string" && /^[a-z0-9_-]{1,40}$/iu.test(b.adapter)

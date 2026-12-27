@@ -6,11 +6,13 @@ import {
   TESTNET_NATIVE_XLM_SAC_ID,
   buildBlendExit,
   buildFixtureExit,
+  buildMainnetExitPreviewPayload,
   inspectBundleOffline,
   randomBytes32Hex,
   signExit,
   type SignedExitBundle,
 } from "../src/index.js";
+import { validateAndCanonicalizeBundle } from "../src/server/relayer-store.js";
 
 const SAMPLE_POSTERN = "CDYP4O2PM4GH57BZM3VELK44GIUWL2UFXBKSYIGTB62EDH3YX622MLBQ";
 const SAMPLE_POOL = "CD5CFD2ZFNTG3FI4BWJTJ27SXAIHSVXSEIFK352MFDFWVLIKVAF6BC4C";
@@ -210,5 +212,53 @@ describe("Adversarial security test suite", () => {
     // Inflating relayerTip fails closed
     const inflated = { ...bundle, relayerTip: "50000000" };
     expect(inspectBundleOffline(inflated).valid).toBe(false);
+
+    // Relayer canonicalizer preserves valid relayerTip and rejects non-positive/malformed values
+    const canonOk = validateAndCanonicalizeBundle(bundle);
+    expect(canonOk.ok).toBe(true);
+    if (canonOk.ok) {
+      expect(canonOk.bundle.relayerTip).toBe("20000000");
+      expect(inspectBundleOffline(canonOk.bundle).valid).toBe(true);
+    }
+    expect(validateAndCanonicalizeBundle({ ...bundle, relayerTip: "0" }).ok).toBe(false);
+    expect(validateAndCanonicalizeBundle({ ...bundle, relayerTip: "-5" }).ok).toBe(false);
+    expect(validateAndCanonicalizeBundle({ ...bundle, relayerTip: "abc" }).ok).toBe(false);
+
+    // Forged exit_with_tip missing the token.transfer(signer, posternId, tip) sub-invocation fails closed
+    const forgedBuilt = buildBlendExit({
+      posternId: SAMPLE_POSTERN,
+      poolId: BLEND_V2_TESTNET_POOL_ID,
+      signer: lender.publicKey(),
+      asset: TESTNET_NATIVE_XLM_SAC_ID,
+      amount: 100_0000000n,
+      minGain: 98_0000000n,
+      relayerTip: 2_0000000n,
+      code: SAMPLE_CODE,
+      validUntil: 6_500_000,
+      ticket: randomBytes32Hex(),
+    });
+    // Strip the tip transfer sub-invocation before signing
+    forgedBuilt.rootInvocation = new xdr.SorobanAuthorizedInvocation({
+      function: forgedBuilt.rootInvocation.function,
+      subInvocations: forgedBuilt.rootInvocation.subInvocations.slice(0, 1),
+    });
+    const forgedBundle = await signExit(forgedBuilt, lender);
+    const forgedCheck = inspectBundleOffline(forgedBundle);
+    expect(forgedCheck.valid).toBe(false);
+    expect(forgedCheck.errors.some((e) => e.includes("missing required token.transfer"))).toBe(true);
+
+    // Mainnet exit preview handles low-decimal tokens (decimals < 2) without truncation bug
+    const preview0 = buildMainnetExitPreviewPayload({
+      poolId: BLEND_V2_TESTNET_POOL_ID,
+      wasmHashHex: SAMPLE_CODE,
+      assetId: TESTNET_NATIVE_XLM_SAC_ID,
+      symbol: "ZERO",
+      decimals: 0,
+      amountWhole: 100,
+      relayerTipWhole: 2,
+      latestLedger: 66_000_000,
+    });
+    expect(preview0.relayerTip).toBe("2");
+    expect(preview0.entrypoint).toBe("exit_with_tip");
   });
 });
