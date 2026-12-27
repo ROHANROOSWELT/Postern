@@ -3,16 +3,13 @@ title = "Postern Gitleaks Config"
 [extend]
 useDefault = true
 
-[[allowlists]]
-description = "Public Stellar C... contract IDs, G... public keys, and 64-hex public Wasm/tx hashes (often under 'token' / 'tokenId' JSON fields)"
+[allowlist]
+description = "Public Stellar C... contract IDs, G... public keys, 64-hex public Wasm/tx hashes, and synthetic unit test fixtures"
 regexes = [
   '''C[A-Z2-7]{55}''',
   '''G[A-Z2-7]{55}''',
   '''[0-9a-f]{64}''',
 ]
-
-[[allowlists]]
-description = "Synthetic test fixtures in unit test suite"
 paths = [
   '''^tests/relayer\.test\.ts$''',
 ]

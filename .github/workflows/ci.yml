@@ -89,7 +89,7 @@ jobs:
       - name: Run open-source Gitleaks CLI on workspace
         run: |
           curl -sSL https://github.com/gitleaks/gitleaks/releases/download/v8.24.2/gitleaks_8.24.2_linux_x64.tar.gz | tar -xz -C /tmp gitleaks
-          /tmp/gitleaks dir . --redact --no-banner
+          /tmp/gitleaks dir . -c .gitleaks.toml --redact --no-banner
       - name: Verify zero Stellar secret keys (S...) in tracked files
         run: |
           if git grep -nE '\bS[A-Z2-7]{55}\b'; then
