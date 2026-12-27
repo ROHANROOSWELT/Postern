@@ -770,7 +770,14 @@ export function inspectBundleOffline(bundle: SignedExitBundle): BundleInspection
         errors.push(`Postern contract mismatch: ${posternAddr} !== ${bundle.posternId}`);
       }
       const fnName = invoke.functionName.toString();
-      const expectedTip = bundle.relayerTip ? BigInt(bundle.relayerTip) : 0n;
+      let expectedTip = 0n;
+      if (bundle.relayerTip !== undefined) {
+        if (!/^[0-9]+$/u.test(bundle.relayerTip) || BigInt(bundle.relayerTip) <= 0n) {
+          errors.push("relayerTip must be a strictly positive integer string when present");
+        } else {
+          expectedTip = BigInt(bundle.relayerTip);
+        }
+      }
       const expectedFnName = expectedTip > 0n ? "exit_with_tip" : "exit";
       const expectedArgCount = expectedTip > 0n ? 6 : 5;
       if (fnName !== expectedFnName) {

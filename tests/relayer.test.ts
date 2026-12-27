@@ -41,7 +41,7 @@ async function makeSignedBundle(
   signer: Keypair,
   ticketHex: string,
   validUntil = 6_510_000,
-  extra: { posternId?: string; adapter?: string } = {},
+  extra: { posternId?: string; adapter?: string; relayerTip?: bigint } = {},
 ): Promise<SignedExitBundle> {
   const built = buildExit({
     posternId: extra.posternId ?? POSTERN_ID,
@@ -61,6 +61,7 @@ async function makeSignedBundle(
       validUntil,
       ticket: ticketHex,
     },
+    relayerTip: extra.relayerTip,
   });
   return signExit(built, signer);
 }
@@ -3171,5 +3172,98 @@ describe("Relayer HTTP hardening", () => {
     ) as { checkpointId: string };
     expect(pAfter.checkpointId).toBe(bAfter.checkpointId);
     expect(pAfter.checkpointId).toBe(wAfter.checkpointId);
+  });
+
+  it("accepts, persists across reload, cash-dedups (minGain + relayerTip), and lands exit_with_tip via HTTP", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "postern-tip-http-"));
+    const lender = Keypair.random();
+    const relayer = Keypair.random();
+    const ticketHex = "77".repeat(32);
+    const tipBundle = await makeSignedBundle(lender, ticketHex, 6_510_000, {
+      relayerTip: 1_0000000n,
+    });
+
+    let currentLedger = 6_500_000;
+    let poolCash = 99_5000000n; // >= minGain (99) but < minGain + relayerTip (100)!
+    const preflightExit = vi.fn(async () => {
+      if (poolCash < 100_0000000n) {
+        return {
+          status: "preflight_rejected" as const,
+          retryable: true,
+          reason: "Insufficient pool liquidity for exit + tip",
+        };
+      }
+      return { status: "ready" as const };
+    });
+    const executeLand = vi.fn(async (b: SignedExitBundle): Promise<TryLandResult> => {
+      expect(b.relayerTip).toBe("10000000");
+      return {
+        status: "landed",
+        txHash: "aa".repeat(32),
+        ledger: currentLedger,
+        gain: 99_0000000n,
+        feePayer: relayer.publicKey(),
+        authEntryXdr: b.authEntryXdr,
+        envelopeXdr: "",
+        resultXdr: "",
+        resultMetaXdr: "",
+      };
+    });
+
+    const app = createRelayerApp({
+      dataDir: dir,
+      relayerPublicKey: relayer.publicKey(),
+      allowedPosternId: POSTERN_ID,
+      getLatestLedger: async () => currentLedger,
+      readPoolCash: async () => poolCash,
+      preflightExit,
+      executeLand,
+    });
+    await new Promise<void>((resolve) => app.server.listen(0, "127.0.0.1", resolve));
+    const port = (app.server.address() as AddressInfo).port;
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/api/exits`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bundle: tipBundle }),
+      });
+      expect(res.status).toBe(200);
+      const created = (await res.json()) as { ok: boolean; exit: { state: string } };
+      expect(created.ok).toBe(true);
+      expect(created.exit.state).toBe("watching");
+      expect(executeLand).not.toHaveBeenCalled();
+
+      // Reload from disk -> relayerTip MUST survive WAL/snapshot persistence
+      preflightExit.mockClear();
+      const reloaded = createRelayerApp({
+        dataDir: dir,
+        relayerPublicKey: relayer.publicKey(),
+        allowedPosternId: POSTERN_ID,
+        getLatestLedger: async () => currentLedger,
+        readPoolCash: async () => poolCash,
+        preflightExit,
+        executeLand,
+      });
+      reloaded.loadExits();
+      const stored = Array.from(reloaded.exits.values())[0];
+      expect(stored?.bundle.relayerTip).toBe("10000000");
+
+      // Poll while cash is 99.5 (< 99 + 1 = 100) -> skipped by cash dedup (0 preflights, 0 lands)!
+      currentLedger = 6_500_001;
+      await reloaded.pollOnce();
+      expect(preflightExit).not.toHaveBeenCalled();
+      expect(executeLand).not.toHaveBeenCalled();
+
+      // Cash reaches 100.0 -> relayer lands exit_with_tip!
+      poolCash = 100_0000000n;
+      currentLedger = 6_500_002;
+      await reloaded.pollOnce();
+      expect(preflightExit).toHaveBeenCalledTimes(1);
+      expect(executeLand).toHaveBeenCalledTimes(1);
+      expect(stored?.state).toBe("landed");
+    } finally {
+      app.server.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

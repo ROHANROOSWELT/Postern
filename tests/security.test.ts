@@ -213,6 +213,12 @@ describe("Adversarial security test suite", () => {
     const inflated = { ...bundle, relayerTip: "50000000" };
     expect(inspectBundleOffline(inflated).valid).toBe(false);
 
+    // Zero or negative relayerTip MUST fail closed even on regular exit bundles
+    const plainExit = await makeSignedBundle(lender);
+    expect(inspectBundleOffline({ ...plainExit, relayerTip: "0" }).valid).toBe(false);
+    expect(inspectBundleOffline({ ...plainExit, relayerTip: "-5" }).valid).toBe(false);
+    expect(inspectBundleOffline({ ...plainExit, relayerTip: "not-a-number" }).valid).toBe(false);
+
     // Relayer canonicalizer preserves valid relayerTip and rejects non-positive/malformed values
     const canonOk = validateAndCanonicalizeBundle(bundle);
     expect(canonOk.ok).toBe(true);

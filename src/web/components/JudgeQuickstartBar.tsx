@@ -1,28 +1,29 @@
 import { useState } from "react";
 import { ArrowUpRight, CheckCircle2, Circle, Loader2, Play, ShieldCheck, Sparkles } from "lucide-react";
+import demoEvidence from "../../../evidence/testnet-demo.json";
 import { EXPLORER_URL, usePostern } from "@/lib/postern-store";
 import { cn } from "@/lib/utils";
 
 const ZERO_WAIT_RECEIPTS = [
   {
     label: "Fail @ 500 cash",
-    tx: "602ea90683441f129cfc9d85cffb5b7c87cf43c6c7eef1fcdebcf327967a0b26",
+    tx: demoEvidence.decisiveDemo.tx1IncludedFailure.txHash,
   },
   {
     label: "Retry (+1k PUSD)",
-    tx: "284213191e240242def8c5eb273b7c938c8c788b39783f0a6c4a781b9af7cb03",
+    tx: demoEvidence.decisiveDemo.tx2UnrelatedRelayerSuccess.txHash,
   },
   {
     label: "Plain 600 Loss",
-    tx: "0142201d832e9c83f04d3221b1ab5113c780311e3a0da11fb5837e757e84011b",
+    tx: demoEvidence.validations.writeOffFloor.plainUnwrappedComparison.txHash,
+  },
+  {
+    label: "Keeper Tip (+5 PUSD)",
+    tx: demoEvidence.validations.permissionlessRelayerTip.landedTxHash,
   },
   {
     label: "Blend V2 (+4 XLM)",
-    tx: "e58503306e408c2fc296969c1e9ed403864fb75241ca016ade54669c7d38b4aa",
-  },
-  {
-    label: "Azure Relay (+25 XLM)",
-    tx: "133f2aded92738a32b2117a6ca6897dafe35d948670f28a9d093a4033811f6ca",
+    tx: "ee93f109a55ff6e6548bb8245e3b52c741b756a4224d9b946dbff0c41470d222",
   },
 ] as const;
 

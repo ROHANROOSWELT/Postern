@@ -517,6 +517,20 @@ export function ExitsVerifierPage() {
                   k: "Pinned Wasm",
                   v: `${String(verification.parsed.terms.codeHex).slice(0, 10)}…`,
                 },
+                ...(verification.parsed.relayerTip
+                  ? [
+                      {
+                        k: "Keeper Tip (0 Custody)",
+                        v: (() => {
+                          try {
+                            return `${formatXlm(BigInt(verification.parsed.relayerTip))} ${symbolForToken(verification.parsed.terms.token)}`;
+                          } catch {
+                            return String(verification.parsed.relayerTip);
+                          }
+                        })(),
+                      },
+                    ]
+                  : []),
               ].map((cell) => (
                 <div
                   key={cell.k}
