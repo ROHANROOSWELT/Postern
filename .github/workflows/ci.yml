@@ -55,7 +55,7 @@ jobs:
         run: npm run build:ts
       - name: SDK compilation check
         run: npm run build:sdk
-      - name: Vitest unit, store, relayer & adversarial security suite (72 tests)
+      - name: Vitest unit, store, relayer & adversarial security suite (74 tests)
         run: npm run test:ts
       - name: Offline cryptographic & XDR verification (100% of evidence receipts)
         run: npm run verify

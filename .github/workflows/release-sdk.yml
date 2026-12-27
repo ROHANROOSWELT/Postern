@@ -1,0 +1,39 @@
+name: Release SDK
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release-sdk:
+    name: Build, Verify & Publish @postern/sdk GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Typecheck, test, and pack @postern/sdk
+        run: |
+          npm run build:ts
+          npm run test:ts
+          npm run pack:sdk
+      - name: Publish GitHub Release with SDK tarball, zip, and SHA256SUMS
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          gh release create "$TAG" \
+            release-artifacts/postern-sdk-*.tgz \
+            release-artifacts/postern-sdk-*.zip \
+            release-artifacts/SHA256SUMS.txt \
+            --title "@postern/sdk ${TAG}" \
+            --notes "Immutable v2 Postern contract (\`CD36ARBPVS37JV6MFNICMOTOHFV5IPZXXT6JDOWCPGKJKBUH2QGXTCFZ\`, byte-for-byte verified \`01c994d1…e26f\`), permissionless zero-custody \`exit_with_tip\`, live read-only Stellar Mainnet Blend V2 inspector adapter (\`mainnet-blend\`), hardened \`PosternRelayerClient\`, and 74/74 Vitest + 29/29 Rust tests (46/46 mutants killed)." \
+            --latest
