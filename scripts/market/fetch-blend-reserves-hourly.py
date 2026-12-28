@@ -136,7 +136,7 @@ def fetch_reserve(key: str, cfg: dict, out_dir: Path):
                     f"{avail:.7f}",
                 )
 
-    out_path = out_dir / f"blend-v2.11-{key}-hourly-full.csv"
+    out_path = out_dir / f"blend-v21-{key}-hourly-full.csv"
     with out_path.open("w", newline="") as f:
         w = csv.writer(f, lineterminator="\n")
         w.writerow(

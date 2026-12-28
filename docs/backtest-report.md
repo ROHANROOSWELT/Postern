@@ -14,9 +14,9 @@
 ## 1. Observed Stellar Mainnet Reserve Data (Facts Only)
 
 Dataset files:
-- [`docs/evidence/blend-v2.11-usdc-hourly-full.csv`](evidence/blend-v2.11-usdc-hourly-full.csv) (`1,829` hours)
-- [`docs/evidence/blend-v2.11-eurc-hourly-full.csv`](evidence/blend-v2.11-eurc-hourly-full.csv) (`1,829` hours)
-- [`docs/evidence/blend-v2.11-xlm-hourly-full.csv`](evidence/blend-v2.11-xlm-hourly-full.csv) (`1,829` hours)
+- [`docs/evidence/blend-v21-usdc-hourly-full.csv`](evidence/blend-v21-usdc-hourly-full.csv) (`1,829` hours)
+- [`docs/evidence/blend-v21-eurc-hourly-full.csv`](evidence/blend-v21-eurc-hourly-full.csv) (`1,829` hours)
+- [`docs/evidence/blend-v21-xlm-hourly-full.csv`](evidence/blend-v21-xlm-hourly-full.csv) (`1,829` hours)
 - Full structured output: [`docs/evidence/blend-backtest-results.json`](evidence/blend-backtest-results.json)
 
 | Blend Fixed v2.1 Reserve | Observed Hours | Supply Range (Native Units) | Min Observed Cash | Peak Utilization | Hours `>= 90%` | Hours `>= 95%` | Hours `>= 99%` | Distinct `>= 95%` Episodes |
