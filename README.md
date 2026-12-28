@@ -8,7 +8,9 @@
 ![mutants](https://img.shields.io/badge/cargo--mutants-46%2F46%20killed%20(100%25)-1f6b35)
 ![tests](https://img.shields.io/badge/tests-29%20Rust%20(500%20proptest)%20%2B%2074%20TS-1f6b35)
 
-[Live App](https://postern-phi.vercel.app) · [Break-It Attack Lab (`#attack`)](https://postern-phi.vercel.app/#attack) · [Live Mainnet Blend Inspector (`#mainnet`)](https://postern-phi.vercel.app/#mainnet) · [Blend Portfolio Embed (`#embed`)](https://postern-phi.vercel.app/#embed) · [Judge Guide](JUDGE.md) · [Claims Matrix](CLAIMS.md)
+[Live App](https://postern-phi.vercel.app) · [Demo Video (1m 56s)](https://www.youtube.com/watch?v=uRVe23ncV2M) · [Break-It Attack Lab (`#attack`)](https://postern-phi.vercel.app/#attack) · [Live Mainnet Blend Inspector (`#mainnet`)](https://postern-phi.vercel.app/#mainnet) · [Blend Portfolio Embed (`#embed`)](https://postern-phi.vercel.app/#embed) · [Judge Guide](JUDGE.md) · [Claims Matrix](CLAIMS.md)
+
+*Built for **Stellar Hacks: Full Orbit** (December 2026).*
 
 ---
 

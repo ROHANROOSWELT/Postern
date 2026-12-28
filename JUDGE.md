@@ -2,6 +2,7 @@
 
 > **Blend v2.1 holds $94.93M of Stellar DeFi TVL, and its `apply_withdraw` silently clamps payouts after bad debt. Postern adds an atomic payout floor, CAP-85 Wasm code-hash pinning, and permissionless keeper tips to unmodified Stellar pools in a single 9.7 KB immutable contract — zero vault, zero custody, zero migration.**
 
+- **Demo Video (1m 56s, 1080p, Blend v2.1):** https://www.youtube.com/watch?v=uRVe23ncV2M
 - **Live Cloud App:** https://postern-phi.vercel.app
   - **[Break-It Adversarial Lab (`#attack`)](https://postern-phi.vercel.app/#attack)** — Zero wallet, 3 live Testnet drills (40% bad-debt haircut, CAP-85 WASM swap, permissionless keeper tip)
   - **[Live Mainnet Blend v2.1 Inspector (`#mainnet`)](https://postern-phi.vercel.app/#mainnet)** — $0 read-only Stellar Mainnet RPC telemetry (`CBAKAZUE…QWAO`) + CAP-85 pinned hashes
