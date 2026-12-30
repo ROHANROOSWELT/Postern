@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LiquidSurface } from "@/components/LiquidSurface";
+import { DepositCheck } from "@/components/DepositCheck";
 import {
   buildMainnetExitPreviewPayload,
   formatTokenUnits,
@@ -122,21 +123,25 @@ export function MainnetInspectorPage() {
         </Button>
       </div>
 
+      <DepositCheck />
+
       {/* Feb 22, 2026 YieldBlox Incident Context */}
       <LiquidSurface className="flex flex-col justify-between gap-4 border-amber-500/30 p-5 sm:flex-row sm:items-center">
         <div className="flex items-start gap-3">
           <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-600 dark:text-amber-400" />
           <div className="flex flex-col gap-1">
             <p className="text-sm font-semibold text-foreground">
-              Why Atomic Payout Floors Matter: Feb 22, 2026 YieldBlox Incident ($10M Drain)
+              YieldBlox, 22 February 2026: lenders had 6 minutes 47 seconds
             </p>
             <p className="text-pretty text-xs text-muted-foreground">
-              At <span className="font-mono">00:10:21 UTC</span> an oracle price was pushed 100×;
-              by <span className="font-mono">00:15:22 UTC</span> the pool oracle published it.
-              Because Blend v2.1&apos;s <code className="font-mono">apply_withdraw</code> silently
-              clamps payouts after bad debt, plain pre-signed withdrawals absorb permanent haircuts.
-              Our Rust test suite replays this directly against vendored Mainnet Blend v2.1 WASM (
-              <code className="font-mono">{VENDORED_BLEND_V2_1_SHA256.slice(0, 12)}…</code>).
+              The oracle published a price 100x too high at{" "}
+              <span className="font-mono">00:15:22 UTC</span>. The attacker&apos;s first borrow came
+              at <span className="font-mono">00:22:09</span>. Until then the pool held at least
+              1.45 million USDC that lenders could withdraw. Replayed on the real Mainnet records,
+              Postern&apos;s trigger fires at 00:15:22, with no false alarm in the 14 days before.
+              That pool ran the same bytecode Postern pins and tests against (
+              <code className="font-mono">{VENDORED_BLEND_V2_1_SHA256.slice(0, 12)}…</code>). Run it
+              yourself: <code className="font-mono">npm run replay:yieldblox</code>.
             </p>
           </div>
         </div>
@@ -146,7 +151,7 @@ export function MainnetInspectorPage() {
           className="shrink-0 cursor-pointer"
         >
           <ShieldAlert className="size-4" />
-          Replay in Break-It Lab
+          Try the attack live
         </Button>
       </LiquidSurface>
 

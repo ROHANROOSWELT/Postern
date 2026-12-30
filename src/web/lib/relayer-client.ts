@@ -21,6 +21,8 @@ export interface RelayedExitStatus {
   attempts: number;
   updatedAt: number;
   relayerPublicKey: string;
+  /** Present only for exits held until the pool shows danger. */
+  trigger?: { status: "holding" | "fired"; firedAt: number | null; reason: string | null };
 }
 
 function getRelayerBase(): string {

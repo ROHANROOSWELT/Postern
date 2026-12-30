@@ -4,6 +4,7 @@ members = [
     "contracts/postern",
     "contracts/lending-fixture",
     "contracts/test-token",
+    "contracts/drill-oracle",
 ]
 
 [workspace.package]

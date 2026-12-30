@@ -87,6 +87,7 @@ export function BlendEmbedPreviewPage() {
   const [withdrawInput, setWithdrawInput] = useState("4");
   const [floorInput, setFloorInput] = useState("4");
   const [expiryInput, setExpiryInput] = useState(String(DEFAULT_EXIT_EXPIRY_LEDGERS));
+  const [holdForDanger, setHoldForDanger] = useState(false);
   const [armed, setArmed] = useState<ArmedEmbedExit | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string>(
@@ -310,7 +311,10 @@ export function BlendEmbedPreviewPage() {
       }
 
       setStatusMsg("Signing detached SorobanAuthorizationEntry offline (0 gas)…");
-      const bundle = await signExit(built, signer);
+      const signed = await signExit(built, signer);
+      const bundle: SignedExitBundle = holdForDanger
+        ? { ...signed, holdUntil: "pool-danger" }
+        : signed;
       const check = inspectBundleOffline(bundle);
       if (!check.valid || !check.signatureVerified) {
         throw new Error(check.errors[0] ?? "Offline signature verification failed.");
@@ -348,6 +352,8 @@ export function BlendEmbedPreviewPage() {
         setStatusMsg(
           `Landed directly from unmodified Blend v2.1 via Azure relayer (${shortAddress(summary.relayerPublicKey, 5, 4)})!`,
         );
+      } else if (summary.trigger?.status === "holding") {
+        setStatusMsg("Armed. The relayer now checks this pool's status and oracle prices for you.");
       } else {
         setStatusMsg(
           `Relayer status: ${summary.state}${summary.lastReason ? ` — ${summary.lastReason}` : ""}`,
@@ -617,8 +623,13 @@ export function BlendEmbedPreviewPage() {
                 <Button
                   type="button"
                   size="sm"
-                  variant={withdrawInput === "4" && floorInput === "4" ? "default" : "outline"}
+                  variant={
+                    !holdForDanger && withdrawInput === "4" && floorInput === "4"
+                      ? "default"
+                      : "outline"
+                  }
                   onClick={() => {
+                    setHoldForDanger(false);
                     setWithdrawInput("4");
                     setFloorInput("4");
                     setArmed(null);
@@ -630,8 +641,13 @@ export function BlendEmbedPreviewPage() {
                 <Button
                   type="button"
                   size="sm"
-                  variant={withdrawInput === "6" && floorInput === "6" ? "default" : "outline"}
+                  variant={
+                    !holdForDanger && withdrawInput === "6" && floorInput === "6"
+                      ? "default"
+                      : "outline"
+                  }
                   onClick={() => {
+                    setHoldForDanger(false);
                     setWithdrawInput("6");
                     setFloorInput("6");
                     setArmed(null);
@@ -640,7 +656,28 @@ export function BlendEmbedPreviewPage() {
                 >
                   Wait-Mode Hold → Auto-Land (6 XLM Floor)
                 </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={holdForDanger ? "default" : "outline"}
+                  onClick={() => {
+                    setHoldForDanger(true);
+                    setWithdrawInput("4");
+                    setFloorInput("4");
+                    setArmed(null);
+                  }}
+                  className="h-7 rounded-full text-[11px]"
+                >
+                  Hold Until Pool Danger
+                </Button>
               </div>
+              {holdForDanger ? (
+                <p className="text-xs text-muted-foreground">
+                  Keep earning, and leave only when an oracle price jumps more than 25% or the pool
+                  stops being Active. The relayer applies this rule. The contract enforces your
+                  floor, expiry and pinned code, not the trigger.
+                </p>
+              ) : null}
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <label className="space-y-1 text-xs">
@@ -743,7 +780,7 @@ export function BlendEmbedPreviewPage() {
                       ) : (
                         <Send className="size-3.5" />
                       )}
-                      Land via Azure Relayer
+                      {armed.bundle.holdUntil ? "Arm on Azure Relayer" : "Land via Azure Relayer"}
                     </Button>
 
                     <Button
@@ -801,12 +838,19 @@ export function BlendEmbedPreviewPage() {
                           Attempts: {armed.relayerResult.attempts}
                         </span>
                       </div>
+                      {armed.relayerResult.trigger ? (
+                        <div className="text-[11px] text-muted-foreground">
+                          {armed.relayerResult.trigger.status === "fired" ? "Trigger fired: " : ""}
+                          {armed.relayerResult.trigger.reason}
+                        </div>
+                      ) : null}
                       {armed.relayerResult.lastReason ? (
                         <div className="font-mono text-[10px] text-muted-foreground">
                           Held safely (0 gas): {armed.relayerResult.lastReason}
                         </div>
                       ) : null}
-                      {selectedReserve?.assetId === TESTNET_NATIVE_XLM_SAC_ID ? (
+                      {selectedReserve?.assetId === TESTNET_NATIVE_XLM_SAC_ID &&
+                      !armed.bundle.holdUntil ? (
                         <Button
                           type="button"
                           size="sm"

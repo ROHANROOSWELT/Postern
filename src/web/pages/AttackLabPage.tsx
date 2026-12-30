@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LiquidSurface } from "@/components/LiquidSurface";
+import { PoisonedPriceDrill } from "@/components/PoisonedPriceDrill";
 import { DEMO_POOL_WASM_HASH } from "../../demo-network.js";
 import deployment from "../../../evidence/testnet-deployment.json";
 import { buildFixtureExit } from "../../adapters/fixture.js";
@@ -496,14 +497,23 @@ export function AttackLabPage() {
         </div>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-        {/* Drill 1: 40% Bad-Debt Write-Off */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <PoisonedPriceDrill
+          posternId={posternId}
+          server={server}
+          setupPool={setupIsolatedPool}
+          busy={busyDrill}
+          setBusy={setBusyDrill}
+          setStep={setStepNote}
+        />
+
+        {/* 40% Bad-Debt Write-Off */}
         <LiquidSurface className="flex flex-col justify-between gap-4 p-5">
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-destructive">
                 <ShieldAlert className="size-4" />
-                Attack 1 · Bad-Debt Haircut
+                Attack 2 · Bad-Debt Haircut
               </span>
               <span className="font-mono text-[11px] text-muted-foreground">~25s live</span>
             </div>
@@ -592,13 +602,13 @@ export function AttackLabPage() {
           </div>
         </LiquidSurface>
 
-        {/* Drill 2: CAP-85 Malicious Pool Upgrade */}
+        {/* CAP-85 Malicious Pool Upgrade */}
         <LiquidSurface className="flex flex-col justify-between gap-4 p-5">
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-600 dark:text-amber-400">
                 <FileWarning className="size-4" />
-                Attack 2 · CAP-85 Code Swap
+                Attack 3 · CAP-85 Code Swap
               </span>
               <span className="font-mono text-[11px] text-muted-foreground">~20s live</span>
             </div>
@@ -667,13 +677,13 @@ export function AttackLabPage() {
           </div>
         </LiquidSurface>
 
-        {/* Drill 3: Permissionless Relayer Tip Race */}
+        {/* Permissionless Relayer Tip Race */}
         <LiquidSurface className="flex flex-col justify-between gap-4 p-5">
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary">
                 <Coins className="size-4" />
-                Drill 3 · Permissionless Tip
+                Drill 4 · Permissionless Tip
               </span>
               <span className="font-mono text-[11px] text-muted-foreground">~25s live</span>
             </div>
