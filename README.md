@@ -4,7 +4,7 @@
 
 Your deposit stays in your own Blend v2.1 position and keeps earning. No vault, no custody, no protocol fee. One small contract with no admin, live on Stellar Testnet.
 
-**[Poison a pool yourself, no wallet](https://postern-phi.vercel.app/#attack)** · [Live app](https://postern-phi.vercel.app) · [Demo video (1m 56s)](https://www.youtube.com/watch?v=uRVe23ncV2M) · [Judge guide](JUDGE.md) · [What we claim, and what we don't](CLAIMS.md)
+**[Poison a pool yourself, no wallet](https://postern-phi.vercel.app/#attack)** · [Live app](https://postern-phi.vercel.app) · [Judge guide](JUDGE.md) · [What we claim, and what we don't](CLAIMS.md)
 
 [![CI](https://github.com/ROHANROOSWELT/Postern/actions/workflows/ci.yml/badge.svg)](https://github.com/ROHANROOSWELT/Postern/actions/workflows/ci.yml)
 ![network](https://img.shields.io/badge/network-mainnet%20data%20%2B%20testnet%20contracts-111111)
