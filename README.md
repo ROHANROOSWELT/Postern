@@ -8,7 +8,7 @@ Postern works on unmodified Blend v2.1 pools: no vault, no custody, no protocol 
 ![network](https://img.shields.io/badge/network-mainnet%20data%20%2B%20testnet%20contracts-111111)
 ![wasm](https://img.shields.io/badge/wasm-byte--for--byte%20verified-111111)
 ![mutants](https://img.shields.io/badge/cargo--mutants-46%2F46%20killed%20(100%25)-1f6b35)
-![tests](https://img.shields.io/badge/tests-31%20Rust%20(500%20proptest)%20%2B%2093%20TS-1f6b35)
+![tests](https://img.shields.io/badge/tests-33%20Rust%20(500%20proptest)%20%2B%2093%20TS-1f6b35)
 
 [Live App](https://postern-phi.vercel.app) · [Demo Video (1m 56s)](https://www.youtube.com/watch?v=uRVe23ncV2M) · [Break-It Attack Lab (`#attack`)](https://postern-phi.vercel.app/#attack) · [Live Mainnet Blend Inspector (`#mainnet`)](https://postern-phi.vercel.app/#mainnet) · [Blend Portfolio Embed (`#embed`)](https://postern-phi.vercel.app/#embed) · [Judge Guide](JUDGE.md) · [Claims Matrix](CLAIMS.md)
 
@@ -61,6 +61,17 @@ That is **6 minutes 47 seconds** of warning, with **0 false alarms** across 4,05
 
 This shows the trigger would have fired in time. Postern did not exist then, no exit was sent, and pool cash is first come, first served.
 
+*Historical data only: YieldBlox was an older Blend pool. Postern uses only Blend v2.1, which runs the same pool code (`a41fc53d…`).*
+
+### The same attack on real Blend v2.1 code
+
+`cargo test real_blend_v2_1` replays the attack against the unmodified Mainnet Blend v2.1 pool code, using February's prices:
+
+- **Poisoned price:** the protected lender's exit pays all 1,000 USDC. The attacker, with about $21 of collateral, then borrows 950 USDC, and the lender without Postern cannot withdraw.
+- **Bad debt:** once the loss reaches lenders, a plain withdrawal of 1,000 USDC succeeds but pays under 60 and closes the deposit. Postern refuses and the deposit stays open.
+
+These run locally with a price feed and safety fund we control, and assume the exit lands before the attacker's loan.
+
 The trigger runs off-chain, in the relayer or in `npm run watch`. The contract does not check it. Anyone holding your signed exit could send it early, but only to you and only above your minimum.
 
 ---
@@ -96,12 +107,10 @@ Several good entries in this hackathon help lenders leave. These rows come from 
 
 ## Live Mainnet Evidence & Market Fit ($0 Read-Only Mainnet Data)
 
-**On Mainnet today: savings left in a pool on ice.** Blend's older Fixed v2 pool ([`CAJJZS…BXBD`](https://stellar.expert/explorer/public/contract/CAJJZSGMMM3PD7N33TAPHGBUGTB43OC73HVIK2L2G6BNGGGYOSSYBXBD)) no longer makes new loans, so deposits there earn almost nothing. On 31 December 2026 it still held 7,065,348 USDC of deposits. Another entry, [Back to Earning](https://github.com/phoenix-2203/back-to-earning), counted 1,281 accounts with more than $50 in it on 23 December. The pool runs the same bytecode Postern pins (`a41fc53d…`), and "the pool stopped being Active" is one of the two events that fire Postern's trigger.
-
 Open **[postern-phi.vercel.app/#mainnet](https://postern-phi.vercel.app/#mainnet)** to query public Stellar Mainnet Soroban RPC live:
 - Inspects the active **Blend Fixed v2.1** pool (`CBAKAZUE…QWAO`, `status: 0 Active`, Comet v1.1 backstop `CCS4AZ5O…`) directly on Mainnet, displaying real-time pool status, reserve cash, utilization, and the exact **CAP-85 WASM hash (`a41fc53d…`)** locked in `vendor/mainnet.lock` and tested inside `cargo test`.
 - **Verified Mainnet Incident & Archive Timeline (Real Stellar Mainnet Hashes):**
-  - **Feb 22, 2026 — YieldBlox `$10.97M` Oracle Drain:** Thin-orderbook USTRY spiked `$1.06 → $106.74`, draining **`1,000,196 USDC` + `61,249,278 XLM`** at `00:22:09` and `00:24:27 UTC` (`~48M XLM` frozen by validators). The poisoned price was public for 6 min 47 s before the first borrow, long enough for the danger trigger to fire ([replay](#would-it-have-been-fast-enough)). An attack that fits inside one transaction is still out of reach.
+  - **Feb 22, 2026 — YieldBlox `$10.97M` Oracle Drain (older Blend pool, historical example):** Thin-orderbook USTRY spiked `$1.06 → $106.74`, draining **`1,000,196 USDC` + `61,249,278 XLM`** at `00:22:09` and `00:24:27 UTC` (`~48M XLM` frozen by validators). The poisoned price was public for 6 min 47 s before the first borrow, long enough for the danger trigger to fire ([replay](#would-it-have-been-fast-enough)). An attack that fits inside one transaction is still out of reach.
   - **Nov 2, 2026 — Blend Fixed v2.1 USDC Liquidity Crunch (4,320-Ledger AWS Archive Scan):** Pool dropped to **`53.88 USDC` cash for `2h 31m 45s`** ([drain tx `f7627617…`](https://stellar.expert/explorer/public/tx/f76276173247c38b4da23862a45a92795697aec553ccd1ce0487797cb23f782b)) until replenishment **`2h 31m` later** ([top-up `20009374…`](https://stellar.expert/explorer/public/tx/20009374334f4d499eac4aa7555b98af10c5d1b247e833c1015f6b0ad4a8df91)), followed by sequential withdrawals waiting on repayments ([`9ecc8c62…`](https://stellar.expert/explorer/public/tx/9ecc8c62e16798d4a4c2b0f7858867abc0b9593313299052c2ccbc34701bca71) `1,500 USDC`, [`05dd1ec5…`](https://stellar.expert/explorer/public/tx/05dd1ec5b350654664781e09e290776b2e9b52d2704d67510eb5c1a48cd97de3) `1,500 USDC`, [`cc70453d…`](https://stellar.expert/explorer/public/tx/cc70453d773ffc57e132c492e66f512cff1056ba95b8f3e82074916e696fce88) `730 USDC`; [`blend-demand.md`](docs/blend-demand.md)). *Note:* all three came from one self-funded collateral unwind, with `0` included direct withdrawal failures observed in that 6h window.
   - **5,487-Hour Mainnet Backtest (Oct 9 – Dec 24; [`docs/backtest-report.md`](docs/backtest-report.md)):** Blend accounts for **$94.93M TVL (`51.87%` of Stellar DeFi)**. **EURC spent `14.3%` (`262/1,829` hours) `>=90%` utilized** (a small reserve: about $42k supplied at the time), and Fixed v2.1 USDC hit 7 `>=95%` crunches during its initial `$41k–$78k` phase before post-Dec-11 liquidity reduced USDC crunches.
 
@@ -185,7 +194,7 @@ npm run dev   # starts local demo at http://localhost:5173 (or open https://post
 | `npm ci && npm run verify` | **~2–3s offline** cryptographic & XDR verification of **100%** of saved + bundled live receipts. |
 | `npm run verify -- --live` | Keyless Horizon + Soroban RPC check verifying live Testnet WASM hash + 6/6 key transactions. |
 | `stellar contract build && bash scripts/verify-wasm.sh --onchain` | Proves local `postern.wasm` build is **byte-for-byte identical** to live Testnet contract bytecode. |
-| `cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings` | Runs **31 Rust tests** (500 `proptest` cases across 6 invariants, **vendored Mainnet Blend v2.1 WASM `a41fc53d…`**, Custom Smart Account `__check_auth`, `exit_with_tip`) with 0 warnings. |
+| `cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings` | Runs **33 Rust tests** (500 `proptest` cases across 6 invariants, **vendored Mainnet Blend v2.1 WASM `a41fc53d…`**, Custom Smart Account `__check_auth`, `exit_with_tip`) with 0 warnings. |
 | `npm run replay:yieldblox` | Offline replay of the danger trigger on 14 days of real YieldBlox oracle prices. |
 | `cargo mutants -p postern` | Runs mutation testing across `contracts/postern/src/lib.rs` (**46/46 killed = 100%**). |
 | `npm run build:ts && npm run test:ts && npm run build` | Strict TypeScript check, **93 Vitest tests**, and production Vite web bundle. |

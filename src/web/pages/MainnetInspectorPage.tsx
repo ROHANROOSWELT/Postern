@@ -139,7 +139,8 @@ export function MainnetInspectorPage() {
               at <span className="font-mono">00:22:09</span>. Until then the pool held at least
               1.45 million USDC that lenders could withdraw. Replayed on the real Mainnet records,
               Postern&apos;s trigger fires at 00:15:22, with no false alarm in the 14 days before.
-              That pool ran the same bytecode Postern pins and tests against (
+              Historical data only: YieldBlox was an older Blend pool. Postern uses only Blend
+              v2.1, which runs the same pool code (
               <code className="font-mono">{VENDORED_BLEND_V2_1_SHA256.slice(0, 12)}…</code>). Run it
               yourself: <code className="font-mono">npm run replay:yieldblox</code>.
             </p>

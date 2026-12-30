@@ -192,7 +192,8 @@ export function PoisonedPriceDrill({ posternId, server, setupPool, busy, setBusy
         <p className="text-pretty text-xs leading-relaxed text-muted-foreground">
           Two lenders deposit 1,000 PUSD each. Only the first signs a Postern exit. You push the
           price up 100x, as in the February 2026 YieldBlox attack, then borrow what is left. The
-          watcher runs in this tab, on a test pool with a price feed anyone can change.
+          watcher runs in this tab, on a test pool with a price feed anyone can change. Our Rust tests
+          run the same attack on real Blend v2.1 code.
         </p>
       </div>
 

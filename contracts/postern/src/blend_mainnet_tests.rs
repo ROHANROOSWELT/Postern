@@ -70,7 +70,22 @@ struct PoolBalance {
 
 #[contractimpl]
 impl MockBackstop {
-    pub fn pool_data(_env: Env, _pool: Address) -> PoolBalance {
+    /// Empties the pool's safety fund, so that bad debt falls on lenders.
+    pub fn empty(env: Env) {
+        env.storage().instance().set(&symbol_short!("empty"), &true);
+    }
+
+    pub fn pool_data(env: Env, _pool: Address) -> PoolBalance {
+        if env.storage().instance().has(&symbol_short!("empty")) {
+            return PoolBalance {
+                blnd: 0,
+                q4w_pct: 0,
+                shares: 0,
+                token_spot_price: 1_0000000,
+                tokens: 0,
+                usdc: 0,
+            };
+        }
         PoolBalance {
             blnd: 1_000_000_0000000,
             q4w_pct: 0,
@@ -467,4 +482,223 @@ fn test_custom_smart_account_check_auth_interop_no_mock_auths() {
     assert_eq!(gain, 500_0000000);
     assert_eq!(token::Client::new(&env, &token_id).balance(&smart_account_id), 500_0000000);
     assert!(postern.is_used(&smart_account_id, &tk));
+}
+
+/// USTRY's normal and poisoned prices from the February 2026 YieldBlox attack (7 decimals).
+const NORMAL_PRICE: i128 = 1_0573000;
+const POISONED_PRICE: i128 = 106_7400000;
+const DEPOSIT: i128 = 1_000_0000000;
+const FLOOR: i128 = 990_0000000;
+
+/// The February 2026 YieldBlox attack, replayed on the unmodified Mainnet Blend v2.1 pool code.
+struct PoisonedPool<'a> {
+    env: Env,
+    postern: PosternClient<'a>,
+    blend: blend_v2_1_mainnet_wasm::Client<'a>,
+    oracle: MockSep40OracleClient<'a>,
+    backstop: MockBackstopClient<'a>,
+    usdc: test_token_wasm::Client<'a>,
+    ustry: Address,
+    code: BytesN<32>,
+    protected: Address,
+    unprotected: Address,
+    attacker: Address,
+}
+
+impl PoisonedPool<'_> {
+    /// Two lenders supply 1,000 USDC each. The attacker holds about 21 USD of USTRY.
+    fn new() -> Self {
+        let env = Env::default();
+        env.mock_all_auths_allowing_non_root_auth();
+        env.ledger().with_mut(|li| {
+            li.sequence_number = 66_000_000;
+            li.timestamp = 1_798_000_000;
+            li.min_persistent_entry_ttl = 100_000;
+            li.min_temp_entry_ttl = 100_000;
+            li.max_entry_ttl = 3_110_400;
+        });
+        let admin = Address::generate(&env);
+        let token = |name: &str| {
+            let name = SorobanString::from_str(&env, name);
+            env.register(test_token_wasm::WASM, (admin.clone(), 7u32, name.clone(), name))
+        };
+        let (usdc_id, ustry, blnd) = (token("USDC"), token("USTRY"), token("BLND"));
+        let oracle_id = env.register(MockSep40Oracle, ());
+        let backstop_id = env.register(MockBackstop, ());
+        let code = env
+            .deployer()
+            .upload_contract_wasm(blend_v2_1_mainnet_wasm::WASM);
+        assert_eq!(code.to_array(), EXPECTED_MAINNET_BLEND_WASM_SHA256);
+        let blend_id = env.register(
+            blend_v2_1_mainnet_wasm::WASM,
+            (
+                admin.clone(),
+                SorobanString::from_str(&env, "February Replay"),
+                oracle_id.clone(),
+                100_0000u32,
+                4u32,
+                1_0000000i128,
+                backstop_id.clone(),
+                blnd,
+            ),
+        );
+        let pool = Self {
+            postern: PosternClient::new(&env, &env.register(Postern, ())),
+            blend: blend_v2_1_mainnet_wasm::Client::new(&env, &blend_id),
+            oracle: MockSep40OracleClient::new(&env, &oracle_id),
+            backstop: MockBackstopClient::new(&env, &backstop_id),
+            usdc: test_token_wasm::Client::new(&env, &usdc_id),
+            protected: Address::generate(&env),
+            unprotected: Address::generate(&env),
+            attacker: Address::generate(&env),
+            ustry,
+            code,
+            env: env.clone(),
+        };
+        for (index, asset) in [&usdc_id, &pool.ustry].into_iter().enumerate() {
+            let config = blend_v2_1_mainnet_wasm::ReserveConfig {
+                index: index as u32,
+                decimals: 7,
+                c_factor: 9_000_000,
+                l_factor: 9_000_000,
+                util: 7_500_000,
+                max_util: 9_500_000,
+                r_base: 100_000,
+                r_one: 400_000,
+                r_two: 1_000_000,
+                r_three: 1_500_000,
+                reactivity: 200,
+                supply_cap: 100_000_000_0000000,
+                enabled: true,
+            };
+            pool.blend.queue_set_reserve(asset, &config);
+            pool.blend.set_reserve(asset);
+        }
+        pool.blend.set_status(&0);
+        pool.set_ustry_price(NORMAL_PRICE);
+        for lender in [&pool.protected, &pool.unprotected] {
+            pool.usdc.mint(lender, &DEPOSIT);
+            pool.submit(lender, &usdc_id, DEPOSIT, 0);
+        }
+        test_token_wasm::Client::new(&env, &pool.ustry).mint(&pool.attacker, &20_0000000);
+        pool.submit(&pool.attacker, &pool.ustry, 20_0000000, 2);
+        pool
+    }
+
+    fn set_ustry_price(&self, price: i128) {
+        self.oracle.set_price(
+            &blend_v2_1_mainnet_wasm::Asset::Stellar(self.ustry.clone()),
+            &price,
+        );
+    }
+
+    fn request(&self, asset: &Address, amount: i128, request_type: u32) -> Vec<blend_v2_1_mainnet_wasm::Request> {
+        Vec::from_array(
+            &self.env,
+            [blend_v2_1_mainnet_wasm::Request {
+                address: asset.clone(),
+                amount,
+                request_type,
+            }],
+        )
+    }
+
+    fn submit(&self, who: &Address, asset: &Address, amount: i128, request_type: u32) {
+        self.blend
+            .submit(who, who, who, &self.request(asset, amount, request_type));
+    }
+
+    fn is_refused(&self, who: &Address, amount: i128, request_type: u32) -> bool {
+        let request = self.request(&self.usdc.address, amount, request_type);
+        self.blend.try_submit(who, who, who, &request).is_err()
+    }
+
+    /// Sends the lender's signed Postern exit: all 1,000 USDC, with a 990 USDC minimum.
+    fn postern_exit(&self, lender: &Address) -> Result<i128, PosternError> {
+        let args = Vec::from_array(
+            &self.env,
+            [
+                lender.into_val(&self.env),
+                lender.into_val(&self.env),
+                lender.into_val(&self.env),
+                self.request(&self.usdc.address, DEPOSIT, 1).into_val(&self.env),
+            ],
+        );
+        let terms = ExitTerms {
+            token: self.usdc.address.clone(),
+            min_gain: FLOOR,
+            cash_below: None,
+            code: self.code.clone(),
+            valid_until: 66_010_000,
+            ticket: BytesN::from_array(&self.env, &[0xF2; 32]),
+        };
+        match self.postern.try_exit(
+            lender,
+            &self.blend.address,
+            &symbol_short!("submit"),
+            &args,
+            &terms,
+        ) {
+            Ok(gain) => Ok(gain.unwrap()),
+            Err(err) => Err(err.unwrap()),
+        }
+    }
+
+    fn deposit_shares(&self, lender: &Address) -> i128 {
+        self.blend.get_positions(lender).supply.get(0).unwrap_or(0)
+    }
+}
+
+/// Real Blend v2.1 code, poisoned price: the lender whose Postern exit is sent after the price
+/// jumps gets everything back. The lender without one cannot withdraw after the attacker borrows.
+#[test]
+fn test_poisoned_price_on_real_blend_v2_1_protected_lender_gets_out() {
+    let pool = PoisonedPool::new();
+    let loan = 950_0000000;
+    assert!(pool.is_refused(&pool.attacker, loan, 4)); // 21 USD of collateral is not enough
+
+    pool.set_ustry_price(POISONED_PRICE);
+    assert_eq!(pool.postern_exit(&pool.protected), Ok(DEPOSIT));
+    pool.submit(&pool.attacker, &pool.usdc.address, loan, 4);
+
+    assert_eq!(pool.usdc.balance(&pool.protected), DEPOSIT);
+    assert_eq!(pool.usdc.balance(&pool.attacker), loan);
+    assert!(pool.is_refused(&pool.unprotected, DEPOSIT, 1));
+    assert_eq!(pool.usdc.balance(&pool.unprotected), 0);
+}
+
+/// Real Blend v2.1 code, bad debt: once the loss is charged to lenders, a plain withdrawal of
+/// 1,000 USDC succeeds but pays about 50 and closes the deposit. Postern refuses and keeps it.
+#[test]
+fn test_bad_debt_on_real_blend_v2_1_plain_withdrawal_loses_postern_refuses() {
+    let pool = PoisonedPool::new();
+    pool.set_ustry_price(POISONED_PRICE);
+    pool.submit(&pool.protected, &pool.usdc.address, DEPOSIT, 1);
+    pool.submit(&pool.attacker, &pool.usdc.address, 950_0000000, 4);
+    pool.set_ustry_price(NORMAL_PRICE);
+
+    // The attacker's collateral is auctioned off. After 400 ledgers it goes for nothing.
+    pool.backstop.empty();
+    let bid = Vec::from_array(&pool.env, [pool.usdc.address.clone()]);
+    let lot = Vec::from_array(&pool.env, [pool.ustry.clone()]);
+    pool.blend.new_auction(&0, &pool.attacker, &bid, &lot, &100);
+    pool.env.ledger().with_mut(|li| {
+        li.sequence_number += 402;
+        li.timestamp += 402 * 5;
+    });
+    let liquidator = Address::generate(&pool.env);
+    pool.submit(&liquidator, &pool.attacker, 100, 6);
+    pool.blend.bad_debt(&pool.backstop.address);
+
+    let shares = pool.deposit_shares(&pool.unprotected);
+    assert_eq!(
+        pool.postern_exit(&pool.unprotected),
+        Err(PosternError::GainBelowFloor)
+    );
+    assert_eq!(pool.deposit_shares(&pool.unprotected), shares);
+
+    pool.submit(&pool.unprotected, &pool.usdc.address, DEPOSIT, 1);
+    let paid = pool.usdc.balance(&pool.unprotected);
+    assert!(paid > 0 && paid < 60_0000000, "plain withdrawal paid {paid}");
+    assert_eq!(pool.deposit_shares(&pool.unprotected), 0);
 }

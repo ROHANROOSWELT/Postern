@@ -11,8 +11,6 @@ import {
 
 /** A contract holding a large USDC deposit in Blend Fixed v2.1, for visitors without a deposit. */
 const EXAMPLE_DEPOSITOR = "CCSPXH3TNN72F5V6N44XT3BMGH6ZO7REUEJOFLFH6AGES2HGCGESW7YF";
-/** A contract whose USDC was still in the older Fixed pool, on ice, on 31 December 2026. */
-const EXAMPLE_ICED = "CDB2WMKQQNVZMEBY7Q7GZ5C7E7IAFSNMZ7GGVD6WKTCEWK7XOIAVZSAP";
 
 type Result = Awaited<ReturnType<typeof checkMainnetDeposit>>;
 
@@ -53,8 +51,7 @@ export function DepositCheck() {
         <h2 className="text-lg font-semibold text-foreground">Could you withdraw right now?</h2>
         <p className="max-w-3xl text-pretty text-sm text-muted-foreground">
           Paste any address that lends on Blend. This simulates withdrawing each whole deposit from
-          the live Mainnet pools (Fixed v2.1, the older Fixed v2, and YieldBlox), so the answer
-          comes from Blend&apos;s own code. Nothing is signed or sent.
+          the live Mainnet Blend Fixed v2.1 pool, so the answer comes from Blend&apos;s own code. Nothing is signed or sent.
         </p>
       </div>
 
@@ -87,35 +84,18 @@ export function DepositCheck() {
         >
           Try a large depositor
         </Button>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={busy}
-          className="h-10 cursor-pointer"
-          onClick={() => {
-            setAddress(EXAMPLE_ICED);
-            void run(EXAMPLE_ICED);
-          }}
-        >
-          Try a deposit on ice
-        </Button>
       </form>
 
       <div aria-live="polite" className="flex flex-col gap-3">
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
-        {result && result.unreadPools.length > 0 ? (
-          <p className="text-sm text-destructive">
-            Could not read {result.unreadPools.join(" and ")}. Deposits there are not shown.
-          </p>
-        ) : null}
         {result && result.deposits.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            No deposit found in the pools that were read.
+            This address has no deposit in Blend Fixed v2.1.
           </p>
         ) : null}
         {result?.deposits.map((d) => (
           <div
-            key={`${d.poolName}:${d.assetId}`}
+            key={d.assetId}
             className="flex items-start gap-3 rounded-xl border border-border bg-background/60 p-4"
           >
             {d.canExitNow ? (
@@ -137,7 +117,7 @@ export function DepositCheck() {
               )}
               {d.refusal ? <p className="text-muted-foreground">{d.refusal}</p> : null}
               <p className="font-mono text-xs tabular-nums text-muted-foreground">
-                {d.poolName} · Cash in the pool, shared by every lender: {formatTokenUnits(d.poolCash, d.decimals)}{" "}
+                Blend Fixed v2.1 · Cash in the pool, shared by every lender: {formatTokenUnits(d.poolCash, d.decimals)}{" "}
                 {d.symbol} · {d.utilizationPct.toFixed(2)}% lent out · ledger{" "}
                 {result.ledger.toLocaleString()}
               </p>

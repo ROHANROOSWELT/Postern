@@ -73,6 +73,7 @@ const borrowAt = seconds(borrow.closedAt);
 const before = updates.filter((u) => u.closedAt < poisoned.closedAt);
 const days = (poisoned.closedAt - before[0]!.closedAt) / 86_400;
 
+console.log("Historical data: YieldBlox was an older Blend pool. Postern uses only Blend v2.1.");
 console.log(`YieldBlox pool ${cash.pool}`);
 console.log(`${updates.length} real oracle updates, ${assets.length} reserve assets, ${days.toFixed(1)} days before the attack\n`);
 

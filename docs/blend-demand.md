@@ -32,7 +32,7 @@ Queried 24 December 2026 (IST). The query covers 90 UTC dates from 25 September 
 | YieldBlox | USDC | 90 | 84.69% | Oct 3 | 0 |
 | YieldBlox | XLM | 90 | 7.85% | Oct 20 | 0 |
 
-I also checked Lendwise's Hubble-derived hourly snapshots where they overlapped this window. All three reserves in the retired Fixed v2 pool had 288 observations, and all three in Fixed v2.1 had 202. Those 1,470 hourly observations contained no value above 95%. The pools and hours overlap the broader question in limited ways. These counts cannot be combined into an estimate of how long Blend reserves were illiquid. [Published CSV files and reconstruction methodology](https://github.com/lendwise-fi/lendwise/tree/testnet/docs/data/stellar-history)
+I also checked Lendwise's Hubble-derived hourly snapshots where they overlapped this window. All three reserves in Fixed v2.1 had 202 observations each, and none was above 95%. The pools and hours overlap the broader question in limited ways. These counts cannot be combined into an estimate of how long Blend reserves were illiquid. [Published CSV files and reconstruction methodology](https://github.com/lendwise-fi/lendwise/tree/testnet/docs/data/stellar-history)
 
 The daily sample covers currently listed series. It can miss unlisted reserves, retired markets, and brief cash shortages. Neither sample measures cash directly or counts failed withdrawals. A network-wide count of Blend error 1207 would require historical diagnostic data and a check that the failed call was a withdrawal. Lender interviews and willingness to pay for a watcher remain unverified.
 

@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   rust-contracts:
-    name: Rust Contracts (31 tests, 500 proptest, Blend v2.1 Mainnet WASM, Clippy, Byte-for-Byte WASM)
+    name: Rust Contracts (33 tests, 500 proptest, Blend v2.1 Mainnet WASM, Clippy, Byte-for-Byte WASM)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

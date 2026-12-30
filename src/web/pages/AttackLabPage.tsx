@@ -521,7 +521,7 @@ export function AttackLabPage() {
               Inject 40% Write-Off: Plain 600 vs. Postern 990 Floor
             </h2>
             <p className="text-pretty text-xs leading-relaxed text-muted-foreground">
-              Deploys a 1,000 PUSD pool, writes off 400 PUSD of bad debt, and fires both a plain
+              Deploys a 1,000 PUSD test pool, writes off 400 PUSD of bad debt, and fires both a plain
               pre-signed withdrawal (simulating Blend v2.1&apos;s silent clamping) and Postern from the
               exact same state.
             </p>

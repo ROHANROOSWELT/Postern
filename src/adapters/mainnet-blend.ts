@@ -283,19 +283,8 @@ export function buildMainnetExitPreviewPayload(params: {
 
 const BLEND_RATE_SCALE = 1_000_000_000_000n;
 
-/**
- * Pools the deposit check reads. The last two were put on ice: they stopped new loans, so
- * deposits left there earn almost nothing. All three run the same pool bytecode.
- */
-export const MAINNET_DEPOSIT_POOLS: ReadonlyArray<{ id: string; name: string }> = [
-  { id: MAINNET_BLEND_V2_1_POOLS[0]!.id, name: "Blend Fixed v2.1" },
-  { id: "CAJJZSGMMM3PD7N33TAPHGBUGTB43OC73HVIK2L2G6BNGGGYOSSYBXBD", name: "Blend Fixed v2 (older)" },
-  { id: "CCCCIQSDILITHMM7PBSLVDT5MISSY7R26MNZXCX4H7J5JQ5FPIYOGYFS", name: "YieldBlox" },
-];
-
 export interface MainnetDepositCheck {
-  poolName: string;
-  /** False when the pool is on ice, frozen or in setup. */
+  /** False when the pool has stopped new loans or is in setup. */
   poolActive: boolean;
   assetId: string;
   symbol: string;
@@ -331,33 +320,17 @@ export function explainBlendRefusal(simulationError: string): string {
 }
 
 /**
- * Asks the live Mainnet pool whether an address could withdraw everything right now, by
+ * Asks the live Blend Fixed v2.1 pool whether an address could withdraw everything right now, by
  * simulating the withdrawal. Nothing is signed or sent.
  */
 export async function checkMainnetDeposit(
   address: string,
-): Promise<{ ledger: number; deposits: MainnetDepositCheck[]; unreadPools: string[] }> {
+): Promise<{ ledger: number; deposits: MainnetDepositCheck[] }> {
   if (!isStellarAddress(address)) throw new Error("Enter a Stellar address starting with G or C.");
-  const results = await Promise.allSettled(
-    MAINNET_DEPOSIT_POOLS.map((pool) => checkPoolDeposit(address, pool)),
-  );
-  const read = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
-  const failed = results.find((r) => r.status === "rejected");
-  if (read.length === 0 && failed) throw failed.reason;
-  return {
-    ledger: Math.max(0, ...read.map((r) => r.ledger)),
-    deposits: read.flatMap((r) => r.deposits),
-    unreadPools: MAINNET_DEPOSIT_POOLS.filter((_, i) => results[i]!.status === "rejected").map(
-      (pool) => pool.name,
-    ),
-  };
-}
-
-async function checkPoolDeposit(address: string, pool: { id: string; name: string }) {
   let lastError: unknown;
   for (const url of getCandidateMainnetRpcUrls()) {
     try {
-      return await checkDepositVia(new rpc.Server(url), address, pool);
+      return await checkDepositVia(new rpc.Server(url), address, MAINNET_BLEND_V2_1_POOLS[0]!.id);
     } catch (err) {
       lastError = err;
     }
@@ -368,16 +341,16 @@ async function checkPoolDeposit(address: string, pool: { id: string; name: strin
 async function checkDepositVia(
   server: rpc.Server,
   address: string,
-  pool: { id: string; name: string },
+  poolId: string,
 ): Promise<{ ledger: number; deposits: MainnetDepositCheck[] }> {
   const read = <T>(id: string, fn: string, args: xdr.ScVal[] = []) =>
     readContract<T>(server, id, fn, args, MAINNET_READONLY_PROBE_ACCOUNT, Networks.PUBLIC);
   const who = Address.fromString(address).toScVal();
   const [config, assets, positions, source] = await Promise.all([
-    read<{ status: number }>(pool.id, "get_config"),
-    read<string[]>(pool.id, "get_reserve_list"),
+    read<{ status: number }>(poolId, "get_config"),
+    read<string[]>(poolId, "get_reserve_list"),
     read<{ supply: Record<number, bigint>; collateral: Record<number, bigint> }>(
-      pool.id,
+      poolId,
       "get_positions",
       [who],
     ),
@@ -397,9 +370,9 @@ async function checkDepositVia(
       const [symbol, decimals, cash, reserve] = await Promise.all([
         read<string>(assetId, "symbol"),
         read<number>(assetId, "decimals"),
-        read<bigint>(assetId, "balance", [Address.fromString(pool.id).toScVal()]),
+        read<bigint>(assetId, "balance", [Address.fromString(poolId).toScVal()]),
         read<{ data: Record<"b_rate" | "d_rate" | "b_supply" | "d_supply", bigint> }>(
-          pool.id,
+          poolId,
           "get_reserve",
           [Address.fromString(assetId).toScVal()],
         ),
@@ -418,7 +391,7 @@ async function checkDepositVia(
         networkPassphrase: Networks.PUBLIC,
       })
         .addOperation(
-          new Contract(pool.id).call("submit", who, who, who, xdr.ScVal.scvVec(requests)),
+          new Contract(poolId).call("submit", who, who, who, xdr.ScVal.scvVec(requests)),
         )
         .setTimeout(30)
         .build();
@@ -429,7 +402,6 @@ async function checkDepositVia(
       ledger = Math.max(ledger, sim.latestLedger);
       const totalSupply = b_supply * b_rate;
       return {
-        poolName: pool.name,
         poolActive: Number(config.status) < 2,
         assetId,
         symbol: assetId === MAINNET_NATIVE_XLM_SAC_ID ? "XLM" : symbol,
