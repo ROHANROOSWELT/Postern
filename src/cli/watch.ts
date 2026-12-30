@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { Keypair } from "@stellar/stellar-sdk";
+import { Keypair, Networks } from "@stellar/stellar-sdk";
 import {
   DEFAULT_TESTNET_RPC,
   createTestnetServer,
@@ -8,7 +8,11 @@ import {
   inspectBundleOffline,
 } from "../sdk/index.js";
 import type { SignedExitBundle } from "../sdk/types.js";
-import { PosternLedgerWatcher } from "../watcher/index.js";
+import {
+  PoolDangerMonitor,
+  PosternLedgerWatcher,
+  createRpcPoolDangerReader,
+} from "../watcher/index.js";
 
 function parseArgs(argv: string[]) {
   const bundles: string[] = [];
@@ -59,6 +63,9 @@ async function main() {
     server,
     feePayer,
     pollIntervalMs,
+    dangerMonitor: new PoolDangerMonitor(
+      createRpcPoolDangerReader(server, feePayer.publicKey(), Networks.TESTNET),
+    ),
     onEvent: (ev) => {
       console.log(
         `[watcher][ledger=${ev.ledger}][${ev.exitId}][${ev.status}] ${ev.message}`,

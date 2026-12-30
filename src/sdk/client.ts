@@ -72,6 +72,8 @@ export interface RelayedExitRecord {
   attempts: number;
   updatedAt: number;
   relayerPublicKey: string;
+  /** Present only for exits sent with `holdUntil: "pool-danger"`. */
+  trigger?: { status: "holding" | "fired"; firedAt: number | null; reason: string | null };
 }
 
 export interface RelayerClientOptions {

@@ -1,4 +1,5 @@
 import {
+  Account,
   Address,
   Contract,
   Keypair,
@@ -321,7 +322,8 @@ export async function readContract<T = unknown>(
   sourcePublicKey: string,
   networkPassphrase: string = Networks.TESTNET,
 ): Promise<T> {
-  const account = await server.getAccount(sourcePublicKey);
+  // Simulation ignores the sequence number, so reads do not need to look the account up.
+  const account = new Account(sourcePublicKey, "0");
   const contract = new Contract(contractId);
   const tx = new TransactionBuilder(account, {
     fee: "100",

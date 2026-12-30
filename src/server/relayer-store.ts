@@ -372,6 +372,10 @@ export function validateAndCanonicalizeBundle(
     return { ok: false, error: "Invalid bundle relayerTip (must be a positive integer string when present)." };
   }
 
+  if (b.holdUntil !== undefined && b.holdUntil !== "pool-danger") {
+    return { ok: false, error: 'Unsupported holdUntil (expected "pool-danger" when present).' };
+  }
+
   const canonical: SignedExitBundle = {
     version: 1,
     network: "testnet",
@@ -397,6 +401,7 @@ export function validateAndCanonicalizeBundle(
     ...(typeof b.adapter === "string" && /^[a-z0-9._-]{1,40}$/iu.test(b.adapter)
       ? { adapter: b.adapter }
       : {}),
+    ...(b.holdUntil !== undefined ? { holdUntil: b.holdUntil } : {}),
   };
 
   return { ok: true, bundle: canonical };
@@ -450,6 +455,13 @@ export function validateStoredExitEntry(raw: unknown): StoredExit {
     !isHex64(item.pendingTxHash)
   ) {
     throw new Error("State file contains malformed exit entry (invalid pendingTxHash).");
+  }
+
+  if (
+    item.triggerFiredAt !== undefined &&
+    (typeof item.triggerFiredAt !== "number" || !Number.isFinite(item.triggerFiredAt))
+  ) {
+    throw new Error("State file contains malformed exit entry (invalid triggerFiredAt).");
   }
 
   return {

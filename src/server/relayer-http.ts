@@ -7,7 +7,9 @@ import {
   type TryLandOptions,
   type TryLandResult,
 } from "../sdk/index.js";
+import type { PoolDangerReport } from "../watcher/triggers.js";
 import {
+  isHeldForDanger,
   runDeduplicatedLedgerTick,
   type TrackedExitItem as StoredExit,
 } from "./relayer-engine.js";
@@ -60,6 +62,8 @@ export interface RelayerAppOptions {
     bundle: SignedExitBundle,
     hooks?: ExecuteLandHooks,
   ) => Promise<TryLandResult>;
+  /** Judges a pool for exits with `holdUntil: "pool-danger"`. Without it such exits are refused. */
+  checkPoolDanger?: (target: string) => Promise<PoolDangerReport>;
   /**
    * Optional on-chain transaction lookup used to recover receipts (`txHash`/`gain`) after
    * a relayer restart or confirmation timeout when `item.pendingTxHash` was persisted.
@@ -125,6 +129,8 @@ export interface RelayerSummary {
   attempts: number;
   updatedAt: number;
   relayerPublicKey: string;
+  /** Present only for exits held until pool danger. */
+  trigger?: { status: "holding" | "fired"; firedAt: number | null; reason: string | null };
 }
 
 export interface RelayerApp {
@@ -443,7 +449,51 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
       attempts: item.attempts,
       updatedAt: item.updatedAt,
       relayerPublicKey: options.relayerPublicKey,
+      ...(item.bundle.holdUntil
+        ? {
+            trigger: {
+              status: isHeldForDanger(item) ? ("holding" as const) : ("fired" as const),
+              firedAt: item.triggerFiredAt ?? null,
+              reason: item.triggerReason ?? null,
+            },
+          }
+        : {}),
     };
+  }
+
+  /** Applies one pool reading to a held exit. Returns true when it releases the exit. */
+  function applyDangerReport(item: StoredExit, report: PoolDangerReport): boolean {
+    item.triggerReason = report.reason;
+    if (!report.fired) return false;
+    item.triggerFiredAt = Date.now();
+    item.updatedAt = item.triggerFiredAt;
+    preflightBackoff.delete(exitStoreKey(item.bundle.signer, item.ticketHex));
+    return true;
+  }
+
+  /** Reads each pool behind a held exit once. An unreadable pool never releases an exit. */
+  async function releaseEndangeredExits(items: StoredExit[]): Promise<boolean> {
+    if (!options.checkPoolDanger) return false;
+    const targets = [...new Set(items.filter(isHeldForDanger).map((i) => i.bundle.target))];
+    let released = false;
+    await Promise.all(
+      targets.map(async (target) => {
+        const report = await options.checkPoolDanger!(target).catch(
+          (): PoolDangerReport => ({
+            fired: false,
+            blind: true,
+            reason: "Pool or oracle unreadable; trigger cannot fire until it recovers",
+          }),
+        );
+        for (const item of items) {
+          if (item.bundle.target !== target || item.state !== "watching" || !isHeldForDanger(item)) {
+            continue;
+          }
+          released = applyDangerReport(item, report) || released;
+        }
+      }),
+    );
+    return released;
   }
 
   function checkCapacityForNewExit(
@@ -678,6 +728,15 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     const initialCap = checkCapacityForNewExit(bundle.signer);
     if (!initialCap.ok) return initialCap;
 
+    // Refuse a hold this relayer cannot watch, so a lender is never armed against nothing.
+    if (bundle.holdUntil && !options.checkPoolDanger) {
+      return { ok: false, status: 400, error: "This relayer does not watch pools for danger." };
+    }
+    // Runs alongside the preflight below. Null means the pool or its oracle could not be read.
+    const dangerCheck = bundle.holdUntil
+      ? options.checkPoolDanger!(bundle.target).catch(() => null)
+      : undefined;
+
     let initialAttempts = 0;
     let initialReason: string | undefined;
     let shouldAttempt = true;
@@ -686,7 +745,10 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
 
     if (options.preflightExit) {
       try {
-        const pre = await options.preflightExit(bundle);
+        // Read-only, so one retry is safe when the RPC returns a malformed or empty reply.
+        const pre = await options
+          .preflightExit(bundle)
+          .catch(() => options.preflightExit!(bundle));
         if (
           pre.status === "cancelled" ||
           pre.status === "expired" ||
@@ -721,6 +783,15 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
       }
     }
 
+    const danger = await dangerCheck;
+    if (danger === null) {
+      return {
+        ok: false,
+        status: 400,
+        error: "Cannot read this pool's status and oracle, so the danger trigger would never fire.",
+      };
+    }
+
     // Re-check after async preflight in case a concurrent request registered this key or filled queue
     const existing = exits.get(key);
     if (existing) {
@@ -747,6 +818,9 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
       attempts: initialAttempts,
       lastReason: initialReason,
     };
+    if (danger && !applyDangerReport(item, danger)) {
+      shouldAttempt = false;
+    }
     exits.set(key, item);
     lastManualLandAt.set(key, now);
     if (!shouldAttempt) {
@@ -782,6 +856,8 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
     // Fail closed: NEVER submit on-chain while persisted queue or spend accounting is degraded!
     if (store.getStateLoadError() !== null) return item;
     if (item.state !== "watching") return item;
+    // Covers every caller, including manual /land: a held exit is never sent before danger.
+    if (isHeldForDanger(item)) return item;
     const key = exitStoreKey(item.bundle.signer, item.ticketHex);
     if (inFlightKeys.has(key)) return item;
     inFlightKeys.add(key);
@@ -1059,6 +1135,10 @@ export function createRelayerApp(options: RelayerAppOptions): RelayerApp {
         (e) => e.state === "watching" && !isItemInFlight(e) && !e.pendingTxHash,
       );
       if (watchingItems.length === 0) return;
+
+      if (await releaseEndangeredExits(watchingItems)) {
+        safeSaveExits();
+      }
 
       const stats = await runDeduplicatedLedgerTick({
         ledger,

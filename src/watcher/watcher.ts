@@ -7,6 +7,7 @@ import {
   tryLand,
 } from "../sdk/index.js";
 import type { SignedExitBundle, TryLandResult } from "../sdk/types.js";
+import type { PoolDangerMonitor } from "./triggers.js";
 
 export type WatchStatus =
   | "armed"
@@ -26,6 +27,8 @@ export interface WatchedExitState {
   lastLedgerChecked: number | null;
   lastMessage: string;
   lastResult?: TryLandResult;
+  /** Set once the pool-danger trigger fires; the exit then stays released. */
+  dangerReason?: string;
 }
 
 export interface LedgerWatcherOptions {
@@ -37,6 +40,8 @@ export interface LedgerWatcherOptions {
   maxOnChainFailures?: number;
   /** Safety ceiling on simulated Soroban resource fee per transaction (default 2,000,000 stroops = 0.2 XLM). */
   maxResourceFeeStroops?: bigint;
+  /** Required to watch exits with `holdUntil: "pool-danger"`. */
+  dangerMonitor?: Pick<PoolDangerMonitor, "check">;
   onEvent?: (event: {
     ledger: number;
     exitId: string;
@@ -63,6 +68,7 @@ export class PosternLedgerWatcher {
   private readonly maxOnChainFailures: number;
   private readonly maxResourceFeeStroops: bigint;
   private readonly onEvent?: LedgerWatcherOptions["onEvent"];
+  private readonly dangerMonitor?: LedgerWatcherOptions["dangerMonitor"];
 
   private readonly items = new Map<string, WatchedExitState>();
   private lastLedger = 0;
@@ -77,9 +83,13 @@ export class PosternLedgerWatcher {
     this.maxOnChainFailures = options.maxOnChainFailures ?? 3;
     this.maxResourceFeeStroops = options.maxResourceFeeStroops ?? 2_000_000n;
     this.onEvent = options.onEvent;
+    this.dangerMonitor = options.dangerMonitor;
   }
 
   addBundle(bundle: SignedExitBundle, id?: string): string {
+    if (bundle.holdUntil && !this.dangerMonitor) {
+      throw new Error('This exit has holdUntil "pool-danger" but the watcher has no dangerMonitor.');
+    }
     const compositeKey = `${bundle.signer}:${bundle.terms.ticketHex.toLowerCase()}`;
     const existing = this.items.get(compositeKey);
     if (existing) {
@@ -188,6 +198,20 @@ export class PosternLedgerWatcher {
       item.status = "already_used";
       this.emit(item, ledger, "Ticket already consumed on-chain; halting retries");
       return;
+    }
+
+    if (bundle.holdUntil && item.dangerReason === undefined) {
+      const report = await this.dangerMonitor!.check(bundle.target).catch(() => null);
+      if (!report?.fired) {
+        this.emit(
+          item,
+          ledger,
+          report?.reason ?? "Pool or oracle unreadable; trigger cannot fire until it recovers",
+        );
+        return;
+      }
+      item.dangerReason = report.reason;
+      this.emit(item, ledger, `Trigger fired: ${report.reason}`);
     }
 
     // Fast cheap cash-threshold precheck for Early mode before full simulation

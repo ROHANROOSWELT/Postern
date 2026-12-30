@@ -1,0 +1,23 @@
+{
+  "pool": "CCCCIQSDILITHMM7PBSLVDT5MISSY7R26MNZXCX4H7J5JQ5FPIYOGYFS",
+  "asset": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+  "fromLedger": 61340263,
+  "toLedger": 61340410,
+  "decimals": 7,
+  "changes": [
+    {
+      "ledger": 61340371,
+      "closedAt": "2026-02-22T00:20:50.000Z",
+      "txHash": "01c2ba7553c2e22d64adca8849a30f296c76fcd91f49a2eca383113d7d307b8b",
+      "before": "14705460076238",
+      "after": "14565460076238"
+    },
+    {
+      "ledger": 61340384,
+      "closedAt": "2026-02-22T00:22:09.000Z",
+      "txHash": "ae721cacee382bdecac8d2c47286ecd42cb4711f658bb2aec7cba60dc64a31ff",
+      "before": "14565460076238",
+      "after": "4563493035401"
+    }
+  ]
+}

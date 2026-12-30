@@ -16,6 +16,7 @@
     "test:ts": "vitest run",
     "demo": "tsx src/cli/demo.ts",
     "verify": "tsx src/cli/verify.ts",
+    "replay:yieldblox": "tsx src/cli/replay-yieldblox.ts",
     "watch": "tsx src/cli/watch.ts",
     "relayer": "tsx src/server/relayer-server.ts",
     "deploy:cloud": "bash scripts/deploy-cloud.sh",

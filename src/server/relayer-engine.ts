@@ -26,6 +26,14 @@ export interface TrackedExitItem {
   pendingTxHash?: string;
   pendingSubmittedAt?: number;
   pendingEnvelopeXdr?: string;
+  /** When the pool-danger trigger fired (ms). Once set, a held exit stays released. */
+  triggerFiredAt?: number;
+  triggerReason?: string;
+}
+
+/** True while an exit is waiting for pool danger and must not be sent. */
+export function isHeldForDanger(item: TrackedExitItem): boolean {
+  return item.bundle.holdUntil === "pool-danger" && item.triggerFiredAt === undefined;
 }
 
 export interface LedgerTickStats {
@@ -93,7 +101,7 @@ export async function runDeduplicatedLedgerTick(params: {
       item.lastReason = `Expired at ledger ${item.bundle.terms.validUntil}`;
       item.updatedAt = Date.now();
       expiredLocally += 1;
-    } else {
+    } else if (!isHeldForDanger(item)) {
       active.push(item);
     }
   }

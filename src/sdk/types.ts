@@ -91,6 +91,9 @@ export interface SignExitOptions {
 
 export type ExitSigner = Keypair | SigningCallback;
 
+/** Off-chain instruction to a relayer or watcher: keep the exit until the pool shows danger. */
+export type HoldUntil = "pool-danger";
+
 export interface SignedExitBundle {
   version: 1;
   network: "testnet";
@@ -116,6 +119,11 @@ export interface SignedExitBundle {
   authEntryXdr: string;
   label?: string;
   adapter?: string;
+  /**
+   * Not covered by the signature and not enforced by the contract: any holder can still send
+   * the exit early. The signed floor, code hash, expiry and recipient always apply.
+   */
+  holdUntil?: HoldUntil;
 }
 
 export interface TryLandOptions {

@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { Address, Keypair, rpc, scValToNative } from "@stellar/stellar-sdk";
+import { Address, Keypair, Networks, rpc, scValToNative } from "@stellar/stellar-sdk";
 import {
   BLEND_V2_1_TESTNET_POOL_ID,
   BLEND_V2_1_TESTNET_RESERVE_TOKEN_IDS,
@@ -18,6 +18,7 @@ import {
   readContract,
   tryLand,
 } from "../sdk/index.js";
+import { PoolDangerMonitor, createRpcPoolDangerReader } from "../watcher/triggers.js";
 import {
   createRelayerApp,
   type PendingTxCheckResult,
@@ -136,6 +137,11 @@ async function main() {
   const relayer = loadOrCreateRelayerKeypair();
   await ensureRelayerFunded(relayer);
   const gitSha = resolveGitSha();
+  const dangerMonitor = new PoolDangerMonitor(
+    createRpcPoolDangerReader(rpcServer, relayer.publicKey(), Networks.TESTNET),
+  );
+  // Fetch price history now, so the first held exit does not wait for it.
+  void dangerMonitor.check(BLEND_V2_1_TESTNET_POOL_ID).catch(() => undefined);
 
   const app = createRelayerApp({
     dataDir: DATA_DIR,
@@ -159,6 +165,7 @@ async function main() {
     proxySecret: PROXY_SECRET,
     requireProxySecret: REQUIRE_PROXY_SECRET,
     getLatestLedger: async () => (await rpcServer.getLatestLedger()).sequence,
+    checkPoolDanger: (target) => dangerMonitor.check(target),
     readPoolCash: async (target, token) =>
       readContract<bigint>(
         rpcServer,
