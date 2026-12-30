@@ -4,7 +4,7 @@
 
 **One-line pitch:** Auto-exit limit orders with a guaranteed payout floor for Stellar lenders — zero custody, zero admin keys, works on unmodified Blend v2.1 pools.
 
-- **Demo Video (1m 56s, 1080p, Blend v2.1):** https://www.youtube.com/watch?v=uRVe23ncV2M
+- **Demo Video (90 seconds):** https://www.youtube.com/watch?v=lgJnw-qkfpQ
 - **Live Cloud App (Vercel + Azure Relayer):** https://postern-phi.vercel.app
 - **30-Second Judge Guide:** [JUDGE.md](../JUDGE.md)
 - **Standalone SDK (`@postern/sdk` v0.2.1):** https://github.com/ROHANROOSWELT/Postern/releases/tag/v0.2.1
@@ -20,7 +20,7 @@
    - An included transaction reverts when pool cash is only `500 PUSD` against a `1,000 PUSD` floor (`#10 GainBelowFloor`), yet **preserves the exact signed Soroban authorization** so a different fee payer lands the byte-identical signed authorization after repayment and delivers `1,000 PUSD` straight to the lender: [Included failure](https://stellar.expert/explorer/testnet/tx/533b7d94b4b51e9516c314cf0d1b1e1b6d1f1f848fde6a7d0f28db9e027708a6) → [Payout](https://stellar.expert/explorer/testnet/tx/e01c6d092ea6151db3808cfe4bb28c7e841edac6a77082bba552a59ac30c1326).
 3. **Why Postern Beats Plain Pre-Signed Auth + Permissionless Keeper Tips (20s):**
    - After a `400 PUSD` bad-debt write-off (`07e944…`), a plain pre-signed withdrawal silently takes `600 PUSD` and closes the position ([Plain withdrawal](https://stellar.expert/explorer/testnet/tx/891a51351ed72f830fe4667021edda1dfa45f573f85133c39fc8c8e5f7aea9f6)). Postern refuses below the `990 PUSD` floor on preflight and leaves the lender's remaining share position intact ([XDR proof](../evidence/testnet-demo.json)).
-   - With `exit_with_tip` (`require_auth_for_args`), lenders can attach an optional permissionless keeper tip (`2d4e50…`: `+95 PUSD` net to lender, `+5 PUSD` to unrelated keeper, `0` Postern custody). Replay all 3 live in **[`/#attack`](https://postern-phi.vercel.app/#attack)** and inspect live Mainnet Blend v2.1 pools in **[`/#mainnet`](https://postern-phi.vercel.app/#mainnet)**.
+   - With `exit_with_tip` (`require_auth_for_args`), lenders can attach an optional permissionless keeper tip (`2d4e50…`: `+95 PUSD` net to lender, `+5 PUSD` to unrelated keeper, `0` Postern custody). Run all 4 drills live in **[`/#attack`](https://postern-phi.vercel.app/#attack)** and inspect live Mainnet Blend v2.1 pools in **[`/#mainnet`](https://postern-phi.vercel.app/#mainnet)**.
 4. **Live Unmodified Protocol & Cloud Relayer Proof (20s):**
    - Unrelated fee payer lands a `+4 XLM` exit on the **official unmodified Blend v2.1 Testnet pool** (`CB3447A4…A52Q`) via the immutable Postern contract ([Verified Blend v2.1 exit `cf3b32…`](https://stellar.expert/explorer/testnet/tx/cf3b3220d21056d8b7764da48de711bb9063e1a4c02a7b94bbc852e2573c3b66) · `0.00448 XLM` fee · [CLI smoke `51a4c3…`](https://stellar.expert/explorer/testnet/tx/51a4c366b27645f9ec00ed516d25ae7cbc01fb1daa4168e16957d786593dc146)); live **OpenZeppelin SEP-56** vault exit + **CAP-85** tag-swap (`#7` preflight refusal) ([full evidence index](live-evidence.md)).
    - Live **Vercel → Azure Cloud Relayer** (`GCENJU…U5MC`, `0` poller idle RPC calls, allowlisting Blend v2.1 `CB3447A4…A52Q`) powers `/#embed` and landed a `25 XLM` fixture exit for **`0.00367 XLM`** ([Azure fixture payout `133f2a…`](https://stellar.expert/explorer/testnet/tx/133f2aded92738a32b2117a6ca6897dafe35d948670f28a9d093a4033811f6ca)).

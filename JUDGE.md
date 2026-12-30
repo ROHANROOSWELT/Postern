@@ -4,7 +4,7 @@
 >
 > Postern works on unmodified Blend v2.1 pools: no vault, no custody, no protocol fee. It is one immutable 9.7 KB contract, live on Testnet.
 
-- **Demo Video (1m 56s, 1080p, Blend v2.1):** https://www.youtube.com/watch?v=uRVe23ncV2M
+- **Demo Video (90 seconds):** https://www.youtube.com/watch?v=lgJnw-qkfpQ
 - **Live Cloud App:** https://postern-phi.vercel.app
   - **[Break-It Adversarial Lab (`#attack`)](https://postern-phi.vercel.app/#attack)** — Zero wallet, 4 live Testnet drills (poisoned oracle price, 40% bad-debt haircut, CAP-85 WASM swap, permissionless keeper tip)
   - **[Live Mainnet Blend v2.1 Inspector (`#mainnet`)](https://postern-phi.vercel.app/#mainnet)** — Check whether any Mainnet deposit could leave right now, plus live pool data (`CBAKAZUE…QWAO`) + CAP-85 pinned hashes
