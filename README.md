@@ -23,7 +23,7 @@ Postern works on unmodified Blend v2.1 pools: no vault, no custody, no protocol 
 | **Working Product** | 30 | Immutable contract live on Testnet (`CD36ARBP…TCFZ`, byte-for-byte verified `01c994d1…`), live Azure cloud relayer, zero-wallet Blend v2.1 (`CB3447A4…A52Q`) embed, and **4 live Testnet Break-It drills** (poisoned oracle price, 40% bad-debt haircut, CAP-85 WASM swap, permissionless keeper tip). | [Break-It Lab (`#attack`)](https://postern-phi.vercel.app/#attack) · `npm ci && npm run verify && npm run verify -- --live` |
 | **Innovation** | 25 | **Held exits that fire on pool danger**, replayed on the real YieldBlox records (`npm run replay:yieldblox`: 6 min 47 s early, 0 false alarms). Uses Soroban's host-level non-consumed auth on revert + **CAP-85 double-checked `target.executable()` pinning** + **Protocol 26 TTL-bounded durable `cancel()`** + **permissionless zero-custody `exit_with_tip`** via `require_auth_for_args` + native Smart-Account (`__check_auth`) interop. | [`contracts/postern/src/lib.rs`](contracts/postern/src/lib.rs) · [`blend_mainnet_tests.rs`](contracts/postern/src/blend_mainnet_tests.rs) |
 | **Market Fit** | 25 | Protects **unmodified Blend v2.1 ($94.93M TVL = 51.9% of Stellar DeFi)** and **OpenZeppelin SEP-56** vaults with zero vault migration and 0% protocol fee; paste any Mainnet address to see **whether Blend would pay out its whole deposit right now** (`CBAKAZUE…QWAO`, `a41fc53d…`). | [Live Mainnet Inspector (`#mainnet`)](https://postern-phi.vercel.app/#mainnet) · [Mainnet Backtest](docs/backtest-report.md) |
-| **Code Quality** | 20 | **46/46 (100%) `cargo-mutants` killed**, **500 `proptest` cases** across 6 formal invariants, **vendored unmodified Mainnet Blend v2.1 WASM (`a41fc53d…`)** replay in `cargo test`, **0 `clippy -D warnings`**, 93 Vitest tests, CI byte-for-byte WASM check + `gitleaks`. | `cargo test --workspace` · `bash scripts/verify-wasm.sh --onchain` · [`CLAIMS.md`](CLAIMS.md) |
+| **Code Quality** | 20 | **46/46 (100%) `cargo-mutants` killed**, **500 `proptest` cases** across 6 formal invariants, **vendored unmodified Mainnet Blend v2.1 WASM (`a41fc53d…`)** replay in `cargo test`, **0 `clippy -D warnings`**, 93 Vitest tests, CI byte-for-byte WASM check + `gitleaks`. | `stellar contract build && cargo test --workspace` · `bash scripts/verify-wasm.sh --onchain` · [`CLAIMS.md`](CLAIMS.md) |
 
 ![Postern — Plain Pre-Signed 600 PUSD Haircut vs. Postern 990 PUSD Atomic Floor](docs/evidence/postern-hero-comparison.png)
 
@@ -65,7 +65,7 @@ This shows the trigger would have fired in time. Postern did not exist then, no 
 
 ### The same attack on real Blend v2.1 code
 
-`cargo test real_blend_v2_1` replays the attack against the unmodified Mainnet Blend v2.1 pool code, using February's prices:
+`stellar contract build && cargo test real_blend_v2_1` replays the attack against the unmodified Mainnet Blend v2.1 pool code, using February's prices:
 
 - **Poisoned price:** the protected lender's exit pays all 1,000 USDC. The attacker, with about $21 of collateral, then borrows 950 USDC, and the lender without Postern cannot withdraw.
 - **Bad debt:** once the loss reaches lenders, a plain withdrawal of 1,000 USDC succeeds but pays under 60 and closes the deposit. Postern refuses and the deposit stays open.
@@ -194,9 +194,9 @@ npm run dev   # starts local demo at http://localhost:5173 (or open https://post
 | `npm ci && npm run verify` | **~2–3s offline** cryptographic & XDR verification of **100%** of saved + bundled live receipts. |
 | `npm run verify -- --live` | Keyless Horizon + Soroban RPC check verifying live Testnet WASM hash + 6/6 key transactions. |
 | `stellar contract build && bash scripts/verify-wasm.sh --onchain` | Proves local `postern.wasm` build is **byte-for-byte identical** to live Testnet contract bytecode. |
-| `cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings` | Runs **33 Rust tests** (500 `proptest` cases across 6 invariants, **vendored Mainnet Blend v2.1 WASM `a41fc53d…`**, Custom Smart Account `__check_auth`, `exit_with_tip`) with 0 warnings. |
+| `stellar contract build && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings` | Runs **33 Rust tests** (500 `proptest` cases across 6 invariants, **vendored Mainnet Blend v2.1 WASM `a41fc53d…`**, Custom Smart Account `__check_auth`, `exit_with_tip`) with 0 warnings. |
 | `npm run replay:yieldblox` | Offline replay of the danger trigger on 14 days of real YieldBlox oracle prices. |
-| `cargo mutants -p postern` | Runs mutation testing across `contracts/postern/src/lib.rs` (**46/46 killed = 100%**). |
+| `stellar contract build && cargo mutants -p postern` | Runs mutation testing across `contracts/postern/src/lib.rs` (**46/46 killed = 100%**). |
 | `npm run build:ts && npm run test:ts && npm run build` | Strict TypeScript check, **93 Vitest tests**, and production Vite web bundle. |
 | `npm run demo && npm run blend:smoke` | Deploys fresh Testnet contracts and re-runs all 10 live proofs + unmodified Blend v2.1 exit. |
 

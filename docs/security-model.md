@@ -32,7 +32,7 @@ Verified across **500 randomized cases** (`contracts/postern/src/proptests.rs`),
 
 ## 3. Adversarial Threat Matrix
 
-Run all checks locally: `cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && npm run test:ts && npm run verify`.
+Run all checks locally: `stellar contract build && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && npm run test:ts && npm run verify`.
 
 | Threat / Attack Class | Defense | Test Coverage | Result |
 | :--- | :--- | :--- | :---: |

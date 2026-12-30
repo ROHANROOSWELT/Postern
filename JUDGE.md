@@ -34,6 +34,11 @@ Verifies **100% of every receipt linked in `README.md`** (zero skipped transacti
 npm run replay:yieldblox   # fires 6 min 47 s before the first borrow, 0 false alarms in 14 days
 ```
 
+**The same attack against real Blend v2.1 pool code** (the contracts must be built once first)
+```sh
+stellar contract build && cargo test real_blend_v2_1   # protected lender gets out; Postern refuses the bad-debt payout
+```
+
 **Byte-for-Byte WASM & Rust Rigor Check:**
 ```sh
 stellar contract build && bash scripts/verify-wasm.sh --onchain

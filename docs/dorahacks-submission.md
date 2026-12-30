@@ -31,7 +31,7 @@
 >
 > **Would it have been fast enough?** Replayed on the real Mainnet records of the February 2026 YieldBlox attack, Postern's trigger fires 6 min 47 s before the first borrow, with 0 false alarms in the 14 days before (`npm run replay:yieldblox`). No exit was sent then; the trigger is off-chain and the contract enforces the payout floor.
 >
-> **The same attack on real Blend v2.1 code:** in `cargo test real_blend_v2_1`, against the unmodified Mainnet v2.1 pool code, the lender with Postern gets all 1,000 USDC back and the lender without it cannot withdraw. YieldBlox itself was an older Blend pool, shown as historical data only; Postern uses only Blend v2.1.
+> **The same attack on real Blend v2.1 code:** in `stellar contract build && cargo test real_blend_v2_1`, against the unmodified Mainnet v2.1 pool code, the lender with Postern gets all 1,000 USDC back and the lender without it cannot withdraw. YieldBlox itself was an older Blend pool, shown as historical data only; Postern uses only Blend v2.1.
 >
 > **Key Protocol 30 & Verification Highlights (`npm ci && npm run verify && npm run verify -- --live`):**
 > - **Byte-Identical Auth Retry (`CD36ARBP…TCFZ`):** Relayer A reverts at 500 PUSD (`533b7d…`, `#10 GainBelowFloor`); after repayment, unrelated Relayer B lands the **byte-identical signed `SorobanAuthorizationEntry`** (`e01c6d…`) for `+1,000 PUSD`.
