@@ -1,12 +1,14 @@
 # Postern
 
-**Blend v2.1 holds $94.93M of Stellar DeFi TVL, and its `apply_withdraw` silently clamps lender payouts after bad debt instead of reverting. Postern adds an atomic payout floor, CAP-85 code-hash pinning, and permissionless keeper execution to unmodified Stellar pools in a single 9.7 KB immutable contract — zero vault, zero custody, zero migration.**
+**Sign your Blend withdrawal once, before anything goes wrong. If an oracle price jumps or the pool stops being Active, a relayer sends it for you. The contract pays you at least the minimum you signed, or changes nothing.**
+
+Postern works on unmodified Blend v2.1 pools: no vault, no custody, no protocol fee. It is one immutable 9.7 KB contract, live on Testnet.
 
 [![CI](https://github.com/ROHANROOSWELT/Postern/actions/workflows/ci.yml/badge.svg)](https://github.com/ROHANROOSWELT/Postern/actions/workflows/ci.yml)
 ![network](https://img.shields.io/badge/network-mainnet%20data%20%2B%20testnet%20contracts-111111)
 ![wasm](https://img.shields.io/badge/wasm-byte--for--byte%20verified-111111)
 ![mutants](https://img.shields.io/badge/cargo--mutants-46%2F46%20killed%20(100%25)-1f6b35)
-![tests](https://img.shields.io/badge/tests-29%20Rust%20(500%20proptest)%20%2B%2074%20TS-1f6b35)
+![tests](https://img.shields.io/badge/tests-31%20Rust%20(500%20proptest)%20%2B%2093%20TS-1f6b35)
 
 [Live App](https://postern-phi.vercel.app) · [Demo Video (1m 56s)](https://www.youtube.com/watch?v=uRVe23ncV2M) · [Break-It Attack Lab (`#attack`)](https://postern-phi.vercel.app/#attack) · [Live Mainnet Blend Inspector (`#mainnet`)](https://postern-phi.vercel.app/#mainnet) · [Blend Portfolio Embed (`#embed`)](https://postern-phi.vercel.app/#embed) · [Judge Guide](JUDGE.md) · [Claims Matrix](CLAIMS.md)
 
@@ -18,10 +20,10 @@
 
 | Rubric Criterion | Weight | How Postern Delivers | 1-Click / 1-Command Verification |
 | :--- | :---: | :--- | :--- |
-| **Working Product** | 30 | Immutable contract live on Testnet (`CD36ARBP…TCFZ`, byte-for-byte verified `01c994d1…`), live Azure cloud relayer, zero-wallet Blend v2.1 (`CB3447A4…A52Q`) embed, and **3 live Testnet Break-It drills** (40% bad-debt haircut, CAP-85 WASM swap, permissionless keeper tip race). | [Break-It Lab (`#attack`)](https://postern-phi.vercel.app/#attack) · `npm ci && npm run verify && npm run verify -- --live` |
-| **Innovation** | 25 | Exploits Soroban's host-level non-consumed auth on revert + **CAP-85 double-checked `target.executable()` pinning** + **Protocol 26 TTL-bounded durable `cancel()`** + **permissionless zero-custody `exit_with_tip`** via `require_auth_for_args` + native Smart-Account (`__check_auth`) interop. | [`contracts/postern/src/lib.rs`](contracts/postern/src/lib.rs) · [`blend_mainnet_tests.rs`](contracts/postern/src/blend_mainnet_tests.rs) |
-| **Market Fit** | 25 | Protects **unmodified Blend v2.1 ($94.93M TVL = 51.9% of Stellar DeFi)** and **OpenZeppelin SEP-56** vaults with zero vault migration and 0% protocol fee; live read-only Mainnet RPC inspector covers active **Blend Fixed v2.1** (`CBAKAZUE…QWAO`, `86%` USDC / `83%` EURC util, `a41fc53d…`). | [Live Mainnet Inspector (`#mainnet`)](https://postern-phi.vercel.app/#mainnet) · [Mainnet Backtest](docs/backtest-report.md) |
-| **Code Quality** | 20 | **46/46 (100%) `cargo-mutants` killed**, **500 `proptest` cases** across 6 formal invariants, **vendored unmodified Mainnet Blend v2.1 WASM (`a41fc53d…`)** replay in `cargo test`, **0 `clippy -D warnings`**, 74 Vitest tests, CI byte-for-byte WASM check + `gitleaks`. | `cargo test --workspace` · `bash scripts/verify-wasm.sh --onchain` · [`CLAIMS.md`](CLAIMS.md) |
+| **Working Product** | 30 | Immutable contract live on Testnet (`CD36ARBP…TCFZ`, byte-for-byte verified `01c994d1…`), live Azure cloud relayer, zero-wallet Blend v2.1 (`CB3447A4…A52Q`) embed, and **4 live Testnet Break-It drills** (poisoned oracle price, 40% bad-debt haircut, CAP-85 WASM swap, permissionless keeper tip). | [Break-It Lab (`#attack`)](https://postern-phi.vercel.app/#attack) · `npm ci && npm run verify && npm run verify -- --live` |
+| **Innovation** | 25 | **Held exits that fire on pool danger**, replayed on the real YieldBlox records (`npm run replay:yieldblox`: 6 min 47 s early, 0 false alarms). Uses Soroban's host-level non-consumed auth on revert + **CAP-85 double-checked `target.executable()` pinning** + **Protocol 26 TTL-bounded durable `cancel()`** + **permissionless zero-custody `exit_with_tip`** via `require_auth_for_args` + native Smart-Account (`__check_auth`) interop. | [`contracts/postern/src/lib.rs`](contracts/postern/src/lib.rs) · [`blend_mainnet_tests.rs`](contracts/postern/src/blend_mainnet_tests.rs) |
+| **Market Fit** | 25 | Protects **unmodified Blend v2.1 ($94.93M TVL = 51.9% of Stellar DeFi)** and **OpenZeppelin SEP-56** vaults with zero vault migration and 0% protocol fee; paste any Mainnet address to see **whether Blend would pay out its whole deposit right now** (`CBAKAZUE…QWAO`, `a41fc53d…`). | [Live Mainnet Inspector (`#mainnet`)](https://postern-phi.vercel.app/#mainnet) · [Mainnet Backtest](docs/backtest-report.md) |
+| **Code Quality** | 20 | **46/46 (100%) `cargo-mutants` killed**, **500 `proptest` cases** across 6 formal invariants, **vendored unmodified Mainnet Blend v2.1 WASM (`a41fc53d…`)** replay in `cargo test`, **0 `clippy -D warnings`**, 93 Vitest tests, CI byte-for-byte WASM check + `gitleaks`. | `cargo test --workspace` · `bash scripts/verify-wasm.sh --onchain` · [`CLAIMS.md`](CLAIMS.md) |
 
 ![Postern — Plain Pre-Signed 600 PUSD Haircut vs. Postern 990 PUSD Atomic Floor](docs/evidence/postern-hero-comparison.png)
 
@@ -45,9 +47,27 @@ Run `npm ci && npm run verify` (~2–3s offline) to verify **100% of every recei
 
 ---
 
+## Would It Have Been Fast Enough?
+
+On 22 February 2026 an attacker poisoned the oracle price behind the YieldBlox pool on Stellar Mainnet. We replayed the real records from that night:
+
+| Time (UTC) | What happened on Mainnet |
+| :--- | :--- |
+| 00:10:21 | A thin trade sets the USTRY price about 100x too high |
+| 00:15:22 | The pool's oracle publishes it ([`56466ad6…`](https://stellar.expert/explorer/public/tx/56466ad66cd5c49a251b9f1c7c0cf6b1b2f62d121b58ff856e2b43673b22be51)). **Postern's trigger fires here.** The pool still holds 1,470,546 USDC |
+| 00:22:09 | The attacker's first borrow takes 1,000,196 USDC ([`ae721cac…`](https://stellar.expert/explorer/public/tx/ae721cacee382bdecac8d2c47286ecd42cb4711f658bb2aec7cba60dc64a31ff)) |
+
+That is **6 minutes 47 seconds** of warning, with **0 false alarms** across 4,055 oracle updates in the 14 days before. Run it yourself, offline: `npm run replay:yieldblox`.
+
+This shows the trigger would have fired in time. Postern did not exist then, no exit was sent, and pool cash is first come, first served.
+
+The trigger runs off-chain, in the relayer or in `npm run watch`. The contract does not check it. Anyone holding your signed exit could send it early, but only to you and only above your minimum.
+
+---
+
 ## Why Postern Instead of Plain Pre-Signed Exits or Wrapper Vaults
 
-During the **February 22, 2026 $10M YieldBlox exploit on Stellar Mainnet**, an oracle price was pushed 100× at `00:10:21 UTC` and published at `00:15:22 UTC`. Blend v2.1's `apply_withdraw` (deployed from the audited Blend pool bytecode, `actions.rs:312`) silently clamps lender payouts instead of reverting when liquidity or bad-debt shortfalls hit — meaning plain pre-signed withdrawals silently realize permanent haircuts. Meanwhile, wrapper-vault exit layers force lenders to withdraw from Blend, migrate custody into multi-thousand-LOC vaults, and pay performance fees.
+After bad debt, Blend v2.1's `apply_withdraw` (`actions.rs:312`) pays a lender less instead of reverting. A plain pre-signed withdrawal accepts that loss without asking. Wrapper vaults avoid it by making lenders withdraw from Blend and move their money into a new contract.
 
 | Property | Plain Pre-Signed Auth | Custodial Wrapper Vaults | **Postern (Stellar Protocol 30)** |
 | :--- | :---: | :---: | :---: |
@@ -61,14 +81,29 @@ During the **February 22, 2026 $10M YieldBlox exploit on Stellar Mainnet**, an o
 
 ---
 
+## How Postern Compares
+
+Several good entries in this hackathon help lenders leave. These rows come from each project's own README, read on 31 December 2026.
+
+| Project | How it works | What Postern does differently |
+| :--- | :--- | :--- |
+| [Earn Guard](https://github.com/Dydex/earnguard) | One signed exit; fires when utilization crosses the lender's line; hosted keeper | Postern enforces a minimum payout. Earn Guard's README says it has none. Postern also fires on oracle price jumps |
+| [Fire Exit](https://github.com/Johnnn3/fire-exit) | One signed Blend exit; fires on an oracle price jump; published a YieldBlox replay with the same timeline | Postern adds a minimum payout, pinned pool code, and a hosted relayer. Fire Exit's hosted site has no watcher |
+| [UEddy's Postern](https://github.com/UEddy/Postern) (same name, separate project) | A vault that holds the position across five protocols, with 27 on-chain exit rules and a fee on yield | Our Postern leaves the deposit in the lender's own Blend position and takes no fee. Theirs covers more protocols and enforces its triggers on-chain |
+| [Lever](https://github.com/leverwatch/lever) | One signed withdrawal that can be sent once new contract code is scheduled | Postern reacts to prices and pool status, and refuses to run if the pool's code changed |
+
+---
+
 ## Live Mainnet Evidence & Market Fit ($0 Read-Only Mainnet Data)
 
+**On Mainnet today: savings left in a pool on ice.** Blend's older Fixed v2 pool ([`CAJJZS…BXBD`](https://stellar.expert/explorer/public/contract/CAJJZSGMMM3PD7N33TAPHGBUGTB43OC73HVIK2L2G6BNGGGYOSSYBXBD)) no longer makes new loans, so deposits there earn almost nothing. On 31 December 2026 it still held 7,065,348 USDC of deposits. Another entry, [Back to Earning](https://github.com/phoenix-2203/back-to-earning), counted 1,281 accounts with more than $50 in it on 23 December. The pool runs the same bytecode Postern pins (`a41fc53d…`), and "the pool stopped being Active" is one of the two events that fire Postern's trigger.
+
 Open **[postern-phi.vercel.app/#mainnet](https://postern-phi.vercel.app/#mainnet)** to query public Stellar Mainnet Soroban RPC live:
-- Inspects the active **Blend Fixed v2.1** pool (`CBAKAZUE…QWAO`, `status: 0 Active`, Comet v1.1 backstop `CCS4AZ5O…`) directly on Mainnet, displaying real-time pool status, reserve cash, utilization % (`86%` USDC / `83%` EURC), and the exact **CAP-85 WASM hash (`a41fc53d…`)** locked in `vendor/mainnet.lock` and tested inside `cargo test`.
+- Inspects the active **Blend Fixed v2.1** pool (`CBAKAZUE…QWAO`, `status: 0 Active`, Comet v1.1 backstop `CCS4AZ5O…`) directly on Mainnet, displaying real-time pool status, reserve cash, utilization, and the exact **CAP-85 WASM hash (`a41fc53d…`)** locked in `vendor/mainnet.lock` and tested inside `cargo test`.
 - **Verified Mainnet Incident & Archive Timeline (Real Stellar Mainnet Hashes):**
-  - **Feb 22, 2026 — YieldBlox `$10.97M` Oracle Drain:** Thin-orderbook USTRY spiked `$1.06 → $106.74`, draining **`1,000,196 USDC` + `61,249,278 XLM`** at `~00:25 UTC` (`~48M XLM` frozen by validators). *Honest scope:* single-tx flash drains move faster than an off-chain watcher; Postern protects lenders against **post-exploit bad-debt haircut clamping (`apply_withdraw`)** and **multi-hour utilization crunches**.
+  - **Feb 22, 2026 — YieldBlox `$10.97M` Oracle Drain:** Thin-orderbook USTRY spiked `$1.06 → $106.74`, draining **`1,000,196 USDC` + `61,249,278 XLM`** at `00:22:09` and `00:24:27 UTC` (`~48M XLM` frozen by validators). The poisoned price was public for 6 min 47 s before the first borrow, long enough for the danger trigger to fire ([replay](#would-it-have-been-fast-enough)). An attack that fits inside one transaction is still out of reach.
   - **Nov 2, 2026 — Blend Fixed v2.1 USDC Liquidity Crunch (4,320-Ledger AWS Archive Scan):** Pool dropped to **`53.88 USDC` cash for `2h 31m 45s`** ([drain tx `f7627617…`](https://stellar.expert/explorer/public/tx/f76276173247c38b4da23862a45a92795697aec553ccd1ce0487797cb23f782b)) until replenishment **`2h 31m` later** ([top-up `20009374…`](https://stellar.expert/explorer/public/tx/20009374334f4d499eac4aa7555b98af10c5d1b247e833c1015f6b0ad4a8df91)), followed by sequential withdrawals waiting on repayments ([`9ecc8c62…`](https://stellar.expert/explorer/public/tx/9ecc8c62e16798d4a4c2b0f7858867abc0b9593313299052c2ccbc34701bca71) `1,500 USDC`, [`05dd1ec5…`](https://stellar.expert/explorer/public/tx/05dd1ec5b350654664781e09e290776b2e9b52d2704d67510eb5c1a48cd97de3) `1,500 USDC`, [`cc70453d…`](https://stellar.expert/explorer/public/tx/cc70453d773ffc57e132c492e66f512cff1056ba95b8f3e82074916e696fce88) `730 USDC`; [`blend-demand.md`](docs/blend-demand.md)). *Note:* all three came from one self-funded collateral unwind, with `0` included direct withdrawal failures observed in that 6h window.
-  - **5,487-Hour Mainnet Backtest (Oct 9 – Dec 24; [`docs/backtest-report.md`](docs/backtest-report.md)):** Blend accounts for **$94.93M TVL (`51.87%` of Stellar DeFi)**. **EURC spent `14.3%` (`262/1,829` hours) `>=90%` utilized**, and Fixed v2.1 USDC hit 7 `>=95%` crunches during its initial `$41k–$78k` phase before post-Dec-11 liquidity reduced USDC crunches.
+  - **5,487-Hour Mainnet Backtest (Oct 9 – Dec 24; [`docs/backtest-report.md`](docs/backtest-report.md)):** Blend accounts for **$94.93M TVL (`51.87%` of Stellar DeFi)**. **EURC spent `14.3%` (`262/1,829` hours) `>=90%` utilized** (a small reserve: about $42k supplied at the time), and Fixed v2.1 USDC hit 7 `>=95%` crunches during its initial `$41k–$78k` phase before post-Dec-11 liquidity reduced USDC crunches.
 
 ### What Each Party Gets (Zero Migration, 0% Protocol Fee)
 
@@ -87,9 +122,9 @@ Open **[postern-phi.vercel.app/#mainnet](https://postern-phi.vercel.app/#mainnet
 
 ## Try Postern Live (No Wallet Needed)
 
-1. **Break-It Adversarial Lab (~25s/drill):** **[postern-phi.vercel.app/#attack](https://postern-phi.vercel.app/#attack)** — Click to trigger a **40% bad-debt write-off** (watch Plain Pre-Signed lose 400 PUSD while Postern refuses `#10`), swap a pool's **CAP-85 WASM hash** (`#7` refusal), or play as an **unrelated browser keeper** earning a live `+10 PUSD` tip via `exit_with_tip`.
-2. **Live Mainnet Blend v2.1 Inspector ($0 read-only):** **[postern-phi.vercel.app/#mainnet](https://postern-phi.vercel.app/#mainnet)** — Inspect live active Stellar Mainnet **Blend Fixed v2.1** (`CBAKAZUE…QWAO`) reserves, copy live CAP-85 WASM hashes, and preview unsigned Mainnet exit JSON.
-3. **Blend v2.1 Portfolio Embed + Azure Relayer:** **[postern-phi.vercel.app/#embed](https://postern-phi.vercel.app/#embed)** — Supply 5 Testnet XLM into unmodified **Blend v2.1** (`CB3447A4…A52Q`) with no wallet, arm a `6 XLM` floor exit, watch Azure hold safely at `0` gas, then click **Top Up +2 XLM** to watch Azure's background poller auto-land `+6 XLM`.
+1. **Break-It Adversarial Lab (~25s to 1 min per drill):** **[postern-phi.vercel.app/#attack](https://postern-phi.vercel.app/#attack)** — **Poison an oracle price** and watch one lender get out while the unprotected one is stuck, trigger a **40% bad-debt write-off** (watch Plain Pre-Signed lose 400 PUSD while Postern refuses `#10`), swap a pool's **CAP-85 WASM hash** (`#7` refusal), or play as an **unrelated browser keeper** earning a live `+10 PUSD` tip via `exit_with_tip`.
+2. **Live Mainnet Blend v2.1 Inspector ($0 read-only):** **[postern-phi.vercel.app/#mainnet](https://postern-phi.vercel.app/#mainnet)** — Paste an address to check whether its deposit could leave right now, inspect live active Stellar Mainnet **Blend Fixed v2.1** (`CBAKAZUE…QWAO`) reserves, copy live CAP-85 WASM hashes, and preview unsigned Mainnet exit JSON.
+3. **Blend v2.1 Portfolio Embed + Azure Relayer:** **[postern-phi.vercel.app/#embed](https://postern-phi.vercel.app/#embed)** — Supply 5 Testnet XLM into unmodified **Blend v2.1** (`CB3447A4…A52Q`) with no wallet, arm a `6 XLM` floor exit, watch Azure hold safely at `0` gas, then click **Top Up +2 XLM** to watch Azure's background poller auto-land `+6 XLM`. Or pick **Hold Until Pool Danger** to keep earning until the pool looks unsafe.
 
 ---
 
@@ -123,6 +158,8 @@ const bundle = await client.signExit(built, lender);
 const relayed = await client.submitToRelayer(bundle);
 ```
 
+To hold an exit until the pool shows danger, send `{ ...bundle, holdUntil: "pool-danger" }`. This is newer than the v0.2.1 release, so build it from this repository. Send it only to a relayer that supports it: an older one ignores the field and sends the exit at once.
+
 See [`packages/sdk/README.md`](packages/sdk/README.md) for installation & consumer audit notes, [`examples/smoothie-arm-exit-button.tsx`](examples/smoothie-arm-exit-button.tsx) for the Blend frontend button, and [`examples/ai-agent-risk-monitor.mjs`](examples/ai-agent-risk-monitor.mjs) for the risk probe.
 
 ---
@@ -146,11 +183,12 @@ npm run dev   # starts local demo at http://localhost:5173 (or open https://post
 | Command | What It Verifies |
 | :--- | :--- |
 | `npm ci && npm run verify` | **~2–3s offline** cryptographic & XDR verification of **100%** of saved + bundled live receipts. |
-| `npm run verify -- --live` | Keyless Horizon + Soroban RPC check verifying live Testnet WASM hash + 8/8 key transactions. |
+| `npm run verify -- --live` | Keyless Horizon + Soroban RPC check verifying live Testnet WASM hash + 6/6 key transactions. |
 | `stellar contract build && bash scripts/verify-wasm.sh --onchain` | Proves local `postern.wasm` build is **byte-for-byte identical** to live Testnet contract bytecode. |
-| `cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings` | Runs **29 Rust tests** (500 `proptest` cases across 6 invariants, **vendored Mainnet Blend v2.1 WASM `a41fc53d…`**, Custom Smart Account `__check_auth`, `exit_with_tip`) with 0 warnings. |
+| `cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings` | Runs **31 Rust tests** (500 `proptest` cases across 6 invariants, **vendored Mainnet Blend v2.1 WASM `a41fc53d…`**, Custom Smart Account `__check_auth`, `exit_with_tip`) with 0 warnings. |
+| `npm run replay:yieldblox` | Offline replay of the danger trigger on 14 days of real YieldBlox oracle prices. |
 | `cargo mutants -p postern` | Runs mutation testing across `contracts/postern/src/lib.rs` (**46/46 killed = 100%**). |
-| `npm run build:ts && npm run test:ts && npm run build` | Strict TypeScript check, **74 Vitest tests**, and production Vite web bundle. |
+| `npm run build:ts && npm run test:ts && npm run build` | Strict TypeScript check, **93 Vitest tests**, and production Vite web bundle. |
 | `npm run demo && npm run blend:smoke` | Deploys fresh Testnet contracts and re-runs all 10 live proofs + unmodified Blend v2.1 exit. |
 
 ---

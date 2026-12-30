@@ -128,6 +128,25 @@ watcher.addBundle(bundle);
 await watcher.start();
 ```
 
+### Hold an exit until the pool shows danger
+
+To hold an exit until the pool shows danger, send `{ ...bundle, holdUntil: "pool-danger" }`. This is newer than the v0.2.1 release, so build it from this repository. Send it only to a relayer that supports it: an older one ignores the field and sends the exit at once.
+
+```ts
+import { PoolDangerMonitor, PosternLedgerWatcher, createRpcPoolDangerReader } from "@postern/sdk/watcher";
+
+const watcher = new PosternLedgerWatcher({
+  server: client.server,
+  feePayer,
+  dangerMonitor: new PoolDangerMonitor(
+    createRpcPoolDangerReader(client.server, feePayer.publicKey(), Networks.TESTNET),
+  ),
+});
+watcher.addBundle({ ...bundle, holdUntil: "pool-danger" });
+```
+
+The trigger runs off-chain, in the relayer or in `npm run watch`. The contract does not check it. Anyone holding your signed exit could send it early, but only to you and only above your minimum.
+
 ---
 
 ## Subpath Exports
@@ -136,7 +155,7 @@ await watcher.start();
 | :--- | :--- |
 | `@postern/sdk` | `PosternClient`, `PosternRelayerClient`, `buildExit`, `signExit`, `tryLand`, `cancelExit`, `inspectBundleOffline`, `resolveTargetWasmHash`, adapters, watcher, constants |
 | `@postern/sdk/adapters` | Blend v2.1, OpenZeppelin SEP-56, and Fixture offline exit builders |
-| `@postern/sdk/watcher` | `PosternLedgerWatcher` ledger-close polling engine |
+| `@postern/sdk/watcher` | `PosternLedgerWatcher` ledger-close polling engine, `PoolDangerMonitor` trigger |
 
 ---
 

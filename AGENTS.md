@@ -28,9 +28,10 @@ Postern holds no admin key, no upgrade path, no token custody, and no authority 
 - `contracts/postern`: immutable adminless wrapper (`exit`, `cancel`, `is_cancelled`, `is_used`)
 - `contracts/lending-fixture`: controlled pool fixture (`deposit`, `borrow`, `repay`, `withdraw`, `withdraw_available`, `upgrade`)
 - `contracts/test-token`: minimal SEP-41 test token (`PUSD`)
+- `contracts/drill-oracle`: test-only price feed anyone can change, used by the `#attack` poisoned-price drill
 - `src/sdk/`: TypeScript SDK (`buildExit`, `signExit`, `prepareExitTransaction`, `tryLand`, `cancelExit`, `resolveTargetWasmHash`, `inspectBundleOffline`)
 - `src/adapters/`: offline authorization-tree adapters for Blend v2.1 (`blend.ts`), SEP-56 (`sep56.ts`), and LendingFixture (`fixture.ts`)
-- `src/watcher/`: ledger-close polling watcher with safe retry and fee-payer protection
+- `src/watcher/`: ledger-close polling watcher with safe retry and fee-payer protection; `triggers.ts` is the off-chain pool-danger trigger (`holdUntil: "pool-danger"`)
 - `src/cli/`: `demo.ts` (`npm run demo`), `verify.ts` (`npm run verify`), `fixture.ts` (`npm run fixture`), `watch.ts` (`npm run watch`)
 - `evidence/`: public Testnet demo evidence JSON (zero secrets)
 - `docs/evidence/` & `scripts/verify-blend.mjs`: independent Blend v2.1 and retry XDR proofs
@@ -49,6 +50,9 @@ npm run build:ts && npm run test:ts
 
 # Run offline XDR & Ed25519 cryptographic verifier on saved evidence (no RPC required)
 npm run verify
+
+# Replay the pool-danger trigger on the saved February 2026 YieldBlox records (no RPC required)
+npm run replay:yieldblox
 
 # Run full reproducible public Stellar Testnet RPC demo & refresh evidence/testnet-demo.json
 npm run demo

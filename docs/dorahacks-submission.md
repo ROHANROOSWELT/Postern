@@ -6,7 +6,7 @@
 
 ## Above-the-Fold DoraHacks Links (Paste in Exact Order)
 1. **Live Cloud App (Testnet + Read-Only Mainnet Data):** https://postern-phi.vercel.app
-2. **Break-It Adversarial Lab (Zero Wallet, 3 Live Drills):** https://postern-phi.vercel.app/#attack
+2. **Break-It Adversarial Lab (Zero Wallet, 4 Live Drills):** https://postern-phi.vercel.app/#attack
 3. **Live Stellar Mainnet Blend v2.1 & CAP-85 Inspector ($0 Read-Only):** https://postern-phi.vercel.app/#mainnet
 4. **Blend v2.1 Portfolio Embed + Azure Cloud Relayer (No Wallet):** https://postern-phi.vercel.app/#embed
 5. **60-Second Judge Guide & Claims Matrix:** https://github.com/ROHANROOSWELT/Postern/blob/main/JUDGE.md · https://github.com/ROHANROOSWELT/Postern/blob/main/CLAIMS.md
@@ -23,13 +23,17 @@
 
 **Title / Tagline:** *Postern — Zero-Custody Pre-Signed Exit Orders for Unmodified Stellar Blend v2.1 Pools (Atomic Payout Floor · CAP-85 Pinning · Permissionless Keeper Tips)*
 
-> **Blend v2.1 holds $94.93M of Stellar DeFi TVL, and its `apply_withdraw` silently clamps lender payouts after bad debt instead of reverting. Postern adds an atomic payout floor, CAP-85 code-hash pinning, and permissionless keeper execution to unmodified Stellar pools in a single 9.7 KB immutable contract — zero vault, zero custody, zero migration.**
+> **Sign your Blend withdrawal once, before anything goes wrong. If an oracle price jumps or the pool stops being Active, a relayer sends it for you. The contract pays you at least the minimum you signed, or changes nothing.**
+>
+> Postern works on unmodified Blend v2.1 pools: no vault, no custody, no protocol fee. It is one immutable 9.7 KB contract, live on Testnet.
 >
 > Unlike wrapper-vault architectures that force lenders to migrate out of Blend and pay yield performance fees, **Postern** works directly on unmodified **Blend v2.1** and OpenZeppelin SEP-56 pools. A lender signs an exit **once** offline with a net payout floor (`min_gain`), optional permissionless keeper tip (`relayer_tip`), `~24h` expiry (revocable anytime via Protocol 26 TTL-bounded `cancel()`), optional early-exit cash trigger (`cash_below`), and **Protocol 28/30 CAP-85** pinned Wasm hash.
+>
+> **Would it have been fast enough?** Replayed on the real Mainnet records of the February 2026 YieldBlox attack, Postern's trigger fires 6 min 47 s before the first borrow, with 0 false alarms in the 14 days before (`npm run replay:yieldblox`). No exit was sent then; the trigger is off-chain and the contract enforces the payout floor.
 >
 > **Key Protocol 30 & Verification Highlights (`npm ci && npm run verify && npm run verify -- --live`):**
 > - **Byte-Identical Auth Retry (`CD36ARBP…TCFZ`):** Relayer A reverts at 500 PUSD (`533b7d…`, `#10 GainBelowFloor`); after repayment, unrelated Relayer B lands the **byte-identical signed `SorobanAuthorizationEntry`** (`e01c6d…`) for `+1,000 PUSD`.
 > - **Defeats Silent Bad-Debt Haircuts (Live Testnet + Vendored Mainnet Blend v2.1 WASM):** Proven both live on Testnet (`07e944…` write-off: plain exit `891a51…` silently eats a 400 PUSD haircut; Postern refuses `#10`) and inside `cargo test` against the **vendored unmodified Stellar Mainnet Blend v2.1 pool WASM (`a41fc53d…`, from active pool `CBAKAZUE…QWAO`)**.
 > - **Permissionless Zero-Custody `exit_with_tip`:** Uses `signer.require_auth_for_args(...)` to leave `relayer` unbound while atomically forwarding `relayer_tip` with strictly `0` end-of-tx contract balance (`2d4e50…`: `+95 PUSD` net to lender, `+5 PUSD` to unrelated keeper).
-> - **Interactive Break-It Lab (`/#attack`) & Live Mainnet Blend v2.1 Inspector (`/#mainnet`):** Zero-wallet browser drills let judges trigger the 40% bad-debt haircut, CAP-85 WASM swap (`#7`), and keeper tip race live on Testnet, while `#mainnet` streams live Stellar Mainnet RPC data for active **Blend Fixed v2.1** (`CBAKAZUE…QWAO`, `86%` USDC / `83%` EURC util).
-> - **20/20 Code Quality:** **46/46 (100%) `cargo-mutants` killed**, **29 Rust tests** (500 `proptest` cases across 6 invariants + real Custom Smart Account `__check_auth` without `mock_all_auths`), **74 Vitest tests**, **0 `clippy -D warnings`**, CI byte-for-byte WASM verification (`verify-wasm.sh --onchain`), and `gitleaks`.
+> - **Interactive Break-It Lab (`/#attack`) & Live Mainnet Blend v2.1 Inspector (`/#mainnet`):** Zero-wallet browser drills let judges poison an oracle price, trigger the 40% bad-debt haircut, CAP-85 WASM swap (`#7`), and keeper tip race live on Testnet, while `#mainnet` streams live Stellar Mainnet RPC data for active **Blend Fixed v2.1** (`CBAKAZUE…QWAO`) and checks whether any address could withdraw right now.
+> - **20/20 Code Quality:** **46/46 (100%) `cargo-mutants` killed**, **31 Rust tests** (500 `proptest` cases across 6 invariants + real Custom Smart Account `__check_auth` without `mock_all_auths`), **93 Vitest tests**, **0 `clippy -D warnings`**, CI byte-for-byte WASM verification (`verify-wasm.sh --onchain`), and `gitleaks`.

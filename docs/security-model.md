@@ -1,7 +1,7 @@
 # Postern · Security Model, Formal Invariants & Attack Surfaces
 
 > [!WARNING]
-> **Audit Status:** Postern's smart contract ([`contracts/postern/src/lib.rs`](../contracts/postern/src/lib.rs)) has **NOT** undergone an independent third-party security audit yet. All evidence reflects automated Rust unit tests, 500 randomized `proptest` invariant runs, **46/46 (100%) `cargo-mutants` kill rate**, vendored Mainnet Blend v2.1 WASM tests, 74 TypeScript adversarial tests, and public Stellar Testnet executions. An independent audit is required before Mainnet capital deployment.
+> **Audit Status:** Postern's smart contract ([`contracts/postern/src/lib.rs`](../contracts/postern/src/lib.rs)) has **NOT** undergone an independent third-party security audit yet. All evidence reflects automated Rust unit tests, 500 randomized `proptest` invariant runs, **46/46 (100%) `cargo-mutants` kill rate**, vendored Mainnet Blend v2.1 WASM tests, 93 TypeScript tests, and public Stellar Testnet executions. An independent audit is required before Mainnet capital deployment.
 
 ---
 
@@ -51,6 +51,7 @@ Run all checks locally: `cargo clippy --workspace --all-targets -- -D warnings &
 
 1. **Malicious or Fee-on-Transfer Token Contracts:** Postern trusts `terms.token.balance()` and `transfer()` to follow standard SEP-41 / SAC semantics (`USDC`, `EURC`, `XLM`).
 2. **Single-Ledger Atomic Exploits:** Off-chain ledger-close watching (`Early` mode) cannot front-run a single-transaction atomic drain inside the same ledger.
-3. **Relayer Liveness:** An untrusted relayer cannot steal funds or violate `min_gain`, but can decline to submit a bundle. Mitigated by portable JSON bundles, `npm run watch` self-relaying, and permissionless `exit_with_tip` incentives.
-4. **Collateral Health Factor:** On `WithdrawCollateral`, Postern enforces payout floor and code hash, not borrower health factor.
-5. **Independent Audit Pending:** No external security firm has audited `contracts/postern` yet.
+3. **Pool-Danger Trigger Is Off-Chain:** `holdUntil` is not signed and the contract does not check it. A relayer could send early or late. It can only pay the lender, and only above the floor. The trigger trusts the pool's own oracle readings, never fires on missing or stale prices, and needs three readings before it can judge a price.
+4. **Relayer Liveness:** An untrusted relayer cannot steal funds or violate `min_gain`, but can decline to submit a bundle. Mitigated by portable JSON bundles, `npm run watch` self-relaying, and permissionless `exit_with_tip` incentives.
+5. **Collateral Health Factor:** On `WithdrawCollateral`, Postern enforces payout floor and code hash, not borrower health factor.
+6. **Independent Audit Pending:** No external security firm has audited `contracts/postern` yet.

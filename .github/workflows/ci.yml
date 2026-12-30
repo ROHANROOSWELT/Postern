@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   rust-contracts:
-    name: Rust Contracts (29 tests, 500 proptest, Blend v2.1 Mainnet WASM, Clippy, Byte-for-Byte WASM)
+    name: Rust Contracts (31 tests, 500 proptest, Blend v2.1 Mainnet WASM, Clippy, Byte-for-Byte WASM)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -55,7 +55,7 @@ jobs:
         run: npm run build:ts
       - name: SDK compilation check
         run: npm run build:sdk
-      - name: Vitest unit, store, relayer & adversarial security suite (74 tests)
+      - name: Vitest unit, store, relayer & adversarial security suite (93 tests)
         run: npm run test:ts
       - name: Offline cryptographic & XDR verification (100% of evidence receipts)
         run: npm run verify
