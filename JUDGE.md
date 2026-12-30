@@ -1,6 +1,6 @@
 # Postern — Judge Verification Guide (60-Second Audit)
 
-> **Sign your Blend withdrawal once, before anything goes wrong. If an oracle price jumps or the pool stops being Active, a relayer sends it for you. The contract pays you at least the minimum you signed, or changes nothing.**
+> **Sign your Blend withdrawal once. If the pool gets into trouble while you're away, it is sent for you. You get at least the minimum you signed for, or nothing changes.**
 >
 > Postern works on unmodified Blend v2.1 pools: no vault, no custody, no protocol fee. It is one immutable 9.7 KB contract, live on Testnet.
 
